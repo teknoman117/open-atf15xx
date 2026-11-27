@@ -845,3 +845,16 @@ wrong with our output except the four places where we copy ATMISP's own mistakes
 the JTAG safety check, ported onto it, agreed with the Python original on all 227 files it was
 shown.
 
+
+Then we tried the textbook methods against our heuristics, on a side branch, each measured on the
+designs that fail or barely fit. An integer program that assigns cells to blocks optimally found
+nothing the partitioner had missed. A PathFinder-style negotiation of block congestion found
+nothing either and took twice as long. Both pointed the same way: the hard designs fail because
+their logic is cut into the wrong pieces, not because the pieces are badly placed. Two cheap
+ideas from that side did pay. ABC's cut-based LUT mapper became an extra candidate whenever the
+user asks for density or speed (a 16-way mux from 10 macrocells to 7, a bank of counters from 29
+to 71 MHz). And a retry of the strategies that failed: split a sum that is too long for any
+cascade, place the widest chains first. That made a 13-way registered mux fit and took 4 to 8
+macrocells off five compares. Every changed JED was proven against its Verilog, and every result
+of the default mode stayed byte-identical. What remains is a mapper that counts the way the chip
+counts, five product terms to a macrocell.
