@@ -111,8 +111,14 @@ pub(super) fn partition_blocks(
         cap[b] -= size(i);
         blk[i] = b;
     }
+    // exploration (ATF_NEGOTIATE=1, `docs/plan/structural.md` E3): negotiated congestion, the
+    // overflow of each block weighted by its history (grown for every restart it overflowed in),
+    // the restarts run in sequence from the previous result instead of independently
+    let negotiate = std::env::var_os("ATF_NEGOTIATE").is_some();
+    let hist: std::cell::RefCell<[usize; 8]> = std::cell::RefCell::new([1; 8]);
     let cost_of = |d: &[usize]| -> (usize, usize, usize) {
-        (d.iter().map(|x| x.saturating_sub(limit)).sum(), *d.iter().max().unwrap_or(&0), d.iter().sum())
+        let h = hist.borrow();
+        (d.iter().zip(h.iter()).map(|(x, w)| x.saturating_sub(limit) * w).sum(), *d.iter().max().unwrap_or(&0), d.iter().sum())
     };
     let cost = |counts: &Counts| cost_of(&counts.distinct);
     let placed: Vec<usize> = order.iter().copied().filter(|&i| blk[i] != NONE).collect();
@@ -120,9 +126,10 @@ pub(super) fn partition_blocks(
     if placed.len() > 1 && nb > 1 {
         // several independently seeded local searches from the greedy seed; keep the best (one
         // run alone was found to depend on its random sequence)
-        let start = (counts.clone(), cap.clone(), blk.clone());
+        let mut start = (counts.clone(), cap.clone(), blk.clone());
         let mut best: Option<((usize, usize, usize), Counts, Vec<usize>)> = None;
-        for restart in 0..8u64 {
+        let rounds = if negotiate { 24u64 } else { 8 };
+        for restart in 0..rounds {
             let (mut counts, mut cap, mut blk) = start.clone();
             let mut cur = cost(&counts);
             use rand::{Rng, SeedableRng};
@@ -224,6 +231,26 @@ pub(super) fn partition_blocks(
                         move_member(&mut members, j, to, from);
                     }
                 }
+            }
+            if negotiate {
+                // the plain cost decides the best; then the overflowing blocks get dearer and the
+                // next round starts from this one
+                let plain: (usize, usize, usize) = {
+                    let d = &counts.distinct;
+                    (d.iter().map(|x| x.saturating_sub(limit)).sum(), *d.iter().max().unwrap_or(&0), d.iter().sum())
+                };
+                if best.as_ref().map_or(true, |(c, _, _)| plain < *c) {
+                    best = Some((plain, counts.clone(), blk.clone()));
+                }
+                let mut h = hist.borrow_mut();
+                for b in 0..nb {
+                    if counts.distinct[b] > limit {
+                        h[b] += 1;
+                    }
+                }
+                drop(h);
+                start = (counts, cap, blk);
+                continue;
             }
             if best.as_ref().map_or(true, |(c, _, _)| cur < *c) {
                 best = Some((cur, counts, blk));

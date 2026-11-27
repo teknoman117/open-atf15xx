@@ -75,3 +75,51 @@ default to `--fit-time 25`, the area goal keeps 120.
 Verified: the 12 JEDs that kept a LUT mapping were all PROVEN against their Verilog
 (`tools/sim/equiv.py`). Regression: vendor 12,624, corpus, examples and benchmark (area goal)
 all byte-identical. **Kept.**
+
+## E3. Negotiated congestion (PathFinder-style) in the block assignment
+
+`ATF_NEGOTIATE=1` (commit after E2, reverted in the next): the partitioner's restarts run in
+sequence, each from the previous result, with each block's overflow weighted by a history count
+that grows for every round it overflowed in (24 rounds instead of 8 independent ones). Measured on
+the 10 hard or failing benchmark mappings:
+
+| mapping | plain | negotiated |
+|---|---|---|
+| 36-bit compare, gates | fails, 18.4 s | fails, 37.8 s |
+| 36-bit compare, words | 118 MCs, 2.4 s | 118 MCs, 3.6 s |
+| 20-bit compare, gates | fails, 6.9 s | fails, 13.4 s |
+| 22-bit compare, words | fails, 4.6 s | fails, 9.2 s |
+| 12-way mux, words | fails, 5.0 s | fails, 8.6 s |
+| 11-way mux, words | 123 MCs, 1.6 s | 123 MCs, 2.6 s |
+| 14-way mux, 7 counters, 72/20-bit accumulators | fail, same time | fail, same time |
+
+**No rescue; 1.5 to 2 times slower; not kept.** This is the outcome E1 predicts: the best
+assignment the integer program found was as overloaded as the partitioner's, so no reweighting
+of the same objective can bring a block under 40. Most of these failures are not routing
+failures at all:
+
+* 36-bit compare, gates: of 529 attempts, 106 ran out of macrocells (the carry chain of `<`),
+  about 300 had block A at 52–63 inputs, 21 had `eq` at 39 product terms;
+* 22-bit compare: every strategy failed with `lt` at 56 (gates) or 178 (words) product terms,
+  over the 30-term chain.
+
+## E4. Decomposition of wide cells
+
+The 22-bit compare's `lt` had 24 products after the flow's collapse and split, and 56 after the
+vendor-style node collapse that follows, which inlined the carry nodes again; nothing split it
+after that. Fix (kept): when the vendor-style collapse leaves a cell over the 30-term chain (a
+strategy that cannot fit), its wide cells are split again. Only such strategies change. The
+22-bit compare now fails in 0.9 s (gates) on its real limit, macrocells: 78 cells for 64.
+
+That limit is a mapping question: the 44 input registers and 2 outputs leave 18 macrocells for a
+22-bit `==` and `<`. ABC's LUT mapper (`abc -lut K` on the choice network) needs:
+
+| K | 4 | 6 | 8 | 10 | 12 |
+|---|---|---|---|---|---|
+| cells | 85 | 68 | 65 | 64 | 64 |
+
+At K 10 and 12 it reaches exactly 64 cells, but some of its LUTs need cascade helpers, so it
+still does not fit (and K above 12 is refused). ABC minimises LUTs; a macrocell costs product
+terms (up to 5, or 30 with helpers) and allows any number of inputs up to 40. A mapper with that
+cost is what remains: cuts ranked by the macrocells of their cover (and its complement), the
+foldback NANDs as free product terms. That is the E5 proposal.
