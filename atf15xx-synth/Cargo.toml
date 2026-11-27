@@ -24,6 +24,7 @@ required-features = ["ilp"]
 
 [features]
 ilp = ["dep:good_lp"]
+exact = ["atf15xx-fit/exact"]
 # The Yosys plugin core (spec F9.7): the `synth_atf15xx` pass and the cxx bridge to RTLIL. Needs
 # the Yosys headers, so it is built inside the Yosys image by tools/yosys-plugin/build.sh
 # (`cargo rustc -p atf15xx-synth --features yosys --lib --crate-type staticlib`).

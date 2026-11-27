@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod bound;
 mod encode;
+#[cfg(feature = "exact")]
+mod exact;
 mod fold;
 mod nets;
 mod partition;
@@ -426,8 +428,29 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
             // failed: keeps the vendor's placements byte-identical
             let mut attempt = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Greedy);
             if matches!(&attempt, Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity()) {
-                if let Ok(r) = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Partition) {
-                    attempt = Ok(r);
+                match fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Partition) {
+                    Ok(r) => attempt = Ok(r),
+                    // exploration: the exact block assignment, once per round (ATF_EXACT=1)
+                    Err(_) if cfg!(feature = "exact") && std::env::var_os("ATF_EXACT").is_some() && limit == 40 && extra == 0 => {
+                        let te = std::time::Instant::now();
+                        let r = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Exact);
+                        if let Some(path) = std::env::var_os("ATF_EXACT_LOG") {
+                            use std::io::Write;
+                            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                                let _ = writeln!(
+                                    f,
+                                    "{} s={:.2} {}",
+                                    if r.is_ok() { "ok" } else { "fail" },
+                                    te.elapsed().as_secs_f64(),
+                                    r.as_ref().err().map_or(String::new(), |e| e.msg.chars().take(70).collect())
+                                );
+                            }
+                        }
+                        if let Ok(r) = r {
+                            attempt = Ok(r);
+                        }
+                    }
+                    Err(_) => {}
                 }
             }
             if std::env::var_os("ATF_FIT_DEBUG").is_some() {
@@ -527,6 +550,9 @@ enum Placer {
     /// Block assignment by the partitioner, then greedy within the blocks, then the UIM-aware
     /// position search (kept only if it makes every block routable).
     Partition,
+    /// As `Partition`, with the block assignment from the exact solver (feature `exact`).
+    #[cfg_attr(not(feature = "exact"), allow(dead_code))]
+    Exact,
 }
 
 fn fit_attempt(

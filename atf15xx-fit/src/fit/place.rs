@@ -37,8 +37,21 @@ pub(super) fn place_cells(
     st.pair_for_doubling(design, extra_pairs);
     // block assignment for the floating buried cells (spec F9.4), only when the greedy placement
     // alone has failed
-    if placer != Placer::Greedy {
+    if placer == Placer::Partition {
         st.assigned = partition_blocks(design, &st.place_of, &st.reserved_mcs, &st.demand, (st.nmc / 16) as u16, avoid, fanin_limit);
+    }
+    #[cfg(feature = "exact")]
+    if placer == Placer::Exact {
+        let time = std::env::var("ATF_EXACT_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
+        let e = super::exact::exact_blocks(design, &st.place_of, &st.reserved_mcs, &st.demand, (st.nmc / 16) as u16, avoid, time);
+        if let Some(path) = std::env::var_os("ATF_EXACT_LOG") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ =
+                    writeln!(f, "solve fan_max={} optimal={}", e.as_ref().map_or(0, |e| e.fan_max), e.as_ref().is_some_and(|e| e.optimal));
+            }
+        }
+        st.assigned = e.map(|e| e.assigned).unwrap_or_default();
     }
     // input registers: a D flip-flop or latch whose D is an input pin goes into that pin's
     // macrocell with D from the pad, before the buried-cell phases hand that macrocell out
@@ -48,7 +61,7 @@ pub(super) fn place_cells(
     // input registers whose pin was placed only now
     st.pack_input_registers(design);
     st.place_buried_cells(design)?;
-    if placer == Placer::Partition {
+    if placer != Placer::Greedy {
         st.optimize_positions(design);
     }
     st.finish(design)
