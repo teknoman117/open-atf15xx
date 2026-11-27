@@ -107,6 +107,14 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-27** (main session) — The demand estimate and the planner's polarity choice ask
+  for the other polarity only to see whether it is smaller (or, in planning, under 99 products):
+  both use `complement_if_smaller` now (memoised, its "not smaller" answers too). The 36-bit
+  compare's `lt` (34 products over 38 signals) had cost 12.9 s per estimate for a 16,109-product
+  complement; the word mapping of that design 15.6 → 2.2 s, the wide compare's gate mapping
+  6.7 → 0.4 s. Wherever the complement is smaller, the bounded version returns the same cover
+  (checked on the design's cells: 38, 22, 31 products). All outputs byte-identical (corpus,
+  examples, vendor designs, benchmark, 146 refits); benchmark 94 → 82 s.
 * **2026-11-27** (main session) — Placement per attempt (the 36-bit compare's gate mapping, 529
   attempts that all fail, was 56 s): a fit whose first failing block needs 60 inputs or more now
   ends there (the sweep's 21 such fits never fitted with any other fan-in limit or doubling

@@ -178,6 +178,26 @@ impl Sop {
     /// to 4,096 plain and 16,384 folded cubes (a 12-way mux's complement has 4,096 products; its
     /// cover has 12).
     pub fn complement_if_smaller(&self, n: usize, max_cubes: usize) -> Option<Sop> {
+        // memoised per thread, its "not smaller" answers too (the fitter asks in every attempt)
+        thread_local! {
+            static IF_SMALLER: std::cell::RefCell<rustc_hash::FxHashMap<(Sop, usize, usize), Option<Sop>>> = Default::default();
+        }
+        let key = (self.clone(), n, max_cubes);
+        if let Some(r) = IF_SMALLER.with(|m| m.borrow().get(&key).cloned()) {
+            return r;
+        }
+        let r = self.complement_if_smaller_uncached(n, max_cubes);
+        IF_SMALLER.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, r.clone());
+        });
+        r
+    }
+
+    fn complement_if_smaller_uncached(&self, n: usize, max_cubes: usize) -> Option<Sop> {
         let small = 64 * n.max(1);
         let (vars, cover) = self.encode();
         let c = cover?;

@@ -60,8 +60,11 @@ pub fn pt_demand_with(c: &Cell, data: &Sop, xor: Option<&XorSplit>) -> usize {
     }
     if n > 1 {
         // the other polarity as an alternative cost; one too large to compute is no alternative
-        let alt =
-            if c.active_low { data.0.len() } else { data.complement_within(COMPLEMENT_CHOICE_CUBES).map_or(usize::MAX, |x| x.0.len()) };
+        let alt = if c.active_low {
+            data.0.len()
+        } else {
+            data.complement_if_smaller(n, COMPLEMENT_CHOICE_CUBES).map_or(usize::MAX, |x| x.0.len())
+        };
         n = n.min(alt.max(1));
     }
     if n > 3 {

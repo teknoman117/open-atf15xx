@@ -114,7 +114,9 @@ impl Planner<'_> {
             // (a complement too large to compute is never the cheaper polarity: the 99-product
             // placeholder, as for a single product, is never chosen)
             if target_given {
-                match (c.data.0.len() > 1).then(|| c.data.complement_within(COMPLEMENT_CHOICE_CUBES)).flatten() {
+                // needed only if smaller than the cover, or under 99 products (refactoring in the
+                // other polarity; a negated-foldback cover with a larger one is refused below)
+                match (c.data.0.len() > 1).then(|| c.data.complement_if_smaller(c.data.0.len().max(99), COMPLEMENT_CHOICE_CUBES)).flatten() {
                     Some(comp) => comp.0,
                     None => vec![vec![]; 99],
                 }
