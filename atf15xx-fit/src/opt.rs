@@ -368,22 +368,24 @@ impl<'a> BddNet<'a> {
     }
 
     /// A small cover of `b` (greedy-optimised DNF, then made irredundant); None beyond `max`.
-    fn cover(&self, b: &biodivine_lib_bdd::Bdd, max: usize) -> Option<Sop> {
+    /// The cover and the raw DNF's clause count (before minimisation).
+    fn cover(&self, b: &biodivine_lib_bdd::Bdd, max: usize) -> Option<(Sop, usize)> {
         let dnf = b
             ._to_optimized_dnf(true, &|dnf: &[biodivine_lib_bdd::BddPartialValuation]| if dnf.len() > max { Err(()) } else { Ok(()) })
             .ok()?;
+        let raw = dnf.len();
         let mut s = Sop::zero();
         for clause in dnf {
             s.push(clause.to_values().into_iter().map(|(v, val)| (self.sig_of[v.to_index()].clone(), val)).collect());
         }
-        Some(s.minimize())
+        Some((s.minimize(), raw))
     }
 }
 
 /// Toggle function of a D flip-flop by BDDs (see [`BddNet`]), for next-state functions too
 /// large to flatten: `T = D' ⊕ Q` with `D' = e·D + !e·Q`. None if it does not depend on Q or
-/// has more than `max` products.
-fn bdd_toggle(d: &Design, c: &Cell, max: usize) -> Option<Sop> {
+/// has more than `max` products; with the raw DNF's size (`BddNet::cover`).
+fn bdd_toggle(d: &Design, c: &Cell, max: usize) -> Option<(Sop, usize)> {
     let q = Signal::Fb(c.name.clone(), true);
     let one = Sop::one();
     let roots: Vec<&Sop> = [Some(&c.data), c.ce.as_ref(), Some(&one)].into_iter().flatten().collect();
@@ -513,98 +515,111 @@ fn flatten(d: &Design, f: &Sop, budget: usize) -> Option<Sop> {
     None
 }
 
-/// Recover toggle flip-flops: a D flip-flop whose next state is `Q ⊕ t` with a smaller cover for
-/// `t` than for `D` (+ one product for a clock enable) becomes `Storage::Tff` with data `t` (the
-/// macrocell XOR implements the toggle; `t` may still read Q). The next-state function is analysed flattened (buried
-/// nodes substituted, up to `budget` products) with the clock enable folded in
-/// (`D' = e·D + !e·Q`), so `if (en) q <= q + 1` becomes `T = en & q0 & ... ` without a CE term.
-/// Counters shrink from O(n) products per bit (or a tree of nodes) to one. Returns the number of
-/// conversions; nodes that become unused are left for [`remove_dead`].
-pub fn recover_toggles(d: &mut Design, max_products: usize) -> usize {
+/// What toggle recovery found for one D flip-flop, independent of the product limit (the netlist
+/// passes run once per `max_products`; this analysis once per search, see [`toggle_analysis`]).
+#[derive(Clone, Debug)]
+pub enum ToggleCand {
+    /// From the flattened next state: T, its cost, and the cost of the cover it replaces.
+    Flat { t: Sop, cost_t: usize, cost_deff: usize },
+    /// From BDDs (the next state does not flatten): T, and the raw DNF's clause count.
+    Bdd { t: Sop, raw: usize },
+}
+
+/// The limit-independent part of [`recover_toggles`] for every cell: the flattening and the BDD
+/// toggle covers (extracted up to the longest chain, the largest limit any pass uses).
+pub fn toggle_analysis(d: &Design) -> Vec<Option<ToggleCand>> {
     // The flattened D of a wide counter bit with a synchronous wrap is large (it contains the
     // complement of the wrap compare) even though its toggle function is one or two products,
     // so the analysis budget is much larger than any cell could ever use.
     // (silicon, 2026-11-24: with 64 the vblink counter kept a 4-level carry network and failed at
     // 66.6 MHz; with 1024 every bit but one became a 1-2 product T flip-flop.)
     let budget = 1024;
-    let mut n = 0;
-    for i in 0..d.cells.len() {
-        let c = &d.cells[i];
-        if c.storage != Storage::Dff {
-            continue;
-        }
-        let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some();
-        let q = Signal::Fb(c.name.clone(), true);
-        let qp = Sop(vec![vec![(q.clone(), true)]]);
-        let qn = Sop(vec![vec![(q.clone(), false)]]);
-        let data = if c.active_low { c.data.complement() } else { c.data.clone() };
-        let Some(dflat) = flatten(d, &data, budget) else {
-            // too large as a cover (a carry-lookahead network): compute the toggle function
-            // exactly with BDDs instead (R4, spec F9.5)
-            let limit = data_limit(&Cell { ce: None, ..c.clone() }, max_products);
-            match bdd_toggle(d, c, limit) {
-                // a toggle function wider than a block's UIM inputs (a wide counter) is accepted:
-                // factor_wide splits its products into a shared carry chain
-                Some(t) if cost(&t) <= limit => {
-                    if dbg {
-                        eprintln!("toggles: {}: D does not flatten within {budget} products; BDD: T {} products", c.name, cost(&t));
-                    }
-                    let c = &mut d.cells[i];
-                    c.storage = Storage::Tff;
-                    c.data = t;
-                    c.active_low = false;
-                    c.ce = None;
-                    n += 1;
-                }
-                _ => {
-                    if dbg {
-                        eprintln!("toggles: {}: D does not flatten within {budget} products (BDD: no small T)", c.name);
-                    }
-                }
+    let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some();
+    d.cells
+        .iter()
+        .map(|c| {
+            if c.storage != Storage::Dff {
+                return None;
             }
-            continue;
-        };
-        let (deff, old_cost) = match &c.ce {
-            Some(e) => {
-                let Some(e) = flatten(d, e, budget) else {
-                    if dbg {
-                        eprintln!("toggles: {}: CE does not flatten", c.name);
-                    }
-                    continue;
-                };
-                (e.and(&dflat).or(&e.complement().and(&qp)).minimize(), cost(&c.data) + 1)
+            let q = Signal::Fb(c.name.clone(), true);
+            let qp = Sop(vec![vec![(q.clone(), true)]]);
+            let qn = Sop(vec![vec![(q.clone(), false)]]);
+            let data = if c.active_low { c.data.complement() } else { c.data.clone() };
+            let Some(dflat) = flatten(d, &data, budget) else {
+                // too large as a cover (a carry-lookahead network): compute the toggle function
+                // exactly with BDDs instead (R4, spec F9.5)
+                let r = bdd_toggle(d, c, crate::capacity::MAX_CHAIN_PTS).map(|(t, raw)| ToggleCand::Bdd { t, raw });
+                if dbg && r.is_none() {
+                    eprintln!("toggles: {}: D does not flatten within {budget} products (BDD: no small T)", c.name);
+                }
+                return r;
+            };
+            let deff = match &c.ce {
+                Some(e) => {
+                    let Some(e) = flatten(d, e, budget) else {
+                        if dbg {
+                            eprintln!("toggles: {}: CE does not flatten", c.name);
+                        }
+                        return None;
+                    };
+                    e.and(&dflat).or(&e.complement().and(&qp)).minimize()
+                }
+                None => dflat.clone(),
+            };
+            if !deff.signals().contains(&q) {
+                if dbg {
+                    eprintln!("toggles: {}: next state does not depend on Q: {:?}", c.name, deff.signals());
+                }
+                return None;
             }
-            None => (dflat.clone(), cost(&c.data)),
-        };
-        if !deff.signals().contains(&q) {
+            let d1 = deff.substitute(&q, &Sop::one(), &Sop::zero()).minimize();
+            let d0 = deff.substitute(&q, &Sop::zero(), &Sop::one()).minimize();
+            // t = q ? !d1 : d0
+            let t = qp.and(&d1.complement()).or(&qn.and(&d0)).minimize();
+            // T may read Q itself (the T sum has the register feedback like any PT), e.g. for a
+            // synchronous load: T = load·(d ⊕ Q) + !load·carry
             if dbg {
-                eprintln!("toggles: {}: next state does not depend on Q: {:?}", c.name, deff.signals());
+                eprintln!("toggles: {}: D' {} products, T {} products", c.name, cost(&deff), cost(&t));
             }
-            continue;
-        }
-        let d1 = deff.substitute(&q, &Sop::one(), &Sop::zero()).minimize();
-        let d0 = deff.substitute(&q, &Sop::zero(), &Sop::one()).minimize();
-        // t = q ? !d1 : d0
-        let t = qp.and(&d1.complement()).or(&qn.and(&d0)).minimize();
-        // T may read Q itself (the T sum has the register feedback like any PT), e.g. for a
-        // synchronous load: T = load·(d ⊕ Q) + !load·carry
-        if dbg {
-            eprintln!("toggles: {}: D' {} products, T {} products", c.name, cost(&deff), cost(&t));
-        }
-        // compare with the flattened D (with the CE folded in); nodes of the given form cost
-        // macrocells too, so the flattened cover is the fair comparison
-        let _ = old_cost;
+            Some(ToggleCand::Flat { cost_t: cost(&t), cost_deff: cost(&deff), t })
+        })
+        .collect()
+}
+
+/// Turn D flip-flops into T flip-flops where the toggle function is cheaper (spec F9.5), with
+/// the analysis of [`toggle_analysis`] (made on this design, before any conversion: a
+/// conversion changes no other cell's analysis, which reads only combinatorial nodes).
+pub fn apply_toggles(d: &mut Design, max_products: usize, analysis: &[Option<ToggleCand>]) -> usize {
+    let mut n = 0;
+    for (i, a) in analysis.iter().enumerate() {
+        let Some(a) = a else { continue };
+        let c = &d.cells[i];
         let limit = data_limit(&Cell { ce: None, ..c.clone() }, max_products);
-        if cost(&t) <= limit && cost(&t) < cost(&deff) {
-            let c = &mut d.cells[i];
-            c.storage = Storage::Tff;
-            c.data = t;
-            c.active_low = false;
-            c.ce = None;
-            n += 1;
-        }
+        let t = match a {
+            // compare with the flattened D (with the CE folded in); nodes of the given form cost
+            // macrocells too, so the flattened cover is the fair comparison
+            ToggleCand::Flat { t, cost_t, cost_deff } if *cost_t <= limit && cost_t < cost_deff => t,
+            // a toggle function wider than a block's UIM inputs (a wide counter) is accepted:
+            // factor_wide splits its products into a shared carry chain; as before, its raw
+            // cover must fit the limit too (the extraction stopped beyond it)
+            ToggleCand::Bdd { t, raw } if *raw <= limit && cost(t) <= limit => t,
+            _ => continue,
+        };
+        let t = t.clone();
+        let c = &mut d.cells[i];
+        c.storage = Storage::Tff;
+        c.data = t;
+        c.active_low = false;
+        c.ce = None;
+        n += 1;
     }
     n
+}
+
+/// [`toggle_analysis`] and [`apply_toggles`] in one.
+pub fn recover_toggles(d: &mut Design, max_products: usize) -> usize {
+    let a = toggle_analysis(d);
+    apply_toggles(d, max_products, &a)
 }
 
 /// Substitute the buried combinatorial nodes on the paths from `target` into `f` (nodes whose

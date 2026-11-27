@@ -107,6 +107,21 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-27** (main session) — (1) Toggle recovery's analysis (flattening, BDD covers) does
+  not depend on `max_products`, which the netlist passes are keyed by: `opt::toggle_analysis`
+  runs once per search on the base netlist and `apply_toggles` applies each pass's limit (the BDD
+  cover is extracted up to 30 terms, with the raw DNF size kept, so a smaller limit converts
+  exactly what the old per-limit extraction converted). Density and speed modes: all 116 fits of
+  the benchmark netlists byte-identical, 597 → 423 s. (2) HANDOFF item 1: SELFPROGRAMBOARD's
+  52.6 MHz against the vendor's 55.6 came from input-register packing: `SPI_IN` (D from its pin,
+  packed into the pin's macrocell) has a 1 ns slower clock-enable path (19 ns, the others 18).
+  Unpacked it still fits in 60 macrocells, at 55.6 MHz. Packing is now a strategy knob
+  (`Strategy::pack_inputs`): the area goal tries the first fit's strategy unpacked as one more
+  alternative (only when some register's D is an input pin), the scanning goals also fit the
+  plain strategies unpacked. Results: SELFPROGRAMBOARD 60 MCs at 55.6 MHz from Verilog (both
+  mappings; BOUNDED 19 against the Verilog, as before for this design with its combinational
+  loop); every other corpus, example, vendor-design, benchmark and refit output byte-identical;
+  benchmark 82 → 75.6 s.
 * **2026-11-27** (main session) — The demand estimate and the planner's polarity choice ask
   for the other polarity only to see whether it is smaller (or, in planning, under 99 products):
   both use `complement_if_smaller` now (memoised, its "not smaller" answers too). The 36-bit

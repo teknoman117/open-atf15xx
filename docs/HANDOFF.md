@@ -152,8 +152,9 @@ position-aware placement, STA and `--fmax`, XOR synthesis, packing P1/P3, word-l
 `--map auto` (F9.9), timing targets (F8.7), the exact placement bound (F4.6c), path independence of
 the CLI (F9.7), the typed netlist IR (F9.7 item 1), typed fit errors (F9.9), programming over JTAG.
 
-1. **Synthesis structure for dense designs**: SELFPROGRAMBOARD now 52.6 MHz from Verilog vs 55.6
-   MHz from CUPL's netlist (F8.7, F9.10).
+1. **Synthesis structure for dense designs**: SELFPROGRAMBOARD from Verilog now 60 MCs at 55.6 MHz,
+   the vendor's figure (2026-11-27: the gap was the packed input register `SPI_IN`, whose clock
+   enable is 1 ns slower; the search now also tries its fit unpacked). Left: none known.
 2. **Mapping for wide cells** (`docs/plan/partitioning.md` §5): the hard placement failures are
    cells that read too many signals. Done for compares (F9.12, 2026-11-26: pieces in two forms);
    next the same for wide adders / accumulators (their remaining failures are pins, see the

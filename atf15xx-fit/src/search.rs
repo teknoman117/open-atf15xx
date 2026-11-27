@@ -193,6 +193,10 @@ struct Strategy {
     special_foldback: bool,
     /// Foldback signals limited to one foldback level (spec F8.7): faster, may cost macrocells.
     fold_one_level: bool,
+    /// Input registers packed into their pins' macrocells (`Options::pack_input_registers`):
+    /// saves a macrocell where one is short, but their clock enable is slower (SELFPROGRAMBOARD:
+    /// 60 macrocells either way, 52.6 MHz packed, 55.6 MHz not).
+    pack_inputs: bool,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -220,7 +224,14 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         toggles: so.toggles,
         special_foldback: opts.special_foldback,
         fold_one_level: false,
+        pack_inputs: opts.pack_input_registers,
     };
+    // registers whose D is an input pin: only then does packing make a difference
+    let packable = opts.pack_input_registers
+        && d.cells.iter().any(|c| {
+            c.storage != crate::netlist::Storage::Comb
+                && matches!(c.data.single_literal(), Some((crate::logic::Signal::Pad(n), _)) if d.inputs.contains_key(n))
+        });
     let s = |mp: usize, ties: bool, enables: bool, spread: bool| Strategy { mp, ties, enables, spread, ..base };
     let plain: Vec<Strategy> = vec![
         s(mp, true, true, false),
@@ -275,6 +286,9 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     } else {
         vec![]
     };
+    // the scanning goals also fit the plain strategies with input registers left unpacked
+    let unpacked: Vec<Strategy> =
+        if (wants_timing || scan_all) && packable { plain.iter().map(|s| Strategy { pack_inputs: false, ..*s }).collect() } else { vec![] };
     let mut queue: std::collections::VecDeque<Strategy> = dense_first
         .into_iter()
         .chain(plain)
@@ -285,6 +299,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         // an explicit --max-products is used as given
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
+        .chain(unpacked)
         .collect();
     let mut capacity_queued = false;
     // once queued, every capacity strategy is fitted and the best kept (fewest macrocells, then
@@ -293,8 +308,11 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let mut best_area_fmax = f64::NEG_INFINITY;
     // after the first fit, one alternative is tried and the smaller fit kept: the vendor-style
     // collapse if it has not run yet (it can merge nodes the netlist kept, F9.9)
+    // and, where input registers can be packed, the first fit's strategy without packing (the
+    // packed ones' clock enable is slower; often it saves no macrocell)
     let mut improve: Option<Strategy> = if dense { None } else { Some(vc(true, false)) };
-    let mut running_alt: Option<Strategy> = None;
+    let mut running_alt: Vec<Strategy> = vec![];
+    let mut best_st: Option<Strategy> = None;
     let mut tried: Vec<Strategy> = vec![];
     let mut best: Option<(usize, FitResult, Option<String>, String)> = None;
     let mut first_err = None;
@@ -316,6 +334,9 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         fit: Result<FitResult, crate::fit::FitError>,
     }
     let base = &d;
+    // toggle recovery's analysis does not depend on max_products: once per search, on the netlist
+    // every pass starts from
+    let toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>> = std::cell::OnceCell::new();
     type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
     let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool), Prefix>> = Default::default();
     // different strategies often hand the fitter the same netlist (their knobs change nothing on
@@ -326,7 +347,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>> = Default::default();
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
-        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level } = st;
+        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
         let key = (mp, toggles, enables, ties);
@@ -349,7 +370,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
                 tp = std::time::Instant::now();
             };
             if toggles {
-                log.push(format!("{} T flip-flops", opt::recover_toggles(&mut d, mp)));
+                let a = toggle_analysis.get_or_init(|| opt::toggle_analysis(base));
+                log.push(format!("{} T flip-flops", opt::apply_toggles(&mut d, mp, a)));
                 opt::remove_dead(&mut d);
                 let chains = opt::factor_wide(&mut d);
                 if chains > 0 {
@@ -471,12 +493,13 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         let n_pins_in = d.inputs.len();
         let mut sopts = opts.clone();
         sopts.special_foldback = special_foldback;
+        sopts.pack_input_registers = pack_inputs;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
         let name = d.name.clone();
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
-        let key = format!("{special_foldback}|{d:?}");
+        let key = format!("{special_foldback}|{pack_inputs}|{d:?}");
         let slot = fit_cache.lock().expect("fit cache").entry(key).or_default().clone();
         let fit = slot.get_or_init(|| fit_design(dev, d, &sopts)).clone();
         if std::env::var_os("ATF15XX_FLOW_TIMING").is_some() {
@@ -500,19 +523,23 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         let was_pending = capacity_pending.contains(&st);
         capacity_pending.retain(|c| *c != st);
         let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, .. } = st;
-        if best.is_some() && !scan_all && (!wants_timing || (met && targets.goal == Goal::Area)) && running_alt != Some(st) && !was_pending
+        if best.is_some()
+            && !scan_all
+            && (!wants_timing || (met && targets.goal == Goal::Area))
+            && !running_alt.contains(&st)
+            && !was_pending
         {
-            match improve.take() {
-                Some(alt) if !wants_timing && !tried.contains(&alt) => {
-                    // one more fit with the alternative, then stop
-                    queue.clear();
-                    queue.push_front(alt);
-                    running_alt = Some(alt);
-                    tried.pop();
-                    continue;
-                }
-                _ => break,
+            let unpacked = best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b });
+            let alts: Vec<Strategy> = improve.take().into_iter().chain(unpacked).filter(|a| !tried.contains(a)).collect();
+            if !wants_timing && running_alt.is_empty() && !alts.is_empty() {
+                // a few more fits with the alternatives, then stop
+                queue.clear();
+                queue.extend(alts.iter().copied());
+                running_alt = alts;
+                tried.pop();
+                continue;
             }
+            break;
         }
         if si > 0 && t0.elapsed().as_secs() >= so.fit_time {
             warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
@@ -550,6 +577,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
                     if best.as_ref().map_or(true, |b| used < b.0 || (used == b.0 && f > best_area_fmax)) {
                         best_area_fmax = f;
                         best = Some((used, r, t, desc));
+                        best_st = Some(st);
                     }
                 } else {
                     // timing first (F8.7): a fit that meets the targets beats one that does not,
@@ -561,6 +589,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
                         best_key = Some(k);
                         met = ok;
                         best = Some((used, r, t, desc));
+                        best_st = Some(st);
                     }
                 }
             }
