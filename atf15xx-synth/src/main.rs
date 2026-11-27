@@ -63,9 +63,11 @@ struct Common {
     /// Product terms per cell (its macrocell and cascade helpers, at most 30) when inlining or splitting logic
     #[arg(long, default_value_t = 10)]
     max_products: usize,
-    /// Seconds after which no further fitting strategy is started
-    #[arg(long, default_value_t = 120)]
-    fit_time: u64,
+    /// Seconds after which no further fitting strategy is started (default 120; 25 for the
+    /// scanning goals, `--optimize density` and `speed`, which matched their full scan on every
+    /// benchmark design)
+    #[arg(long)]
+    fit_time: Option<u64>,
     /// Required register-to-register frequency in MHz: strategies are tried until one meets it;
     /// exit status 2 if none does (the best fit is still written)
     #[arg(long)]
@@ -123,6 +125,8 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
             (k.to_string(), v.split(',').map(String::from).collect())
         })
         .collect();
+    use atf15xx_synth::constraints::Goal;
+    let goal = c.optimize.unwrap_or(cons.timing.goal);
     let chain = atf15xx_fit::capacity::MAX_CHAIN_PTS;
     if !(2..=chain).contains(&c.max_products) {
         return Err(format!("--max-products {}: must be 2 to {chain} (the longest cascade chain)", c.max_products));
@@ -134,7 +138,10 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
         fit_options,
         max_products: c.max_products,
         max_products_given: c.max_products != 10,
-        fit_time: c.fit_time,
+        fit_time: c.fit_time.unwrap_or(match goal {
+            Goal::Density | Goal::Speed => 25,
+            Goal::Area => 120,
+        }),
         toggles: !c.no_toggles,
         emit_tt2: c.emit_tt2,
         svf: !c.no_svf,
@@ -157,7 +164,10 @@ fn run(cli: Cli) -> Result<(), String> {
             return Ok(());
         }
         Cmd::Build { files, common } => {
-            let j = flow::synth_all(&files, common.top.as_deref(), &common.output, &common.yosys, common.init, common.map)?;
+            // the goal decides which mappings `--map auto` fits
+            let o = options(&common)?;
+            let goal = o.goal.unwrap_or(o.constraints.timing.goal);
+            let j = flow::synth_all(&files, common.top.as_deref(), &common.output, &common.yosys, common.init, common.map, goal)?;
             (j, common)
         }
         Cmd::FitJson { json, common } => (vec![(MapMode::None, json)], common),

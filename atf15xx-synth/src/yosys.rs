@@ -151,6 +151,15 @@ fn conn(c: &ynet::Cell, p: &str) -> Result<Bit, String> {
 /// `$sop` → list of products, each `(input index, positive)`.
 fn sop_terms(c: &ynet::Cell) -> Result<Vec<Vec<(usize, bool)>>, String> {
     let p = &c.parameters;
+    if c.ty == "$lut" {
+        // a LUT (`abc -lut`): one product per minterm of its truth table, minimised later
+        let w = param_u(p.get("WIDTH"))?;
+        let t = p.get("LUT").ok_or("bad parameter")?.bits()?;
+        return Ok((0..1usize << w)
+            .filter(|&m| t.get(m).copied().unwrap_or(false))
+            .map(|m| (0..w).map(|j| (j, (m >> j) & 1 == 1)).collect())
+            .collect());
+    }
     let w = param_u(p.get("WIDTH"))?;
     let d = param_u(p.get("DEPTH"))?;
     let t = p.get("TABLE").ok_or("bad parameter")?.bits()?;
@@ -227,7 +236,7 @@ impl<'a> Ctx<'a> {
                 let a = conn(c, "A")?;
                 self.literal(&a, pos, depth + 1)
             }
-            "$sop" => {
+            "$sop" | "$lut" => {
                 let terms = sop_terms(c)?;
                 let ins = c.port("A").to_vec();
                 if terms.len() == 1 && terms[0].len() == 1 {
@@ -311,7 +320,7 @@ impl<'a> Ctx<'a> {
             if is_gate(&c.ty) && !self.owner.contains_key(b) {
                 return self.gate_sop(c);
             }
-            if c.ty == "$sop" && !self.owner.contains_key(b) {
+            if (c.ty == "$sop" || c.ty == "$lut") && !self.owner.contains_key(b) {
                 let terms = sop_terms(c)?;
                 let ins = c.port("A").to_vec();
                 let mut out = Sop::zero();
@@ -477,7 +486,7 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
         let t = c.ty.as_str();
         if t == "$_TBUF_" {
             ctx.tbuf.insert(conn(c, "Y")?, (conn(c, "A")?, conn(c, "E")?));
-        } else if !(t == "$sop" || is_gate(t) || t == "$_NOT_" || t == "$_BUF_" || storage_kind(t).is_some()) {
+        } else if !(t == "$sop" || t == "$lut" || is_gate(t) || t == "$_NOT_" || t == "$_BUF_" || storage_kind(t).is_some()) {
             return Err(format!("unsupported Yosys cell {t} ({cn}); run the ATF15xx synthesis script (atf15xx-synth synth) first"));
         }
     }
@@ -573,7 +582,7 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
         let a = ctx.tbuf.get(&p.bit).map(|x| x.0.clone()).unwrap_or_else(|| p.bit.clone());
         if !ctx.owner.contains_key(&a) {
             if let Some((cn, _)) = ctx.driver.get(&a) {
-                if cells[cn].ty == "$sop" || is_gate(&cells[cn].ty) {
+                if cells[cn].ty == "$sop" || cells[cn].ty == "$lut" || is_gate(&cells[cn].ty) {
                     ctx.owner.insert(a, (p.name.clone(), false));
                 }
             }
@@ -690,5 +699,29 @@ mod tests {
         assert_eq!(sanitize("q[3]"), "q3");
         assert_eq!(sanitize("\\a.b"), "a_b");
         assert_eq!(sanitize("3x"), "N3x");
+    }
+
+    /// A `$lut` (`abc -lut K`) becomes one product per true row of its table, input 0 the
+    /// table index's low bit (Yosys's `$lut` semantics).
+    #[test]
+    fn lut_cells_become_minterm_covers() {
+        let cell = |w: u32, lut: &str| -> ynet::Cell {
+            serde_json::from_value(serde_json::json!({
+                "type": "$lut",
+                "parameters": { "WIDTH": format!("{w:032b}"), "LUT": lut },
+                "port_directions": { "A": "input", "Y": "output" },
+                "connections": { "A": (0..w).map(|k| k + 2).collect::<Vec<_>>(), "Y": [9] }
+            }))
+            .unwrap()
+        };
+        // XOR: rows 1 (A0 & !A1) and 2 (!A0 & A1)
+        assert_eq!(sop_terms(&cell(2, "0110")).unwrap(), vec![vec![(0, true), (1, false)], vec![(0, false), (1, true)]]);
+        // A0 & !A2 over three inputs: rows 1 and 3
+        assert_eq!(
+            sop_terms(&cell(3, "00001010")).unwrap(),
+            vec![vec![(0, true), (1, false), (2, false)], vec![(0, true), (1, true), (2, false)]]
+        );
+        // constant 0
+        assert!(sop_terms(&cell(2, "0000")).unwrap().is_empty());
     }
 }

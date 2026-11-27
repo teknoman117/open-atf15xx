@@ -192,6 +192,18 @@ is green.
 
 ## Journal
 
+- **2026-11-27** (branch `explore/structural`, `docs/plan/structural.md` E2): ABC's cut-based LUT
+  mapper with choice networks as extra mapping candidates. The importer reads `$lut` (sum of the
+  table's true rows; unit test `lut_cells_become_minterm_covers`), `--map abc-lut4|6|8`, and
+  `--map auto` fits LUT4 and LUT6 besides gates and words for `--optimize density|speed`. Gains:
+  16-way mux 10 → 7 MCs, parity 8 → 6, 6-bit compare 19 → 17, 40-bit accumulator 60 → 55
+  (density), 68-bit accumulator 102 → 94/95, 12 counters 29.4 → 71.4 MHz. The 12 JEDs that
+  use a LUT mapping were all PROVEN with `tools/sim/equiv.py`. The scanning goals also try the
+  best strategy with input registers unpacked (SELFPROGRAMBOARD 55.6 MHz in both), and their
+  default `--fit-time` is now 25 s. Over 372 edge-sweep fits that budget lost one fit (accum64,
+  gates, 29 s), and it gave the same result as the 120 s budget on every slow benchmark design.
+  Regression: vendor 12,624, corpus, examples and benchmark (area) all byte-identical.
+
 * **2026-11-27** (main session) — Maximum density or maximum performance (user goal: "one can
   either maximize performance or maximize density"). New goal `--optimize density` (`optimize
   density` in the constraints file): fewest macrocells, then fmax, from every strategy within the

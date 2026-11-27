@@ -35,6 +35,13 @@ pub enum MapMode {
     AbcGates,
     /// ABC two-level covers (`abc -sop -I 40 -P 80`): Yosys 0.68 and older only.
     AbcSop,
+    /// ABC's cut-based LUT mapping with choice networks (`abc -lut 4`, whose script runs `dch`),
+    /// each LUT imported as a sum of products: a structurally different starting point.
+    AbcLut4,
+    /// `abc -lut 6`.
+    AbcLut6,
+    /// `abc -lut 8`.
+    AbcLut8,
     /// Word level (spec F9.9): Yosys stops at its coarse cells, `wordmap` lowers them.
     Words,
     /// Both `none` (gates) and `words`, fitted, the better fit kept (spec F9.9; default).
@@ -61,6 +68,16 @@ pub fn better(a: &Outputs, b: &Outputs) -> bool {
 /// The word-level synthesis script (spec F9.9).
 pub const SYNTH_SCRIPT_WORDS: &str = include_str!("../data/synth_atf15xx_words.ys");
 
+/// The mappings `--map auto` fits for a goal (spec F9.9): gates and words; for the scanning goals
+/// (density, speed) also ABC's LUT mappings, which win on some designs and lose on others
+/// (`docs/plan/structural.md` E2), so they are extra candidates, never the only one.
+pub fn auto_modes(goal: Goal) -> Vec<MapMode> {
+    match goal {
+        Goal::Area => vec![MapMode::None, MapMode::Words],
+        Goal::Density | Goal::Speed => vec![MapMode::None, MapMode::Words, MapMode::AbcLut4, MapMode::AbcLut6],
+    }
+}
+
 /// The synthesis script for an initial-value policy and a logic mapping.
 pub fn synth_script(init: InitPolicy, map: MapMode) -> String {
     let base = if map == MapMode::Words { SYNTH_SCRIPT_WORDS } else { SYNTH_SCRIPT };
@@ -73,12 +90,15 @@ pub fn synth_script(init: InitPolicy, map: MapMode) -> String {
         return s.replace("#@TECHMAP@", &format!("techmap {}", sel.join(" ")));
     }
     let m = match map {
-        MapMode::None => "",
-        MapMode::AbcGates => "abc -g AND,NAND,OR,NOR,XOR,XNOR,ANDNOT,ORNOT,MUX",
-        MapMode::AbcSop => "abc -sop -I 40 -P 80",
-        MapMode::Words | MapMode::Auto => "",
+        MapMode::None => String::new(),
+        MapMode::AbcGates => "abc -g AND,NAND,OR,NOR,XOR,XNOR,ANDNOT,ORNOT,MUX".into(),
+        MapMode::AbcSop => "abc -sop -I 40 -P 80".into(),
+        MapMode::AbcLut4 => "abc -lut 4".into(),
+        MapMode::AbcLut6 => "abc -lut 6".into(),
+        MapMode::AbcLut8 => "abc -lut 8".into(),
+        MapMode::Words | MapMode::Auto => String::new(),
     };
-    s.replace("#@MAP@", m)
+    s.replace("#@MAP@", &m)
 }
 
 #[derive(Clone, Debug)]
@@ -147,8 +167,9 @@ pub fn synth_all(
     yosys: &str,
     init: InitPolicy,
     map: MapMode,
+    goal: Goal,
 ) -> Result<Vec<(MapMode, PathBuf)>, String> {
-    let modes = if map == MapMode::Auto { vec![MapMode::None, MapMode::Words] } else { vec![map] };
+    let modes = if map == MapMode::Auto { auto_modes(goal) } else { vec![map] };
     // the Yosys runs are independent processes: run them side by side (spec F9.11)
     std::thread::scope(|s| {
         let hs: Vec<_> = modes.iter().map(|&m| s.spawn(move || synth(files, top, out, yosys, init, m).map(|p| (m, p)))).collect();
@@ -177,10 +198,17 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
     };
     let rel: Vec<PathBuf> = files_abs.iter().map(|f| f.strip_prefix(&base).map(Path::to_path_buf).unwrap_or_else(|_| f.clone())).collect();
     let files = &rel[..];
-    let words = map == MapMode::Words;
-    let script = out.join(if words { "synth_atf15xx_words.ys" } else { "synth_atf15xx.ys" });
+    // one file set per mapping: they run side by side
+    let tag = match map {
+        MapMode::Words => "-words",
+        MapMode::AbcLut4 => "-lut4",
+        MapMode::AbcLut6 => "-lut6",
+        MapMode::AbcLut8 => "-lut8",
+        _ => "",
+    };
+    let script = out.join(format!("synth_atf15xx{tag}.ys"));
     std::fs::write(&script, synth_script(init, map)).map_err(|e| e.to_string())?;
-    let json = out.join(if words { "netlist-words.json" } else { "netlist.json" });
+    let json = out.join(format!("netlist{tag}.json"));
     let reads: Vec<String> = files.iter().map(|f| format!("read_verilog -sv {};", shell_word(f))).collect();
     let hier = match top {
         Some(t) => format!("hierarchy -check -top {t};"),
@@ -190,7 +218,7 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
     let st = Command::new(yosys)
         .current_dir(&base)
         .args(["-q", "-l"])
-        .arg(out.join(if words { "yosys-words.log" } else { "yosys.log" }))
+        .arg(out.join(format!("yosys{tag}.log")))
         .arg("-p")
         .arg(&cmd)
         .status()

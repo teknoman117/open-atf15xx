@@ -29,3 +29,49 @@ are capacity infeasibilities the fitter already reports at once, and HiGHS prove
 near 40 in the time (the relaxation with fractional `y` is weak). The failures are the mapping's:
 cells that read too many signals for the blocks they must share (as `partitioning.md` §5 found
 for the repair loop), so the next experiment is on the mapping side.
+
+## E2. Cut-based mapping with choice networks: ABC's LUT mapper as extra mapping candidates
+
+ABC's `if` mapper is the established cut-based mapper, and Yosys's `abc -lut K` script runs it
+on a choice network (`dch`): structural variants merged with equivalence points, the mapper
+choosing among them, and every cut a K-feasible decomposition by support. The importer now reads
+`$lut` cells (each a sum of the truth table's minterms, minimised later), and `--map abc-lut4 /
+abc-lut6 / abc-lut8` select it. Its cost model is ABC's (inputs per LUT), not ours (product
+terms, chains, block inputs); the fitter's strategies and ranking take it from there.
+
+Alone (`--map abc-lutK` against the default `--map auto`, area goal, 25 benchmark designs that
+fit): better on some designs, worse on others, so never the only candidate:
+
+* better: 36-bit compare 118 → 104 MCs at the same 32.3 MHz (K 4), 6-bit compare 19 → 17,
+  16-way mux 11 → 9 (K 6), parity 8 → 6, 12 counters 29.4 → 71.4 MHz (K 4), 11-way mux 43.5 →
+  55.6 MHz;
+* worse: wide, 10- and 20-bit compares (more MCs, slower); SELFPROGRAMBOARD, the 20-bit
+  accumulator and the 6/12 counters fail with K 6 or 8; the 68-bit accumulator gets fewer MCs
+  but 6–10 MHz instead of 100.
+
+As extra candidates (`--map auto` with the scanning goals fits gates, words, LUT4 and LUT6, side
+by side, the goal's ranking picks; the area goal keeps gates and words only, since its
+macrocell-first ranking would take the accumulator's 3 macrocells at 6 MHz):
+
+| design | density before → now | speed before → now |
+|---|---|---|
+| 16-way mux | 10 → **7** MCs | 10 → **7** MCs |
+| parity | 8 → **6** MCs | 8 → **6** MCs |
+| 6-bit compare | 19 → **17** MCs | 19 → **17** MCs |
+| 10-bit compare | 25 MCs, 41.7 MHz (same) | 31 → **30** MCs at 52.6 MHz |
+| 40-bit accumulator | 60 → **55** MCs | 61 MCs at 100 MHz (same) |
+| 68-bit accumulator | 102 → **94** MCs | 102 → **95** MCs at 100 MHz |
+| 12 counters | 29.4 → **71.4** MHz | 29.4 → **71.4** MHz |
+| the other 18 | same | same |
+
+The scanning goals also try the best strategy with input registers unpacked at the end
+(SELFPROGRAMBOARD 60 MCs at 55.6 MHz in both, as the area goal finds). With `--fit-time 25`
+every one of the slowest designs gives exactly the result of the full 120 s scan, in at most
+25.4 s (20- and 36-bit compares).
+Over the 372 edge-sweep fits (both mappings, `fit-json`), the 25 s budget lost one fit against
+120 s (`accum64` gates, which needs 29 s) and changed no other result. The scanning goals now
+default to `--fit-time 25`, the area goal keeps 120.
+
+Verified: the 12 JEDs that kept a LUT mapping were all PROVEN against their Verilog
+(`tools/sim/equiv.py`). Regression: vendor 12,624, corpus, examples and benchmark (area goal)
+all byte-identical. **Kept.**

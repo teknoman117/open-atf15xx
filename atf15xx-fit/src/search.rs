@@ -514,7 +514,17 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         }
         Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit })
     };
-    while let Some(st) = queue.pop_front() {
+    let mut unpacked_best_tried = false;
+    while let Some(st) = queue.pop_front().or_else(|| {
+        // the scanning goals: when everything is fitted, the best strategy unpacked once more
+        // (the plain strategies were, but the best may be a capacity or dense-design one)
+        if (scan_all || wants_timing) && !unpacked_best_tried {
+            unpacked_best_tried = true;
+            best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b }).filter(|a| !tried.contains(a))
+        } else {
+            None
+        }
+    }) {
         if tried.contains(&st) {
             continue;
         }

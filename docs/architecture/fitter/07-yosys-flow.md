@@ -67,7 +67,7 @@ No `.tt2` is involved; `--emit-tt2` writes the optimised netlist as one, for the
 | `$_DFFSR_PPP_`, `$_DFFSRE_PPPP_` | + both AR and AP (reset wins, as in the macrocell) |
 | `$_DLATCH_P_`, `$_DLATCH_PP0_`/`PP1_`, `$_DLATCHSR_PPP_` | transparent latch (LE = clock path) ± AR/AP |
 | `$_TBUF_` | output enable (PT or GOE) |
-| `$_AND_` `$_OR_` `$_XOR_` `$_XNOR_` `$_NAND_` `$_NOR_` `$_ANDNOT_` `$_ORNOT_` `$_MUX_` `$_NMUX_` `$_AOI3/4_` `$_OAI3/4_`, `$sop`, `$_NOT_`, `$_BUF_` | logic: each gate is a node with its SOP; F7.4.3 builds the covers |
+| `$_AND_` `$_OR_` `$_XOR_` `$_XNOR_` `$_NAND_` `$_NOR_` `$_ANDNOT_` `$_ORNOT_` `$_MUX_` `$_NMUX_` `$_AOI3/4_` `$_OAI3/4_`, `$sop`, `$lut`, `$_NOT_`, `$_BUF_` | logic: each gate is a node with its SOP; F7.4.3 builds the covers |
 
 The `dfflegalize` init argument is `01`, so initial values pass through to the importer
 (F7.4.2 rule 7). With `--init invert` it is `0`, and Yosys stores init-1 registers inverted.
@@ -78,6 +78,14 @@ Logic mapping (`--map`):
 * `abc-gates`: `abc -g AND,NAND,OR,NOR,XOR,XNOR,ANDNOT,ORNOT,MUX`.
 * `abc-sop`: `abc -sop -I 40 -P 80`, ABC's two-level covers. These options were **removed in
   Yosys 0.69**, so this mode needs Yosys ≤ 0.68.
+* `abc-lut4`, `abc-lut6`, `abc-lut8`: `abc -lut K`, ABC's cut-based LUT mapper on a choice
+  network. Each `$lut` is imported as the sum of its table's true rows (minimised later).
+* `words`: the word-level mapping (F9.9).
+* `auto` (the `build` default): gates and words are both fitted and the better fit is kept.
+  With `--optimize density` or `speed`, `abc-lut4` and `abc-lut6` are fitted as well. They win
+  on some designs and lose on others (`docs/plan/structural.md` E2), so they are only
+  candidates. The area goal leaves them out, because its macrocell-first ranking would pick a
+  LUT fit that is 3 macrocells smaller but runs at 6 MHz instead of 100.
 
 Measured (worklog 05): ABC's SOP mapping duplicates shared logic into every reader's cover
 (`spi_controller_mode0`: 91 cells against 51 with gates). The gates are equal or better on all
