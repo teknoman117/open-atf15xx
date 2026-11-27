@@ -52,7 +52,8 @@ prjbureau submodule and `atf15xx-arch/data/`; nothing is parsed at run time
 ```
 # Verilog to JED and SVF (Yosys in the docker/yosys image); --map auto (default) fits both the
 # Yosys-gate and the word-level mapping and keeps the better; timing targets go in design.acf
-# (fmax / clock clk 66.6 / tpd / tco / tsu / optimize area|speed, spec F8.7) or --fmax/--optimize
+# (fmax / clock clk 66.6 / tpd / tco / tsu / optimize area|speed|density, spec F8.7) or --fmax/--optimize;
+# area (default) is quick, speed maximises fmax, density minimises macrocells (both scan every strategy)
 atf15xx-synth build design.v -d ATF1508AS-PLCC84 -c design.acf -o out [--fmax 66.6] [--optimize speed]
 
 # the same inside Yosys

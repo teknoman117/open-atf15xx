@@ -20,7 +20,7 @@
 //! fmax    66.6                      # timing (spec F8.7): register-to-register target, MHz
 //! clock   clk 66.6                  # ... for the registers clocked by one clock port
 //! tpd     15                        # max pin-to-pin delay, ns (also tco, tsu)
-//! optimize speed                    # area (default: fewest macrocells that meet the targets)
+//! optimize speed                    # area (default: fewest macrocells that meet the targets, quickly), speed, or density (fewest macrocells from every strategy)
 //!                                   # or speed (highest fmax, area second)
 //! ```
 //!
@@ -186,7 +186,8 @@ impl Constraints {
                     c.timing.goal = match w.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                         Some("area") => Goal::Area,
                         Some("speed") | Some("timing") => Goal::Speed,
-                        _ => return Err(e("expected area or speed")),
+                        Some("density") => Goal::Density,
+                        _ => return Err(e("expected area, speed or density")),
                     }
                 }
                 "option" | "set_option" => {
@@ -251,6 +252,14 @@ impl Constraints {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn optimize_goals() {
+        for (word, goal) in [("area", Goal::Area), ("speed", Goal::Speed), ("timing", Goal::Speed), ("density", Goal::Density)] {
+            assert_eq!(Constraints::parse(&format!("optimize {word}\n")).unwrap().timing.goal, goal, "{word}");
+        }
+        assert!(Constraints::parse("optimize fast\n").is_err());
+    }
+
     use super::*;
 
     #[test]

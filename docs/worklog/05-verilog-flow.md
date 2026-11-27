@@ -192,6 +192,18 @@ is green.
 
 ## Journal
 
+* **2026-11-27** (main session) — Maximum density or maximum performance (user goal: "one can
+  either maximize performance or maximize density"). New goal `--optimize density` (`optimize
+  density` in the constraints file): fewest macrocells, then fmax, from every strategy within the
+  fit time, where the default `area` keeps the first fit and one alternative. The speed goal now
+  scans the shuffled cell orders too, and both scans include the 30-term chain as a wider sum
+  (`max_products` 15, 20, 25, 30). Measured on the 21 benchmark designs that fit, both mappings
+  each: density beats area on 10 (36-bit compare 118 → 98 MCs, 10-bit compare 27 → 25, 20-bit
+  and wide compares 54 → 51, `spi` 35 → 34 MCs at 66.7 instead of 55.6 MHz, 20-bit accumulator 31
+  → 30 MCs at 62.5 instead of 11 MHz), in at most 55 s (36-bit compare; area 19 s); speed with
+  shuffles: 36-bit compare 118 → 98 MCs at the same 32.3 MHz, 40-bit accumulator 64 MCs at 23.8 →
+  61 MCs at 100 MHz. Default (area) outputs unchanged: corpus, examples, vendor designs,
+  benchmark and 146 refits byte-identical. Tests 63/63 (new `optimize_goals`, density ranking).
 * **2026-11-26** (main session) — Missed timing targets rank fits by closeness (F8.7 rule 2,
   user request "at all three levels"): `judge` also returns the worst relative shortfall, and one
   ranking `fit_key` (met, −shortfall, then the goal's order) serves the strategy loop, the

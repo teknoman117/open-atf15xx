@@ -235,7 +235,7 @@ clock    clk 66.6    # registers captured by one clock port (MHz; global clock n
 tpd      21          # worst pin-to-pin delay (ns)
 tco      12          # worst clock-to-output (ns)
 tsu      8           # worst input setup (ns)
-optimize area        # or speed
+optimize area        # or speed, or density
 ```
 
 **Selection** (`atf15xx_fit::search::judge` and `fit_key`, shared by the strategy loop, the wide-compare
@@ -254,8 +254,16 @@ piece forms (F9.12) and `flow::better` across mappings):
    it gets 52.6 MHz. Unit test `missed_targets_rank_by_shortfall`.
 3. Among fits that meet the targets (or without targets): `optimize area` takes the fewest
    macrocells, then the highest fmax, and stops at the first strategy that meets the targets.
-   `optimize speed` takes the highest fmax, then the fewest macrocells, and scans the
-   strategies (without shuffled orders) for the best one.
+   `optimize speed` takes the highest fmax, then the fewest macrocells, and scans every
+   strategy (shuffled cell orders included since 2026-11-27, and wider sums up to the 30-term
+   chain) within the fit time. `optimize density` (2026-11-27) takes the fewest macrocells, then
+   the highest fmax, from every strategy within the fit time, the same scan as `speed`: the
+   maximum-density mode, where `area` is the quick one (first fit plus one alternative).
+   Measured on the 21 benchmark designs that fit (both mappings each, `fit-json`): density beats
+   area on 10 of them (36-bit compare 118 → 98 macrocells, 10-bit compare 27 → 25, `spi` 35 → 34
+   at 66.7 instead of 55.6 MHz), in at most 55 s; speed with shuffles beats speed without on the
+   36-bit compare (118 → 98 macrocells, same 32.3 MHz) and the 40-bit accumulator (64 MCs at 23.8
+   → 61 MCs at 100 MHz).
 4. Missed targets are reported with each violation (`timing targets missed: tPD 21.0 ns > 10.0
    ns`), the best fit is still written, and the CLI exits with status 2.
 

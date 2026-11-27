@@ -3,6 +3,7 @@
 //! [`fit_design`], the best fit kept by [`fit_key`] against the timing targets. Front ends
 //! (`atf15xx-synth`) hand it a [`Design`] and get the chosen [`FitResult`] back.
 
+use crate::capacity::MAX_CHAIN_PTS;
 use crate::fit::{fit_design, FitResult, Options, Place};
 use crate::netlist::Design;
 use crate::opt;
@@ -37,6 +38,9 @@ pub enum Goal {
     Area,
     /// Highest fmax, then fewest macrocells: more strategies are tried (wider sums, fewer levels).
     Speed,
+    /// Fewest macrocells, from every strategy within the fit time (shuffled orders and wider
+    /// sums included): slower than `area`, which keeps the first fit and one alternative.
+    Density,
 }
 
 /// What the search is asked for, besides the fitter options.
@@ -202,6 +206,8 @@ pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Repo
 pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
     let targets = &so.targets;
     let wants_timing = targets.any() || targets.goal == Goal::Speed;
+    // the density goal fits every strategy (within the fit time) instead of stopping early
+    let scan_all = targets.goal == Goal::Density;
     let mut warnings: Vec<String> = vec![];
     let mp = so.max_products;
     let base = Strategy {
@@ -263,16 +269,19 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         .collect();
     // with a timing target: also wider sums (fewer logic levels, longer cascades: tPEXP per
     // stage instead of tUIM + tLAD + tCOMB per level), tried only if the others miss it
-    let wider: Vec<Strategy> = if wants_timing && !so.max_products_given {
-        [15, 20, 25].iter().flat_map(|&m| [s(m, true, true, false), s(m, true, true, true)]).collect()
+    // (also for the density goal: a wider sum needs no split nodes)
+    let wider: Vec<Strategy> = if (wants_timing || scan_all) && !so.max_products_given {
+        [15, 20, 25, MAX_CHAIN_PTS].iter().flat_map(|&m| [s(m, true, true, false), s(m, true, true, true)]).collect()
     } else {
         vec![]
     };
     let mut queue: std::collections::VecDeque<Strategy> = dense_first
         .into_iter()
         .chain(plain)
-        // the speed goal without a target scans the strategies for the best fmax: no shuffles
-        .chain(if targets.goal == Goal::Speed && !targets.any() { vec![] } else { shuffled })
+        // the shuffled cell orders too, for every goal: the speed goal without them missed fits
+        // as fast and smaller (36-bit compare: 118 macrocells, where density found 98 at the same
+        // 32.3 MHz)
+        .chain(shuffled)
         // an explicit --max-products is used as given
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
@@ -491,7 +500,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         let was_pending = capacity_pending.contains(&st);
         capacity_pending.retain(|c| *c != st);
         let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, .. } = st;
-        if best.is_some() && (!wants_timing || (met && targets.goal == Goal::Area)) && running_alt != Some(st) && !was_pending {
+        if best.is_some() && !scan_all && (!wants_timing || (met && targets.goal == Goal::Area)) && running_alt != Some(st) && !was_pending
+        {
             match improve.take() {
                 Some(alt) if !wants_timing && !tried.contains(&alt) => {
                     // one more fit with the alternative, then stop
@@ -678,5 +688,8 @@ mod ranking_tests {
         // without a target (or with all met): the goal decides, as before
         assert!(fit_key(Goal::Area, true, 0.0, 27, 41.7) > fit_key(Goal::Area, true, 0.0, 31, 52.6));
         assert!(fit_key(Goal::Speed, true, 0.0, 31, 52.6) > fit_key(Goal::Speed, true, 0.0, 27, 41.7));
+        // the density goal ranks as area does (it differs in how many strategies it fits)
+        assert!(fit_key(Goal::Density, true, 0.0, 98, 32.3) > fit_key(Goal::Density, true, 0.0, 118, 32.3));
+        assert_eq!(fit_key(Goal::Density, true, 0.0, 27, 41.7), fit_key(Goal::Area, true, 0.0, 27, 41.7));
     }
 }
