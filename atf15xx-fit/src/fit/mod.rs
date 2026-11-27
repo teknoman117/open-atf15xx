@@ -463,7 +463,13 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
                     // failing block needed 60 or more, none fitted after repairs; above 44, the
                     // one rescue took a single repair; at most 38 repairs without progress
                     // preceded a rescue at 43 or fewer)
-                    if best_need >= REPAIR_HOPELESS || (best_need > REPAIR_TIGHT && stale >= REPAIR_TIGHT_STALE) {
+                    if best_need >= REPAIR_HOPELESS {
+                        // nor by another fan-in limit or more logic doubling: none of those 21
+                        // fits fitted with any of them either
+                        log_repairs(false, repairs, max_stale, first_need, best_need);
+                        return Err(e);
+                    }
+                    if best_need > REPAIR_TIGHT && stale >= REPAIR_TIGHT_STALE {
                         last = Some(e);
                         continue;
                     }

@@ -111,11 +111,12 @@ pub(super) fn partition_blocks(
         cap[b] -= size(i);
         blk[i] = b;
     }
-    let cost = |counts: &Counts| -> (usize, usize, usize) {
-        let d = &counts.distinct;
+    let cost_of = |d: &[usize]| -> (usize, usize, usize) {
         (d.iter().map(|x| x.saturating_sub(limit)).sum(), *d.iter().max().unwrap_or(&0), d.iter().sum())
     };
+    let cost = |counts: &Counts| cost_of(&counts.distinct);
     let placed: Vec<usize> = order.iter().copied().filter(|&i| blk[i] != NONE).collect();
+    assert!(nb <= 8, "at most 8 blocks");
     if placed.len() > 1 && nb > 1 {
         // several independently seeded local searches from the greedy seed; keep the best (one
         // run alone was found to depend on its random sequence)
@@ -127,7 +128,22 @@ pub(super) fn partition_blocks(
             use rand::{Rng, SeedableRng};
             let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(restart);
             let mut rnd = |n: usize| rng.random_range(0..n);
-            let mut cands: Vec<usize> = Vec::with_capacity(placed.len());
+            // each block's cells in the order of `placed` (the swap partners, drawn by index)
+            let mut pos_of: Vec<usize> = vec![usize::MAX; design.cells.len()];
+            for (k, &i) in placed.iter().enumerate() {
+                pos_of[i] = k;
+            }
+            let mut members: Vec<Vec<usize>> = vec![vec![]; nb];
+            for &i in &placed {
+                members[blk[i]].push(i);
+            }
+            let move_member = |members: &mut Vec<Vec<usize>>, i: usize, from: usize, to: usize| {
+                let k = members[from].iter().position(|&x| x == i).expect("member");
+                members[from].remove(k);
+                let at = members[to].partition_point(|&x| pos_of[x] < pos_of[i]);
+                members[to].insert(at, i);
+            };
+            let mut mark: Vec<u8> = vec![0; nsig];
             for _ in 0..20000 {
                 let i = placed[rnd(placed.len())];
                 let from = blk[i];
@@ -137,22 +153,27 @@ pub(super) fn partition_blocks(
                 }
                 let si = &cell_ids[i];
                 if cap[to] >= size(i) {
-                    counts.remove(from, si);
-                    counts.add(to, si);
-                    let c = cost(&counts);
+                    // the move's cost from the two blocks' counts, before touching them: only an
+                    // accepted move updates the counts
+                    let lost = si.iter().filter(|&&x| counts.n[from][x as usize] == 1).count();
+                    let gained = si.iter().filter(|&&x| counts.n[to][x as usize] == 0).count();
+                    let mut d = [0usize; 8];
+                    d[..nb].copy_from_slice(&counts.distinct);
+                    d[from] -= lost;
+                    d[to] += gained;
+                    let c = cost_of(&d[..nb]);
                     if c <= cur {
+                        counts.remove(from, si);
+                        counts.add(to, si);
                         cur = c;
                         cap[from] += size(i);
                         cap[to] -= size(i);
                         blk[i] = to;
-                    } else {
-                        counts.remove(to, si);
-                        counts.add(from, si);
+                        move_member(&mut members, i, from, to);
                     }
                 } else {
                     // swap with a cell of the target block
-                    cands.clear();
-                    cands.extend(placed.iter().copied().filter(|&j| blk[j] == to));
+                    let cands = &members[to];
                     if cands.is_empty() {
                         continue;
                     }
@@ -161,22 +182,46 @@ pub(super) fn partition_blocks(
                         continue;
                     }
                     let sj = &cell_ids[j];
-                    counts.remove(from, si);
-                    counts.remove(to, sj);
-                    counts.add(to, si);
-                    counts.add(from, sj);
-                    let c = cost(&counts);
+                    // the swap's cost before touching the counts: per signal of either cell, its
+                    // count in each block changes by (read by j) - (read by i), or the reverse
+                    for &x in si {
+                        mark[x as usize] |= 1;
+                    }
+                    for &x in sj {
+                        mark[x as usize] |= 2;
+                    }
+                    let mut d = [0usize; 8];
+                    d[..nb].copy_from_slice(&counts.distinct);
+                    for &x in si.iter().chain(sj.iter()) {
+                        let m = mark[x as usize];
+                        if m == 0 {
+                            continue; // counted already
+                        }
+                        mark[x as usize] = 0;
+                        let (a, b) = ((m & 1) as i64, (m >> 1) as i64);
+                        for (blk_, delta) in [(from, b - a), (to, a - b)] {
+                            let old = counts.n[blk_][x as usize] as i64;
+                            let new = old + delta;
+                            if old > 0 && new == 0 {
+                                d[blk_] -= 1;
+                            } else if old == 0 && new > 0 {
+                                d[blk_] += 1;
+                            }
+                        }
+                    }
+                    let c = cost_of(&d[..nb]);
                     if c <= cur {
+                        counts.remove(from, si);
+                        counts.remove(to, sj);
+                        counts.add(to, si);
+                        counts.add(from, sj);
                         cur = c;
                         cap[from] += size(i) - size(j);
                         cap[to] += size(j) - size(i);
                         blk[i] = to;
                         blk[j] = from;
-                    } else {
-                        counts.remove(to, si);
-                        counts.remove(from, sj);
-                        counts.add(from, si);
-                        counts.add(to, sj);
+                        move_member(&mut members, i, from, to);
+                        move_member(&mut members, j, to, from);
                     }
                 }
             }

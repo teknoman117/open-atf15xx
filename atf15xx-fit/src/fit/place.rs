@@ -272,6 +272,7 @@ impl<'a> PlaceState<'a> {
         for c in &design.cells {
             if c.is_output && !self.place_of.contains_key(&c.name) {
                 let d = self.demand[design.cell_index(&c.name).unwrap()];
+                let occ = occupied_mcs(&self.place_of);
                 let slot = self
                     .dev
                     .io_pins()
@@ -284,7 +285,7 @@ impl<'a> PlaceState<'a> {
                             && !self.taken_pins.contains(&p)
                             && !self.mc_taken(m)
                             && !self.reserved_mcs.contains(&m)
-                            && helpers_free(m, d, &self.place_of, &self.reserved_mcs, &self.share)
+                            && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
                     });
                 let Some((mc, pin)) = slot else { return err(FitErrorKind::Capacity, format!("no free output pin for {}", c.name)) };
                 self.taken_pins.insert(pin);
@@ -451,13 +452,16 @@ impl<'a> PlaceState<'a> {
             }
             let cell_mcs = self.cell_mcs(design);
             let d = self.demand[design.cell_index(&c.name).unwrap()];
+            let occ = occupied_mcs(&self.place_of);
+            let fan = BlockFanin::new(design, c);
+            let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
             let pick = order.iter().copied().find(|&m| {
                 dev.mc_pin(m).map_or(true, |p| self.reserved_pins.contains(&p))
                     && !cell_mcs.contains(&m)
                     && !self.reserved_mcs.contains(&m)
-                    && helpers_free(m, d, &self.place_of, &self.reserved_mcs, &self.share)
-                    && fanin_ok(design, &self.place_of, (m - 1) / 16, c, self.fanin_limit)
-                    && !self.avoid.contains(&(c.name.clone(), (m - 1) / 16))
+                    && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
+                    && fan.count(&self.place_of, (m - 1) / 16) <= self.fanin_limit
+                    && !avoided[((m - 1) / 16) as usize]
                     && self.in_assigned(&c.name, m)
             });
             if let Some(mc) = pick {
@@ -554,12 +558,15 @@ impl<'a> PlaceState<'a> {
             }
             let cell_mcs = self.cell_mcs(design);
             let d = self.demand[design.cell_index(&c.name).unwrap()];
+            let occ = occupied_mcs(&self.place_of);
+            let fan = BlockFanin::new(design, c);
+            let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
             let ok = |m: u16| {
-                !self.avoid.contains(&(c.name.clone(), (m - 1) / 16))
+                !avoided[((m - 1) / 16) as usize]
                     && !cell_mcs.contains(&m)
                     && !self.reserved_mcs.contains(&m)
-                    && helpers_free(m, d, &self.place_of, &self.reserved_mcs, &self.share)
-                    && fanin_ok(design, &self.place_of, (m - 1) / 16, c, self.fanin_limit)
+                    && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
+                    && fan.count(&self.place_of, (m - 1) / 16) <= self.fanin_limit
             };
             let pad_used = |m: u16| self.uses[m as usize].pad_used;
             let pick = order
@@ -576,11 +583,11 @@ impl<'a> PlaceState<'a> {
                     for &m in &order {
                         if cell_mcs.contains(&m)
                             || self.reserved_mcs.contains(&m)
-                            || !helpers_free(m, d, &self.place_of, &self.reserved_mcs, &self.share)
+                            || !helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
                         {
                             continue;
                         }
-                        let lim = fanin_count(design, &self.place_of, (m - 1) / 16, c);
+                        let lim = fan.count(&self.place_of, (m - 1) / 16);
                         if best.map_or(true, |(l, _)| lim < l) {
                             best = Some((lim, m));
                         }
@@ -594,7 +601,7 @@ impl<'a> PlaceState<'a> {
                         c.name,
                         cell_mcs.contains(&m),
                         self.reserved_mcs.contains(&m),
-                        helpers_free(m, d, &self.place_of, &self.reserved_mcs, &self.share),
+                        helpers_free(m, d, &occ, &self.reserved_mcs, &self.share),
                         self.avoid.contains(&(c.name.clone(), (m - 1) / 16)),
                         pad_used(m)
                     );
@@ -695,21 +702,44 @@ pub(super) fn pack_input_registers(
     }
 }
 
-pub(super) fn helpers_free(
-    mc: u16,
-    demand: usize,
-    place_of: &BTreeMap<String, Place>,
-    reserved: &BTreeSet<u16>,
-    share: &BTreeSet<u16>,
-) -> bool {
+/// `occupied`: the macrocells of everything placed ([`occupied_mcs`]).
+pub(super) fn helpers_free(mc: u16, demand: usize, occupied: &BTreeSet<u16>, reserved: &BTreeSet<u16>, share: &BTreeSet<u16>) -> bool {
     let k = helpers_for(demand) as u16;
     (1..=k).all(|j| {
         mc > j
             && (mc - j - 1) / 16 == (mc - 1) / 16
             && !reserved.contains(&(mc - j))
-            && (share.contains(&(mc - j))
-                || !place_of.values().any(|p| matches!(p, Place::Pin { mc: m, .. } | Place::Node { mc: m } if *m == mc - j)))
+            && (share.contains(&(mc - j)) || !occupied.contains(&(mc - j)))
     })
+}
+
+/// The macrocells of everything placed (cells and pins), for [`helpers_free`].
+pub(super) fn occupied_mcs(place_of: &BTreeMap<String, Place>) -> BTreeSet<u16> {
+    place_of
+        .values()
+        .filter_map(|p| match p {
+            Place::Pin { mc, .. } | Place::Node { mc } => Some(*mc),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A cell's fan-in per block ([`fanin_count`]), computed once per block while the placement
+/// does not change (the placement loops ask for every candidate macrocell).
+pub(super) struct BlockFanin<'a> {
+    design: &'a Design,
+    cell: &'a Cell,
+    counts: std::cell::RefCell<Vec<Option<usize>>>,
+}
+
+impl<'a> BlockFanin<'a> {
+    pub(super) fn new(design: &'a Design, cell: &'a Cell) -> Self {
+        BlockFanin { design, cell, counts: std::cell::RefCell::new(vec![None; 8]) }
+    }
+    pub(super) fn count(&self, place_of: &BTreeMap<String, Place>, b: u16) -> usize {
+        let mut c = self.counts.borrow_mut();
+        *c[b as usize].get_or_insert_with(|| fanin_count(self.design, place_of, b, self.cell))
+    }
 }
 
 /// An input register that will need no product term: D from the pad (fast path), clocked by a

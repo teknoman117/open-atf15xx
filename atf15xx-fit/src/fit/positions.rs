@@ -40,6 +40,12 @@ pub(super) fn optimize_positions(
             (n.as_str(), r)
         })
         .collect();
+    // moves within the blocks never change which signals a block reads, and the result is kept
+    // only if every block's sources are matched: a block with more than its muxes can never be,
+    // so the search below would end by restoring the placement (skip it)
+    if sig.iter().any(|s| s.iter().filter(|x| !est_sources(design, place_of, x).is_empty()).count() > UIM_INPUTS_PER_BLOCK) {
+        return;
+    }
     let block_cost = |p: &BTreeMap<String, Place>, b: usize| -> usize {
         let need: Vec<Vec<Source>> = sig[b].iter().map(|s| est_sources(design, p, s)).filter(|v| !v.is_empty()).collect();
         uim_unmatched(f, &need)

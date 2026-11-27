@@ -107,6 +107,18 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-27** (main session) — Placement per attempt (the 36-bit compare's gate mapping, 529
+  attempts that all fail, was 56 s): a fit whose first failing block needs 60 inputs or more now
+  ends there (the sweep's 21 such fits never fitted with any other fan-in limit or doubling
+  either); the partitioner costs a move or a swap from the two blocks' counts before applying it
+  (a marker per signal for swaps, whose two cells can share signals), keeps each block's members
+  in `placed` order for the swap partner (same draw), and the distinct counts in a stack array;
+  the position search returns at once when a block has more sourced signals than muxes (moves
+  within blocks never change them, and its result is kept only if all are matched); the
+  buried-cell phases compute the occupied macrocells (`occupied_mcs`), each block's fan-in
+  (`BlockFanin`, once per block instead of per macrocell) and the avoided blocks once per cell.
+  36-bit compare gates 67 → 19.4 s. Tests 61/61; corpus, examples, all 12,624 vendor designs,
+  benchmark JEDs and results and all 146 refits byte-identical; benchmark 163.7 → 93.9 s.
 * **2026-11-27** (main session) — Long-tail run times (user goal: no 30 s+ runs if avoidable;
   designs that cannot fit fail fast). Each fix measured on the slow cases, then the whole set:
   * `factor_with_foldback`: one pass groups the products by "product minus one literal" (hash
