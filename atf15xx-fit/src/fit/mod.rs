@@ -115,6 +115,12 @@ pub struct Options {
     pub created: Option<String>,
     /// Give up (with the last error) once this instant has passed (no limit by default).
     pub deadline: Option<std::time::Instant>,
+    /// Try harder before failing: a cell over the longest cascade chain has its sum split into
+    /// a buried node, and a fit out of macrocells is tried once more with the buried cells
+    /// placed widest cascade chain first (first-fit decreasing). Off by default; the strategy
+    /// search turns it on for the scanning goals, where an extra fit can only help (a quick
+    /// search stops at its first fit, which this can make an earlier, larger one).
+    pub rescue: bool,
 }
 
 impl Default for Options {
@@ -145,6 +151,7 @@ impl Default for Options {
             share_clock_networks: false,
             created: None,
             deadline: None,
+            rescue: false,
         }
     }
 }
@@ -177,6 +184,18 @@ pub enum FitErrorKind {
 }
 
 impl FitError {
+    /// A buried node found no macrocell (`no free macrocell for node ...`), while the device as
+    /// a whole has enough: the placement order may be at fault (the rescue's wide-first pass).
+    pub fn rescuable_by_order(&self) -> bool {
+        self.is_capacity() && self.msg.starts_with("no free macrocell for node")
+    }
+
+    /// A failure the fitter's rescue (`Options::rescue`) addresses: a node without a macrocell,
+    /// or a cell over the longest cascade chain.
+    pub fn rescuable(&self) -> bool {
+        self.rescuable_by_order() || (self.is_capacity() && self.msg.contains("more than a cascade chain"))
+    }
+
     pub fn new(kind: FitErrorKind, msg: impl Into<String>) -> FitError {
         FitError { kind, msg: msg.into() }
     }
@@ -359,6 +378,25 @@ pub fn check_support(design: &Design) -> Result<(), FitError> {
 
 /// Fit a netlist. Placement is retried with tighter per-block fan-in budgets when routing fails.
 pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Result<FitResult, FitError> {
+    if !opts.rescue {
+        return fit_design_with(dev, design, opts, Placer::Partition);
+    }
+    // the rescue (Options::rescue): only after the usual placement has failed for every fan-in
+    // limit, so that a fit it finds never replaces one the usual order would have found
+    match fit_design_with(dev, design.clone(), opts, Placer::Partition) {
+        // (not past the search's deadline: the second pass costs as much as the first)
+        // (only when a node found no macrocell: a fragmentation the order can change, not a
+        // shortage of macrocells or pins)
+        Err(e) if e.rescuable_by_order() && opts.deadline.map_or(true, |t| std::time::Instant::now() < t) => {
+            fit_design_with(dev, design, opts, Placer::WideFirst).map_err(|_| e)
+        }
+        r => r,
+    }
+}
+
+/// [`fit_design`] with the placer that follows a failed greedy placement (`Partition`, or
+/// `WideFirst` for the rescue).
+fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second: Placer) -> Result<FitResult, FitError> {
     check_support(&design)?;
     let mut design = design;
     design.find_xor_splits(opts.xor_synthesis || opts.xor_split, opts.xor_split);
@@ -428,7 +466,7 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
             // failed: keeps the vendor's placements byte-identical
             let mut attempt = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Greedy);
             if matches!(&attempt, Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity()) {
-                match fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Partition) {
+                match fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, second) {
                     Ok(r) => attempt = Ok(r),
                     // exploration: the exact block assignment, once per round (ATF_EXACT=1)
                     Err(_) if cfg!(feature = "exact") && std::env::var_os("ATF_EXACT").is_some() && limit == 40 && extra == 0 => {
@@ -520,6 +558,16 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
                     last = Some(e);
                     break;
                 }
+                // the rescue: a cell over the longest chain gives the rest of its sum to a node
+                // (the next round splits that node again if it is still too long)
+                Err(e) if opts.rescue && e.is_capacity() && e.msg.contains("more than a cascade chain") => {
+                    let n = e.msg.split(':').next().unwrap_or_default().to_string();
+                    last = Some(e);
+                    if design.split_sum_keeping(&n, crate::capacity::MAX_CHAIN_PTS - 1).is_some() {
+                        retry = true;
+                    }
+                    break;
+                }
                 Err(e) if e.is_capacity() => {
                     // a tighter fan-in limit cannot create macrocells: skip to more doubling
                     skip_limits_for = Some(extra);
@@ -550,6 +598,9 @@ enum Placer {
     /// Block assignment by the partitioner, then greedy within the blocks, then the UIM-aware
     /// position search (kept only if it makes every block routable).
     Partition,
+    /// As `Partition`, the buried cells placed widest cascade first (first-fit decreasing),
+    /// tried when `Partition` runs out of macrocells.
+    WideFirst,
     /// As `Partition`, with the block assignment from the exact solver (feature `exact`).
     #[cfg_attr(not(feature = "exact"), allow(dead_code))]
     Exact,

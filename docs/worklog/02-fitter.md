@@ -107,6 +107,18 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-27** (branch `explore/structural`, `docs/plan/structural.md`) — Structural methods
+  measured against the greedy heuristics. (1) Exact block assignment by integer program (HiGHS,
+  feature `exact`): no rescue, slower, never a proof in time; kept off. (2) Negotiated congestion
+  in the partitioner: no rescue, 1.5–2× slower; reverted. Both confirm that the failures are
+  mapping and macrocell failures, not placement ones. (3) Kept, for the scanning goals only
+  (`Options::rescue`): a cell over the 30-term chain gives the rest of its sum to a buried node
+  (`Design::split_sum_keeping`), and a fit whose node found no macrocell is repeated with the
+  buried cells placed widest chain first (`Placer::WideFirst`, test `wide_first.rs`). Both run as
+  a second search pass over the failed strategies, after every strategy's usual fit, and stop
+  after three misses in a row. Run inside the first pass they had made results worse. Edge
+  sweep (density): 2 new fits (13-way mux), 5 compares 4–8 MCs smaller, 0 worse, all 7 JEDs
+  proven. The area goal is byte-identical (vendor 12,624, corpus, examples, benchmark).
 * **2026-11-27** (main session) — (1) Toggle recovery's analysis (flattening, BDD covers) does
   not depend on `max_products`, which the netlist passes are keyed by: `opt::toggle_analysis`
   runs once per search on the base netlist and `apply_toggles` applies each pass's limit (the BDD

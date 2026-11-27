@@ -197,6 +197,9 @@ struct Strategy {
     /// saves a macrocell where one is short, but their clock enable is slower (SELFPROGRAMBOARD:
     /// 60 macrocells either way, 52.6 MHz packed, 55.6 MHz not).
     pack_inputs: bool,
+    /// The fitter's rescue (`Options::rescue`): the scanning goals' second pass over the
+    /// strategies that ran out of macrocells or product terms.
+    rescue: bool,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -225,6 +228,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         special_foldback: opts.special_foldback,
         fold_one_level: false,
         pack_inputs: opts.pack_input_registers,
+        rescue: false,
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -347,7 +351,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>> = Default::default();
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
-        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs } = st;
+        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs, rescue } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
         let key = (mp, toggles, enables, ties);
@@ -494,12 +498,13 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         let mut sopts = opts.clone();
         sopts.special_foldback = special_foldback;
         sopts.pack_input_registers = pack_inputs;
+        sopts.rescue = rescue;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
         let name = d.name.clone();
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
-        let key = format!("{special_foldback}|{pack_inputs}|{d:?}");
+        let key = format!("{special_foldback}|{pack_inputs}|{rescue}|{d:?}");
         let slot = fit_cache.lock().expect("fit cache").entry(key).or_default().clone();
         let fit = slot.get_or_init(|| fit_design(dev, d, &sopts)).clone();
         if std::env::var_os("ATF15XX_FLOW_TIMING").is_some() {
@@ -515,15 +520,38 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit })
     };
     let mut unpacked_best_tried = false;
+    // the scanning goals' second pass (Options::rescue): the strategies whose failure it addresses,
+    // fitted again with the rescue, after every strategy had its usual fit (so that the rescue's
+    // slower failures never use up the budget before a usual fit is found)
+    // (those whose node found no macrocell first: the wide-first placement's fragmentation cases
+    // gave the larger gains, e.g. a 38-bit compare 127 -> 104 macrocells)
+    let mut capacity_failed: Vec<(bool, Strategy)> = vec![];
+    let mut rescue_started = false;
+    // (given up after this many rescues in a row that fit nothing: each costs a whole failing
+    // fit, six of them 13 s on a 60-bit accumulator for no result; `docs/plan/structural.md` E4b)
+    const RESCUE_MISSES: usize = 3;
+    let mut rescue_misses = 0;
     while let Some(st) = queue.pop_front().or_else(|| {
+        let scanning = scan_all || wants_timing;
         // the scanning goals: when everything is fitted, the best strategy unpacked once more
         // (the plain strategies were, but the best may be a capacity or dense-design one)
-        if (scan_all || wants_timing) && !unpacked_best_tried {
+        if scanning && !unpacked_best_tried {
             unpacked_best_tried = true;
-            best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b }).filter(|a| !tried.contains(a))
-        } else {
-            None
+            let u =
+                best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b }).filter(|a| !tried.contains(a));
+            if u.is_some() {
+                return u;
+            }
         }
+        if scanning && !rescue_started {
+            rescue_started = true;
+            capacity_failed.sort_by_key(|(order, _)| !order);
+            let mut again = capacity_failed.iter().map(|(_, s)| Strategy { rescue: true, ..*s });
+            let first = again.next();
+            queue.extend(again);
+            return first;
+        }
+        None
     }) {
         if tried.contains(&st) {
             continue;
@@ -570,6 +598,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         }
         match fit {
             Ok(r) => {
+                rescue_misses = 0;
                 let used = macrocells_used(&r);
                 if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
                     let f = timing_of(&r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
@@ -606,6 +635,15 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             Err(e) => {
                 if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
                     eprintln!("strategy {si}: {e} ({n_cells} cells)");
+                }
+                if e.rescuable() && !st.rescue {
+                    capacity_failed.push((e.rescuable_by_order(), st));
+                }
+                if st.rescue {
+                    rescue_misses += 1;
+                    if rescue_misses >= RESCUE_MISSES {
+                        queue.retain(|s| !s.rescue);
+                    }
                 }
                 // the fitter says why: out of macrocells, pins or PTs -> cell-reducing strategies next
                 if !capacity_queued && e.kind() == crate::fit::FitErrorKind::Capacity {

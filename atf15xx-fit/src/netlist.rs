@@ -486,10 +486,16 @@ impl Design {
     /// and OR in its feedback (used when the cascade neighbour is not free). Returns None if the
     /// cell cannot be split.
     pub fn split_sum(&mut self, name: &str) -> Option<()> {
+        self.split_sum_keeping(name, 5)
+    }
+
+    /// [`Design::split_sum`], the cell keeping up to `room` PTs (its special functions and the
+    /// node's feedback product included).
+    pub fn split_sum_keeping(&mut self, name: &str, room: usize) -> Option<()> {
         let i = self.cell_index(name)?;
         let c = &self.cells[i];
         let specials = [&c.clk, &c.ce, &c.ar, &c.ap, &c.oe].iter().filter(|x| x.is_some()).count();
-        let keep = 5usize.saturating_sub(specials + 1).max(1);
+        let keep = room.saturating_sub(specials + 1).max(1);
         let target = if c.active_low { c.data.complement() } else { c.data.clone() };
         if target.0.len() <= keep {
             return None;

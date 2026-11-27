@@ -107,9 +107,13 @@ failures at all:
 
 The 22-bit compare's `lt` had 24 products after the flow's collapse and split, and 56 after the
 vendor-style node collapse that follows, which inlined the carry nodes again; nothing split it
-after that. Fix (kept): when the vendor-style collapse leaves a cell over the 30-term chain (a
-strategy that cannot fit), its wide cells are split again. Only such strategies change. The
-22-bit compare now fails in 0.9 s (gates) on its real limit, macrocells: 78 cells for 64.
+after that. First fix: split the wide cells again when the collapse leaves one over the 30-term
+chain. That moved the 22-bit compare to its real limit, macrocells (78 cells for 64, failing
+in 0.9 s instead of 4.6 s). But over the edge sweep it made four area fits worse (6 counters 56
+→ 84 MCs, 14-bit compare 45 → 52). The demand estimate it used precedes passes (XOR split,
+foldback factoring) that can still shrink a cell, so it split cells in strategies that would
+have fitted, and the quick area search stopped at that earlier, larger fit. **Replaced** by the
+failure-driven rescue below (E4b).
 
 That limit is a mapping question: the 44 input registers and 2 outputs leave 18 macrocells for a
 22-bit `==` and `<`. ABC's LUT mapper (`abc -lut K` on the choice network) needs:
@@ -123,3 +127,79 @@ still does not fit (and K above 12 is refused). ABC minimises LUTs; a macrocell 
 terms (up to 5, or 30 with helpers) and allows any number of inputs up to 40. A mapper with that
 cost is what remains: cuts ranked by the macrocells of their cover (and its complement), the
 foldback NANDs as free product terms. That is the E5 proposal.
+
+### E4b. The failure-driven rescue (kept, scanning goals only)
+
+The 22-bit compare also fits the ATF1508 in 57 macrocells (words) and 56 (LUT12), so on the
+1504 the logic alone would fit. There, one strategy needed 60 cells plus 15 cascade helpers: 13
+of the flat 3-bit compare pieces need 6 PTs (one over a macrocell) and so a helper each. And in
+design order the buried cells placed before a chain can take the macrocells below it. Two
+rescues, behind `Options::rescue`:
+
+1. a cell over the 30-term chain moves the rest of its sum into a buried node
+   (`split_sum_keeping`) when the fit reports it, and the fit continues;
+2. a fit whose node found no macrocell, for every fan-in limit, is repeated with the buried
+   cells placed widest chain first (first-fit decreasing, `Placer::WideFirst`; test
+   `atf15xx-fit/tests/wide_first.rs`).
+
+How they are run decided whether they help:
+
+| variant | edge sweep (372 fits) |
+|---|---|
+| rescue on every strategy, area goal | 1 new fit, 4 smaller, **4 larger** (6 counters 56 → 84): the quick search stopped at an earlier, larger fit |
+| on every strategy, density | 3 new fits, 4 smaller, 2 larger (inside `fit_design` the rescue's fit at the first fan-in limit replaced a later, smaller one) |
+| after the whole `fit_design`, density | 8 smaller, **3 lost** (60-, 64- and 68-bit accumulators): its slower failures used up the 25 s before the strategy that fits |
+| **a second pass of the search** (kept) | **2 new fits, 5 smaller, 0 worse**; total time 966 → 1,169 s |
+
+In the kept form the scanning goals first fit every strategy as before. Only then do the
+strategies whose failure a rescue addresses run again with it: node-without-macrocell
+failures first, then over-chain ones. The pass stops after three misses in a row, and it is
+bounded by the same budget. Results (density, `fit-json`, one thread):
+
+| design | before | after |
+|---|---|---|
+| 13-way registered mux, ATF1508 (gates and words) | fails | 116 MCs, 55.6 MHz |
+| 6-bit compare, ATF1502 | 19 MCs | 15 |
+| 8-bit compare, ATF1502 | 27 | 20 |
+| 10-bit compare, ATF1504 | 33 | 27 |
+| 14-bit compare, ATF1504 | 45 | 39 |
+| 16-bit compare, ATF1504 | 54 | 46 |
+
+All 7 JEDs PROVEN against their Verilog (`tools/sim/equiv.py`). The area goal is unchanged:
+vendor 12,624, corpus, examples and benchmark all byte-identical. What the second pass gives up
+is the inner variants' gains on designs whose first pass already takes the whole budget (38-bit
+compare 127 → 104 MCs, 64-bit accumulator fail → 98). It costs up to the rest of the budget on
+designs where every rescue misses (68-bit accumulator 14 → 26 s, the same fit).
+
+## E5. Proposal: a mapper with the macrocell cost model
+
+E2 and E4 show where the remaining density is: in the mapping's cost model. ABC minimises LUTs
+and the word mapper picks one piece form for all chunks. The macrocell's cost is a step
+function: up to 5 PTs is one macrocell, then each further 5 PTs one helper (up to 30), with up to
+40 inputs free. A cut-based mapper with that cost would need:
+
+* cuts enumerated over the gate netlist (priority cuts, K up to ~16, a truth table per cut);
+* a cut's cost = macrocells of the smaller of its cover's ISOP and its complement's (with the
+  foldback factoring the planner already does), infinite over 30 PTs or 40 inputs;
+* area flow for density, depth (logic levels = UIM passes) for speed;
+* the existing strategies, placement and timing ranking downstream, unchanged.
+
+Concrete targets from these measurements: the 22-bit compare on the ATF1504 (13 pieces at 6 PTs:
+re-cut to ≤ 5 PTs or to fill 10), the 12-way mux, and the compares above 20 bits on the 1504. The
+macrocell count it reaches can be checked against the per-design lower bound of E1's integer
+program.
+
+## Summary
+
+| experiment | result | kept |
+|---|---|---|
+| E1 exact block assignment (ILP) | no rescue; slower; never proves infeasibility in time | feature `exact`, off |
+| E2 ABC LUT mapping (cuts, choice networks) as candidates | 7 designs smaller or faster under density/speed; all proven | yes |
+| E3 negotiated congestion | no rescue; 1.5–2× slower | reverted |
+| E4 wide-cell split, wide-first placement | as a second search pass: 2 new fits, 5 smaller, 0 worse; proven | yes |
+| E5 macrocell-cost mapper | proposal, targets measured | — |
+
+Every failure analysed here, in E1, E3 and the hard cases of E4, was a mapping or macrocell
+failure and not a placement one. Placement methods (exact, negotiated) find assignments no
+better than the partitioner's.
+

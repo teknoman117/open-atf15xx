@@ -37,7 +37,7 @@ pub(super) fn place_cells(
     st.pair_for_doubling(design, extra_pairs);
     // block assignment for the floating buried cells (spec F9.4), only when the greedy placement
     // alone has failed
-    if placer == Placer::Partition {
+    if placer == Placer::Partition || placer == Placer::WideFirst {
         st.assigned = partition_blocks(design, &st.place_of, &st.reserved_mcs, &st.demand, (st.nmc / 16) as u16, avoid, fanin_limit);
     }
     #[cfg(feature = "exact")]
@@ -60,7 +60,7 @@ pub(super) fn place_cells(
     st.place_floating_inputs(design)?;
     // input registers whose pin was placed only now
     st.pack_input_registers(design);
-    st.place_buried_cells(design)?;
+    st.place_buried_cells(design, placer == Placer::WideFirst)?;
     if placer != Placer::Greedy {
         st.optimize_positions(design);
     }
@@ -563,9 +563,15 @@ impl<'a> PlaceState<'a> {
     }
 
     /// Floating buried cells, phase 2: macrocells whose pad is an input, then any free one.
-    fn place_buried_cells(&mut self, design: &Design) -> Result<(), FitError> {
+    fn place_buried_cells(&mut self, design: &Design, wide_first: bool) -> Result<(), FitError> {
         let order = self.mcs_in_vendor_order();
-        for c in &design.cells {
+        // first-fit decreasing (`Placer::WideFirst`): the cells with the longest cascade chains
+        // first, while the blocks still have runs of free macrocells for their helpers
+        let mut cells: Vec<&Cell> = design.cells.iter().collect();
+        if wide_first {
+            cells.sort_by_key(|c| std::cmp::Reverse(helpers_for(self.demand[design.cell_index(&c.name).unwrap()])));
+        }
+        for c in cells {
             if c.is_output || self.place_of.contains_key(&c.name) {
                 continue;
             }

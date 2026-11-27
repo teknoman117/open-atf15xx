@@ -133,6 +133,19 @@ non-identical 1508 output (**open**).
   path (`DMux` = 0), feedback taps the register (`FbMux` = 0), the output stays combinatorial
   (`OMux` = 1). Hosted T flip-flops become `D = !Q`, `CE = T` first (the vendor's conversion, seen
   for `TIMEBASE*`). Registers with the most inputs are paired first.
+* **Rescue** (`Options::rescue`, ours, 2026-11-27): only for the scanning goals
+  (`optimize density` or `speed`), and only when the usual fit has failed. Two parts:
+  1. A cell over the longest cascade chain (30 PTs) moves the rest of its sum into a buried node
+     (`split_sum_keeping`), and the fit continues. If the node is still too long, the next round
+     splits it again.
+  2. A fit that runs out of macrocells for every fan-in limit is repeated with the buried cells
+     placed widest cascade chain first (first-fit decreasing, `Placer::WideFirst`). A chain
+     needs free macrocells directly below its cell, and narrow cells placed in design order can
+     take them (test `wide_first.rs`).
+
+  The area goal leaves the rescue off. Its quick search stops at its first fit, and a rescued
+  strategy that fits earlier but larger would replace the later, smaller fit (6 counters 56 → 84
+  macrocells when the split ran on every strategy, `docs/plan/structural.md` E4).
 * **Routing alternatives.** An always-enabled output can be routed through its pad or its
   feedback (same value); the matcher prefers the pad (vendor choice) and falls back to the feedback.
 * **Macrocell packing.** The D/Q group (F2.3.1: `DMux`, the shared `OMux`/dfast fuse, `FbMux`)
