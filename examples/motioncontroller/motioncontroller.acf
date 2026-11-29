@@ -1,0 +1,8 @@
+# The fitter options of the original compile.bash (pins are LOC attributes in motioncontroller.v).
+# JTAG pins 7 (TDI, D[3]), 13 (TMS, A[0]) and 32 (TCK, O[7]) are I/O: this image disables JTAG;
+# program it only where that is intended (tools/silicon/program.sh refuses it).
+device ATF1504AS-PLCC44
+jtag off
+bus_keeper off
+option output_fast on
+option logic_doubling on

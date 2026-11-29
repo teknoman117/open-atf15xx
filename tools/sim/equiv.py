@@ -3,6 +3,7 @@
 
   tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --tt2 design.tt2 [--fit design.fit]
   tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --verilog src.v [more.v] --top T --fit design.fit
+      (pins from the sources' LOC attributes, --acf design.acf, --fit and/or --pin PORT=N)
   tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --gold-jed other.jed
 
 The JED becomes "gate" Verilog (`atf15xx-sim verilog`); the source becomes "gold" Verilog with
@@ -112,6 +113,8 @@ def build_gold(a, work, devname, model_args):
         cmd = [sys.executable, os.path.join(HERE, 'vsplit.py'), '--top', a.top, '-o', path, '--work', work, '--init', a.init]
         if a.fit:
             cmd += ['--fit', a.fit]
+        if getattr(a, 'acf', None):
+            cmd += ['--acf', os.path.abspath(a.acf)]
         for p in a.pin or []:
             cmd += ['--pin', p]
         r = subprocess.run(cmd + [os.path.abspath(v) for v in a.verilog], cwd=ROOT)
@@ -447,7 +450,9 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
                 v = "1'b%d" % rnd.randint(0, 1)
             elif lat:
                 continue
-            cond = ' && '.join(['%s.%s_%s !== 1\'b1' % (inst, k, i) for k, h in (('ar', ar), ('ap', ap)) if h]) or '1'
+            # an open latch (enable 1, e.g. tied high: the vendor's global_fold nodes) follows its D
+            # and cannot hold another value: only closed latches get a free initial value
+            cond = ' && '.join(['%s.%s_%s !== 1\'b1' % (inst, k, i) for k, h in (('ar', ar), ('ap', ap), ('clk', lat)) if h]) or '1'
             t.append('    if (%s) %s.q_%s = %s;' % (cond, inst, i, v))
     t.append('    #5;')
     t.append('    f = $fopen("sim_out.csv", "w");')
@@ -535,10 +540,11 @@ def main():
     ap.add_argument('--device', required=True, help='device, e.g. P1504C44')
     g = ap.add_argument_group('source design (one of)')
     g.add_argument('--tt2', help='CUPL .tt2 netlist')
-    g.add_argument('--verilog', nargs='+', help='Verilog source files (needs --top and a pin map)')
+    g.add_argument('--verilog', nargs='+', help='Verilog source files (needs --top and a pin map: LOC attributes, --acf, --fit or --pin)')
     g.add_argument('--gold-jed', help='another JED (e.g. the vendor fitter output) for the same pins')
     ap.add_argument('--top', help='--verilog: top module')
     ap.add_argument('--fit', help='fitter report: pin placement (NAME is placed at pin N)')
+    ap.add_argument('--acf', help='--verilog: constraints file with set_io pin assignments (spec F7.5)')
     ap.add_argument('--pin', action='append', help='--verilog: PORT=N pin assignment (repeatable)')
     ap.add_argument('--pin-file', help='--verilog: file of PORT=N (or "PORT N") lines; # comments')
     ap.add_argument('--open-collector', default='', help='--tt2: comma-separated open-collector outputs')

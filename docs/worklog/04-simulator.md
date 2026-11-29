@@ -55,7 +55,7 @@ unless stated.
 | `spi` (P1504C44) | `.tt2` | PROVEN, sim PASS | PROVEN, sim PASS | — |
 | `rpi-pico-8088` (P1504C44) | `.tt2` | PROVEN, sim PASS (with OE-PT5 gating; FAIL on pin 11 without, see Decisions) | PROVEN, sim PASS | — |
 | `input` (P1504C44) | `.tt2` | BOUNDED 20, sim PASS | BOUNDED 20, sim PASS | `not (p41 and p44)` (ALE ∧ RD would oscillate) |
-| `motioncontroller` (P1504C44) | `.tt2` | BOUNDED 20, sim PASS | fit fails (`no free macrocell for node TIMEBASE_INT`) | `not (p41 and not p44)` |
+| `motioncontroller` (P1504C44) | `.tt2` | BOUNDED 20, sim PASS | BOUNDED 20, sim PASS (2026-11-29; fit failed until 2026-11-24) | `not (p41 and not p44)` |
 | `system-controller` (P1508C84) | `.tt2` | BOUNDED 12, sim PASS; FAIL without the constraint (bistable bus loop, Journal) | BOUNDED 12, sim PASS | `not ((p84 == 0 or p80 == 0) and p2 == 0)` (RD/CODE ∧ WR) |
 | `shift-register` (P1508C84, CUPL-compiled in `.scratch/user2`) | `.tt2` | **FAIL**: drives open-collector outputs high (pins 4, 10, 11, …), the vendor's truncated `-open_collector` list (known, worklog 02) | PROVEN, sim PASS | — |
 | `blink` (P1504C44, CUPL) | `.tt2` | BOUNDED 40, sim PASS | PROVEN (sat induction), sim PASS | — |
@@ -195,6 +195,35 @@ equivalent to their `.tt2`.
   power-up value (0 [I]), idle MCs hold their register (jedsim).
 
 ## Journal
+
+- **2026-11-29** (branch `coverage`) — Harness fixes found while checking the Verilog port of
+  `motioncontroller` (`examples/motioncontroller`); each made a correct JED fail:
+  1. *Tri-states lost in the gold*: `vsplit.py` ran `proc` before `tribuf`, and `proc`'s
+     `opt_expr` folds a constant-`z` mux arm (the same bug as in the flow, log 05): the gold drove
+     the data bus always. `tribuf` now runs first.
+  2. *Latch with reset as a racing mux*: Yosys 0.33 (the sim image) elaborates
+     `if (r) q = 0; else if (e) q = d;` as a plain `$dlatch` (enable r|e) with the reset as a mux
+     on D, which captures D when r and e fall together; 0.71 infers `$adlatch`. The sim image now
+     carries the flow's pinned Yosys 0.71 (`/opt/yosys-elab`, copied from `open-atf150x-yosys`) and
+     `vsplit.py` elaborates with it, as atf15xx-synth does; formal stays on 0.33.
+  3. *Latch ordering*: gold latches were blocking, so a flip-flop clocked by the edge that opens a
+     latch could see its new value; they are non-blocking now, like the JED emitter's
+     (docs/architecture/sim/06-verilator.md).
+  4. *Open latches at time zero*: `always @*` waits for its first input change, so a latch open
+     from the start (the vendor's `global_fold` node, enable tied high) showed its initial value.
+     The emitter and `vsplit.py` add an `initial #0` evaluation (Icarus only, `__ICARUS__`: Yosys
+     rejects it, Verilator evaluates at time zero itself), and the `--init free` testbench no
+     longer forces latches that are open.
+  Also: `--acf` and `LOC`/`PIN`/`CHIP_PIN` attributes as pin sources (a `--fit` placement that
+  contradicts them is an error). Regression: `tools/sim/run_designs.sh` (spi, rpi-pico-8088,
+  input, motioncontroller, system-controller; vendor and ours): same verdicts as recorded
+  (PROVEN ×4, BOUNDED 20 ×4, BOUNDED 12 ×2); the motioncontroller port: every pairing of {our
+  JED, the vendor's} × {Verilog, `.tt2`} × {power-up 0, free + reset} BOUNDED 20, sim PASS.
+  `tools/sim/tests/run_tests.sh 60`: 8 of 12 ok (counter64 ×4, blink ×2, spi-vendor,
+  input-loop-assume, every broken variant caught); the other 4 lack their inputs since `.scratch/`
+  was lost (the vendor fit of blink's `.tt2`, the corrupted `spi_bad.jed`, the `mix` fits of the
+  prjbureau exploration), not a verdict. Found by it: `vcompare.py` had no `--acf` and crashed in
+  the shared `build_gold`; fixed.
 
 - **2026-11-25**: `jedsim.py` (the Python model) and `xcheck_jedsim.py` retired; the device record the
   scripts need comes from `atf15xx-sim device` (`simlib.device`). Remaining self-checks: the emitter

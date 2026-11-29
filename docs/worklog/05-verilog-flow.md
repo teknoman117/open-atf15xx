@@ -192,6 +192,31 @@ is green.
 
 ## Journal
 
+- **2026-11-29** (branch `coverage`) — **`examples/motioncontroller`, tri-states, pin sources.**
+  * Port of the user's CUPL `motioncontroller` to Verilog (user's request; pins as `LOC`
+    attributes, options in `.acf`). Built: 60/64 macrocells, fmax 43.5 MHz at -10. Checks
+    (`--assume 'not (p41 and not p44)' --depth 20 --budget 300`, each with power-up 0 and with
+    `--init free --reset p1=1:2`): our JED vs the Verilog, our JED vs CUPL's `.tt2`, the vendor's
+    JED vs the Verilog, the vendor's JED vs its `.tt2`: all **BOUNDED 20** (the address latch /
+    data bus and counter-reset loops leave induction inconclusive), simulation PASS 4000 steps.
+    One equation follows CUPL's compilation rather than the source text: `QUAD_DIR.D = E0 $ S0 $
+    S0 $ S1` became `INPUT_EDGE1 ^ INPUT_SYNC0` in CUPL's `.tt2` (same commit); with the literal
+    reading our JED fails against the `.tt2` exactly there (counterexample: D4 on a read of
+    address 1). Example README, "Equations".
+  * **Bug: tri-state buses lost.** `assign D = rd ? dout : 8'bz` came out as an always-driven bus
+    when a latch reads the same `inout` (here the address latch): `proc`'s final `opt_expr` folds
+    the constant-`z` mux arm as a don't-care before `tribuf` runs (Yosys 0.33 and 0.71, minimal
+    case in the spec). Fix: `tribuf` before `proc` too, in both flow scripts
+    (`atf15xx-synth/data/*.ys`), `tools/sim/synth_atf15xx.ys` and `vsplit.py` (spec F7.4.1). The
+    motioncontroller now has 9 `$_TBUF_` (was 1). Regression (`.scratch/synthreg.sh`: the 15 test
+    designs on each `.parts` device, the 4 examples): no other build changed.
+  * **Pin assignments** (user's request: "ensure we can take pin assignments via LOC or the
+    constraints file"): both worked; now tested end to end (`atf15xx-synth/tests/pins.rs`: `LOC`,
+    `PIN`/`CHIP_PIN`, `set_io`, file over attribute). Found and fixed: a `set_io` range whose bounds
+    sort differently as text (`q[12:9]`) took its pins in the wrong order (the LSB-first fix-up
+    compared strings); now lowest index first, tested. `equiv.py`/`vsplit.py` read `LOC`/`PIN`/
+    `CHIP_PIN` attributes and `--acf` too, and stop if a `--fit` placement contradicts them.
+
 - **2026-11-27** (branch `explore/structural`, `docs/plan/structural.md` E2): ABC's cut-based LUT
   mapper with choice networks as extra mapping candidates. The importer reads `$lut` (sum of the
   table's true rows; unit test `lut_cells_become_minterm_covers`), `--map abc-lut4|6|8`, and

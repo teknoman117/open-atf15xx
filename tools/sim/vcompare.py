@@ -636,6 +636,7 @@ def main():
     ap.add_argument('--gold-jed')
     ap.add_argument('--top')
     ap.add_argument('--fit')
+    ap.add_argument('--acf', help='--verilog: constraints file with set_io pin assignments (spec F7.5)')
     ap.add_argument('--pin', action='append')
     ap.add_argument('--pin-file')
     ap.add_argument('--open-collector', default='')

@@ -6,6 +6,8 @@ set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 if ! docker image inspect open-atf150x-sim >/dev/null 2>&1; then
   docker image inspect open-atf150x-tools >/dev/null 2>&1 || docker build -t open-atf150x-tools "$ROOT/docker"
+  # the flow's pinned Yosys, which vsplit.py elaborates gold Verilog with (docker/sim/Dockerfile)
+  docker image inspect open-atf150x-yosys >/dev/null 2>&1 || docker build -t open-atf150x-yosys "$ROOT/docker/yosys"
   docker build -t open-atf150x-sim "$ROOT/docker/sim"
 fi
 IMAGE=open-atf150x-sim exec "$ROOT/docker/run.sh" "$@"

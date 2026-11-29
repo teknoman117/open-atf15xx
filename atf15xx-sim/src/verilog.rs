@@ -188,6 +188,12 @@ pub fn emit(m: &Model, o: &EmitOptions) -> String {
                 // same edge has sampled its D (clock-to-output delay; matches sim.rs)
                 writeln!(v, "  reg q_{i} = {pu};").unwrap();
                 writeln!(v, "  always @* {body}if (clk_{i}) q_{i} <= d_{i};").unwrap();
+                // `always @*` waits for its first input change: evaluate once at time zero too,
+                // so a latch that is open from the start (e.g. its enable tied high, the vendor's
+                // `global_fold` nodes) passes D at once, as on the chip, not its initial value
+                // (Icarus only, which predefines __ICARUS__: Yosys rejects non-constant initial
+                // blocks, and Verilator evaluates latches at time zero itself)
+                writeln!(v, "`ifdef __ICARUS__\n  initial #0 {body}if (clk_{i}) q_{i} <= d_{i};\n`endif").unwrap();
             } else if mc.clock == Clock::High && prio.is_empty() {
                 // clock tied high: the flip-flop never loads
                 writeln!(v, "  reg q_{i} = {pu};").unwrap();

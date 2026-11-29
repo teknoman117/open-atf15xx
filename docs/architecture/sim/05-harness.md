@@ -5,16 +5,18 @@
 ```sh
 tools/sim/run.sh python3 tools/sim/equiv.py DESIGN.jed --device P1504C44 \
     --verilog top.v [more.v ...] --top TOP \
-    (--fit DESIGN.fit | --pin PORT=N ... | --pin-file pins.txt) \
+    [--fit DESIGN.fit] [--acf DESIGN.acf] [--pin PORT=N ...] [--pin-file pins.txt] \
     [--json result.json] [--work DIR] [--assume EXPR] [--init zero|free --reset pN=V:K] [--power-up 0|1|fuse]
 ```
 
 This interface is kept stable for other workstreams (the open Verilog → JED → SVF flow uses it).
 
 * Inputs: the JED, the device (fitter name, e.g. `P1504C44`, `P1508C84`), the Verilog sources and
-  top module, and a pin map. The pin map can be the fitter report's
-  `NAME is placed at pin N` / `NAME assigned to pin N` lines, `--pin PORT=N` options, or a file of
-  `PORT=N` / `PORT N` lines (`#` comments). A vector bit is `name[i]` or `namei`. Every output port bit
+  top module, and a pin map, from (in increasing priority) the sources' `LOC` / `PIN` / `CHIP_PIN`
+  port attributes, `set_io` lines of a constraints file (`--acf`), the fitter report's
+  `NAME is placed at pin N` / `NAME assigned to pin N` lines (`--fit`; it must agree with the
+  attributes and the file), `--pin PORT=N` options, or a file of `PORT=N` / `PORT N` lines
+  (`--pin-file`, `#` comments). A design with `LOC` attributes on every port needs none of the options. A vector bit is `name[i]` or `namei`. Every output port bit
   must have a pin; unused inputs may be left out.
 * Exit status: **0** PASS, **1** FAIL (a difference was found), **2** ERROR (a tool failed, or bad usage).
 * Last stdout line: `RESULT: PASS|FAIL|ERROR`. With `--json FILE`:

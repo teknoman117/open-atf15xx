@@ -78,11 +78,8 @@ fn expand(name: &str) -> Vec<String> {
             if let Some((a, b)) = range.split_once(':') {
                 if let (Ok(a), Ok(b)) = (a.trim().parse::<i64>(), b.trim().parse::<i64>()) {
                     let (lo, hi) = (a.min(b), a.max(b));
-                    let mut v: Vec<String> = (lo..=hi).map(|i| format!("{base}[{i}]")).collect();
-                    if a > b {
-                        v.reverse();
-                    }
-                    return v;
+                    // lowest index first, whichever way the range is written
+                    return (lo..=hi).map(|i| format!("{base}[{i}]")).collect();
                 }
             }
         }
@@ -105,11 +102,7 @@ impl Constraints {
                 "set_io" | "pin" | "loc" => {
                     let names = expand(w.get(1).ok_or_else(|| e("missing port"))?);
                     let pins: Vec<u16> = w[2..].iter().map(|p| p.parse().map_err(|_| e("bad pin number"))).collect::<Result<_, _>>()?;
-                    // `q[3:0] 4 5 6 8` lists pins LSB first
-                    let mut names = names;
-                    if names.len() > 1 && names[0] > names[names.len() - 1] {
-                        names.reverse();
-                    }
+                    // `q[3:0] 4 5 6 8` lists pins LSB (lowest index) first
                     if names.len() != pins.len() {
                         return Err(e("number of pins does not match the number of bits"));
                     }
@@ -284,5 +277,8 @@ mod tests {
         assert_eq!(c.pins["q[3]"], 8);
         assert!(c.fast.contains("q[0]"));
         assert_eq!(c.options.len(), 1);
+        // lowest index first whatever the digits (not string order) and the range direction
+        let c = Constraints::parse("set_io q[12:9] 1 2 3 4\nset_io r[9:12] 5 6 7 8\n").unwrap();
+        assert_eq!((c.pins["q[9]"], c.pins["q[12]"], c.pins["r[9]"], c.pins["r[12]"]), (1, 4, 5, 8));
     }
 }

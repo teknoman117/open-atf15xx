@@ -1,5 +1,9 @@
 # Yosys script: Verilog -> sum-of-products + ATF15xx-legal storage cells (JSON).
 # Run with: yosys -p "read_verilog design.v; hierarchy -top top; script synth_atf15xx.ys"
+# tri-state assigns (`assign y = en ? d : 'z`) become $tribuf before proc: proc's final
+# opt_expr folds a mux with a constant-z input as a don't-care (Yosys 0.33-0.71), and the
+# bus would then be driven always (seen on examples/motioncontroller, 2026-11-29)
+tribuf
 proc
 tribuf
 synth -flatten -run coarse

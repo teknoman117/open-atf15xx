@@ -3,6 +3,10 @@
 # atf15xx-synth lowers them itself (atf15xx-synth/src/wordmap.rs), macrocell-aware. Only
 # the cell types it does not lower go through Yosys's techmap (#@TECHMAP@). Flip-flops end as the
 # same legal storage cells as in synth_atf15xx.ys.
+# tri-state assigns (`assign y = en ? d : 'z`) become $tribuf before proc: proc's final
+# opt_expr folds a mux with a constant-z input as a don't-care (Yosys 0.33-0.71), and the
+# bus would then be driven always (seen on examples/motioncontroller, 2026-11-29)
+tribuf
 proc
 tribuf
 flatten

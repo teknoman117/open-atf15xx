@@ -128,8 +128,9 @@ what was achieved (cycles, injections, bounded depth) instead of hanging.
   flip-flops sample first and latches open second. Asynchronous reset/preset still act in both
   phases. With this, the Verilator run of the emitted Verilog matches the Rust simulator on all 95
   corpus JEDs and the user JEDs (`cosim.py --engine verilator`); without it `input` and
-  `motioncontroller` differed. Latches in a *Verilog source* (`vsplit.py`) are left alone: their
-  ordering is the source's own Verilog race.
+  `motioncontroller` differed. Latches in a *Verilog source* are written by `vsplit.py` with
+  non-blocking assignments (since 2026-11-29), so iverilog gives them the same old-value ordering;
+  under Verilator their order is still the source's own race.
 * **Event ordering.** Verilator evaluates the model to a fixpoint after each input change, with
   no delays. As with iverilog, inputs that change together are unordered, so the stimulus changes
   one input per step.

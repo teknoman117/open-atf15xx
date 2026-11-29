@@ -4,6 +4,10 @@
 # cells and $_TBUF_ tri-state drivers. atf15xx-synth turns the gates into sum-of-products covers
 # itself (opt::collapse_limited etc.), so the RTL structure (shared enables, loads, resets) is
 # kept where duplicating it would cost macrocells.
+# tri-state assigns (`assign y = en ? d : 'z`) become $tribuf before proc: proc's final
+# opt_expr folds a mux with a constant-z input as a don't-care (Yosys 0.33-0.71), and the
+# bus would then be driven always (seen on examples/motioncontroller, 2026-11-29)
+tribuf
 proc
 tribuf
 synth -flatten -noabc -run coarse

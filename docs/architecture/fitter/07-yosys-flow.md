@@ -56,9 +56,13 @@ No `.tt2` is involved; `--emit-tt2` writes the optimised netlist as one, for the
 
 ### F7.4.1 Synthesis script
 
-`proc; tribuf; synth -flatten -noabc -run coarse; synth -flatten -noabc -run fine:;` then
+`tribuf; proc; tribuf; synth -flatten -noabc -run coarse; synth -flatten -noabc -run fine:;` then
 `dfflegalize` to exactly the storage the macrocell has, an optional logic mapping (`--map`), and
-`opt_clean -purge`:
+`opt_clean -purge`. The first `tribuf` runs before `proc` because `proc`'s final `opt_expr` folds a
+mux with a constant-`z` arm as a don't-care (Yosys 0.33 and 0.71): with a latch reading the same
+`inout` bus, `assign D = rd ? dout : 8'bz` otherwise becomes `D = dout`, an always-driven bus
+(`examples/motioncontroller`, 2026-11-29; the second `tribuf` catches tri-states that processes
+build). Table:
 
 | Yosys cell after `dfflegalize` | macrocell |
 |---|---|
@@ -173,20 +177,23 @@ Cascade, foldback, logic doubling, global clock/clear/OE selection and pin place
 ## F7.5 Constraints
 
 Port attributes (Yosys keeps them on the port wire): `(* LOC = "43" *)` (also `PIN`, `CHIP_PIN`;
-a list for a vector, LSB first), `(* FAST *)`, `(* OPEN_COLLECTOR *)`, `(* LOW_POWER *)`.
+a list for a vector, lowest bit index first), `(* FAST *)`, `(* OPEN_COLLECTOR *)`, `(* LOW_POWER *)`.
 Constraints file (`-c FILE`, conventionally `.acf`), one directive per line, `#` comments:
 
 ```
 device  ATF1504AS-PLCC44     # part; --device overrides
 set_io  clk 43               # port bit as in Verilog (q[3]) or sanitised (q3)
-set_io  q[3:0] 4 5 6 8       # ranges take pins LSB first
+set_io  q[3:0] 4 5 6 8       # ranges take pins lowest index first (q[0]=4), either way round
 fast    q[0]                 # vendor -strategy output_fast = q0
 open_collector irq_n
 low_power q[3:1]             # vendor mc_power
 option  jtag off             # any vendor -strategy KEY VALUE (pin_keep, cascade_logic, ...)
 ```
 
-File entries override attributes; `--pin NAME=PIN` and `--option KEY=VALUE` override both.
+File entries override attributes; `--pin NAME=PIN` and `--option KEY=VALUE` override both
+(tests `atf15xx-synth/tests/pins.rs`: `LOC`, `PIN`/`CHIP_PIN`, `set_io`, file over attribute).
+Until 2026-11-29 a range whose bounds sort differently as text (`q[12:9]`) took its pins in the
+wrong order.
 Device names: Microchip ordering codes (`ATF1504AS-10JU44`: J = PLCC, A = TQFP, Q = PQFP, or the
 package spelled out), the fitter name (`P1504C44`) or the CUPL name (`f1504plcc44`). The variant
 (`AS`, `ASV`, `ASL`, `ASVL`) selects the JTAG IDCODE for the SVF; the fuse map is the same.

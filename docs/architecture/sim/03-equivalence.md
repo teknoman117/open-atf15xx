@@ -20,7 +20,7 @@ compared, so any correct fit is accepted.
 | source | converter | semantics |
 |---|---|---|
 | `.tt2` (CUPL netlist) | `tools/sim/tt2v.py` | CUPL meaning of `X`, `X.D/.REG/.T/.L`, `.C/.LE/.CE/.AR/.AP/.OE`, `.Q/.PIN` feedback, `-` and `.phase` complements; empty OE cover = always on; open-collector outputs from the `.fit` command line; registers power up 0 |
-| Verilog | `tools/sim/vsplit.py` (Yosys `proc; flatten; tribuf -logic; opt; memory`) | the Verilog semantics of the source. Each top-level port bit is bound to a pin. An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
+| Verilog | `tools/sim/vsplit.py` (Yosys `tribuf; proc; flatten; tribuf -logic; opt; memory`, with the flow's Yosys 0.71 as atf15xx-synth reads Verilog; latches written with non-blocking assignments like the JED emitter's) | the Verilog semantics of the source. Each top-level port bit is bound to a pin (from `LOC`/`PIN`/`CHIP_PIN` attributes, `--acf` `set_io`, `--fit`, `--pin`; a `--fit` placement that contradicts a constraint is an error). An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
 | another JED | `atf15xx-sim verilog` | the model of that JED (e.g. vendor vs. our fitter, when both use the same pins) |
 
 Pins: `NAME is placed at pin N` / `NAME assigned to pin N` lines of the fitter's `.fit` report
