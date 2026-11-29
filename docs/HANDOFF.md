@@ -1,6 +1,7 @@
 # Handoff: open-atf150x
 
-**As of 2026-11-26** (release 0.1.0). Project rules for every session: the root `CLAUDE.md`. This is the starting point for anyone (human or agent) picking up this
+**As of 2026-11-29** (release 0.1.0 plus later work; this version of the file is on branch
+`explore/structural`, see §2 and §8 item 0). Project rules for every session: the root `CLAUDE.md`. This is the starting point for anyone (human or agent) picking up this
 project. Details live in the linked documents; this page says where everything is, what state it
 is in, and what to do next. Keep it current when the state changes.
 
@@ -23,12 +24,23 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 | programming + in-circuit debugging | `atf15xx-tool` (module `dbg`, feature `jtag`; commands `program`, `erase`, `part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`, `release`/`sample` inside `seq`) | **first version done**; `program`/`erase` checked on the bench (13 s / 6 s at 4 MHz, verify failure detected) | boundary-scan SAMPLE/watch/VCD capture/EXTEST through OpenOCD, cell maps generated at build time from the prjbureau BSDLs (all 12 part/package pairs agree with the device tables); bench: named readout of a 40-bit counter 8/8 (spec D1, log 08) |
 | `.jed` simulation / equivalence | `atf15xx-sim`, `tools/sim/` | **done** | self-checks (emitter vs iverilog, the former Python model 95/95 until 2026-11-25), mutation tests; Verilator engine 100/100; `tools/sim/tests/run_tests.sh` 12/12 |
 | Architecture / fuse semantics | `atf15xx-arch`, `docs/architecture/fitter/` | **done**, with evidence level per item (incl. UIM routing fuses, F2.4) | oracle experiments (`tools/fuzzers/`), prjbureau database and cross-check, silicon |
-| Timing data | `docs/architecture/fitter/08-timing.md`, `atf15xx-arch/data/timing.json` | **data done; no analyser yet** | derived from the datasheets and the vendor's SDF output for all 3 families × 5 grades (`tools/fuzzers/fitter-timing`); 6,895/6,895 vendor SDF delays explained |
+| Timing data | `docs/architecture/fitter/08-timing.md`, `atf15xx-arch/data/timing.json` | **done**: data plus static timing analysis (`--fmax`, timing targets F8.7) | derived from the datasheets and the vendor's SDF output for all 3 families × 5 grades (`tools/fuzzers/fitter-timing`); 6,895/6,895 vendor SDF delays explained |
 | Silicon | `tools/silicon/`, log 06 | **first device programmed and measured automatically** (Arduino bench, log 06): our `.tt2` fits and the Verilog flow work on silicon; reset priority, post-ISP register state, GCLR polarity, foldback verified (F2.9). Our Verilog flow's deep counters fail at 66.6 MHz (timing) | programming + independent readback verify 0 errors; verify negative control fails as it should; JTAG still answers |
 
-`cargo test --release --workspace`: 46 passed, 0 failed (2026-11-26). Git: `main` (one release
-commit for 0.1.0, tag `v0.1.0`, plus later commits), remote `origin` = github.com/teknoman117/open-atf15xx
-(public; push only when the user asks); the pre-0.1.0 history is the local branch `pre`, never pushed.
+`cargo test --release --workspace`: 64 passed, 0 failed (2026-11-28, on `explore/structural`).
+Git: `main` (one release commit for 0.1.0, tag `v0.1.0`, plus later commits), remote `origin` =
+github.com/teknoman117/open-atf15xx (public; push only when the user asks); the pre-0.1.0 history
+is the local branch `pre`, never pushed.
+
+**Branch state (2026-11-29):**
+* `main` is 4 commits ahead of `origin/main`, unpushed (ce45e13..59b6a2b: faster placement
+  attempts, `--optimize density`, polarity bound, toggle analysis once per search).
+* `explore/structural` is 6 commits plus this handoff update on top of `main` (91a4322..7433422),
+  unmerged and unpushed; it merges as a fast-forward. It is the structural-methods exploration
+  (`docs/plan/structural.md` E1–E5, findings in §7). Regression-clean: the 12,624 vendor designs,
+  the 39 corpus designs, the examples, the benchmark JEDs and the 146 host refits are
+  byte-identical to `main`; every JED the new code changes (density/speed goals only) is PROVEN
+  equivalent to its Verilog.
 
 ## 3. The whole flow (Verilog → SVF)
 
@@ -125,6 +137,13 @@ document everything (worklog, STORY, this file); git on `main` without `Co-Autho
 only when asked; time-bounded verification reported honestly; bench safety (never program a
 JTAG-off image on the bench); OpenOCD as a separate process only; privacy.
 
+Fitter-specific guidance from the user: the user must be able to either maximise performance
+(`--optimize speed`) or maximise density (`--optimize density`); designs that will never fit
+should fail fast; revisit algorithmic choices for computational efficiency; avoid runtimes over
+30 s where possible; use multiple cores only where it measurably wins; when changing a library,
+add a regression test. Don't spawn subagents unless asked; `cargo fmt --all` after Rust edits;
+stage explicit paths (never `git add -A`).
+
 ## 7. Findings to keep in mind
 
 * **Vendor fitter defects** (our fitter avoids all three):
@@ -143,50 +162,111 @@ JTAG-off image on the bench); OpenOCD as a separate process only; privacy.
 * prjbureau upstream: fuse DB for 1502AS/BE, 1504AS/BE only, no fitter, no nextpnr; its EDIF flow
   needs `aprim.lib` (ProChip build), which the user doesn't have. The user's fork (branch
   `atf1508as`, our submodule) adds the ATF1508AS database from its own fuzzers and a `.tt2` route.
+* **Structural-methods exploration** (2026-11-28, branch `explore/structural`,
+  `docs/plan/structural.md`): **placement is not the bottleneck; mapping is.** Every remaining
+  failure measured comes from how logic is cut into macrocells.
+  * E1, exact block assignment by integer program (HiGHS via `good_lp`, feature `exact`,
+    `Placer::Exact`, env `ATF_EXACT` / `ATF_EXACT_LOG` / `ATF_EXACT_TIME`): rescued nothing,
+    much slower, never proved infeasibility within its time limit. Kept off behind the feature.
+  * E3, negotiated congestion (PathFinder-style) in the partitioner: rescued nothing, 1.5–2×
+    slower. Code reverted (029b551); findings kept in the plan.
+  * E2, ABC cut-based LUT mapping (`abc -lut K`, choice networks) as extra candidates
+    (`MapMode::AbcLut4/6/8`; `flow::auto_modes(goal)`: area = [none, words], density and
+    speed add lut4 and lut6; the importer turns `$lut` cells into minterm covers): 16-way mux
+    10 → 7 MCs, parity 8 → 6, 6-bit compare 19 → 17, 40-bit accumulator 60 → 55, 68-bit
+    102 → 94, 12 counters 29.4 → 71.4 MHz. Only a candidate: it wins on some designs, loses on
+    others, the better fit is kept. Not in the area goal: there it would pick a fit 3 MCs smaller
+    that runs at 6 MHz instead of 100.
+  * `--fit-time` default: 25 s for density and speed (120 s for area). On every slow benchmark
+    design this gives the 120 s result; of the 372 edge-sweep fits it lost one (64-bit
+    accumulator, needs 29 s).
+  * E4b, retry of failed fits (`Options::rescue`, `Strategy::rescue`, density and speed only):
+    a sum too long for a cascade chain is split (`Design::split_sum_keeping`), and buried cells
+    are placed widest chain first (`Placer::WideFirst`, test `atf15xx-fit/tests/wide_first.rs`).
+    It runs as a second search pass after every strategy's normal fit, and gives up after 3
+    consecutive misses (`RESCUE_MISSES`). Gains: 13-way registered mux on the ATF1508 fails →
+    116 MCs; compares 6/8/10/14/16-bit 19→15, 27→20, 33→27, 45→39, 54→46 MCs; nothing worse.
+    Cost: density sweep +21 % time; where every retry fails it eats the remaining budget (68-bit
+    accumulator 14 → 26 s, same fit). Versions run inside the normal search made results worse
+    (6 counters 56 → 84 MCs; accumulators ran out of time) and the 38-bit compare's 127 → 104
+    win from those versions is lost, because its first pass already uses the whole budget.
+  * The open target: the 22-bit compare on the ATF1504 still fails. On the ATF1508 the same logic
+    fits in 57 MCs. On the 1504, 13 of its FLAT3 pieces need 6 product terms each, one over a
+    macrocell's 5, so each takes a helper; 60 cells + 15 helpers = 75 of 64. ABC's best LUT
+    mapping (K = 10/12) reaches exactly 64 cells and still doesn't fit. This motivates E5 (§8).
 
 ## 8. Open issues / next steps (in order)
 
 Plans: spec F9.5 (roadmap), F9.6/F9.7 (Yosys plugin), `docs/plan/open-source.md` (upstream
-contributions, repo split, OpenOCD driver, crate audit). Done since the roadmap (R1–R6, F9.5):
-position-aware placement, STA and `--fmax`, XOR synthesis, packing P1/P3, word-level mapping and
-`--map auto` (F9.9), timing targets (F8.7), the exact placement bound (F4.6c), path independence of
-the CLI (F9.7), the typed netlist IR (F9.7 item 1), typed fit errors (F9.9), programming over JTAG.
+contributions, repo split, OpenOCD driver, crate audit), `docs/plan/structural.md` (structural
+methods, E1–E5). Done since the roadmap (R1–R6, F9.5): position-aware placement, STA and
+`--fmax`, XOR synthesis, packing P1/P3, word-level mapping and `--map auto` (F9.9), timing targets
+(F8.7), the exact placement bound (F4.6c), path independence of the CLI (F9.7), the typed netlist
+IR (F9.7 item 1), typed fit errors (F9.9), programming over JTAG, synthesis structure for dense
+designs (SELFPROGRAMBOARD from Verilog at the vendor's 60 MCs / 55.6 MHz), `--optimize density`,
+the 20-bit compare's slowdown in the UIM repair loop (69 s → 6.9 s), and on `explore/structural`
+the LUT candidates and the retry of failed fits (§7).
 
-1. **Synthesis structure for dense designs**: SELFPROGRAMBOARD from Verilog now 60 MCs at 55.6 MHz,
-   the vendor's figure (2026-11-27: the gap was the packed input register `SPI_IN`, whose clock
-   enable is 1 ns slower; the search now also tries its fit unpacked). Left: none known.
-2. **Mapping for wide cells** (`docs/plan/partitioning.md` §5): the hard placement failures are
-   cells that read too many signals. Done for compares (F9.12, 2026-11-26: pieces in two forms);
-   next the same for wide adders / accumulators (their remaining failures are pins, see the
-   sweep) and wide `$pmux` / mux trees.
-3. **Mapping–placement loop in the plugin** (F9.7 item 3): re-run Yosys passes on an overflowing
-   block's logic between fit attempts. Its prerequisites are in place (typed netlist IR, typed fit
-   errors `FitErrorKind`, both 2026-11-26); next is choosing what to re-map on a `Routing` /
-   `Capacity` failure (F9.9 item 2: cost queries such as block fan-in and PT demand).
+0. **Decision for the user: merge `explore/structural` into `main`** (fast-forward) and push
+   `main` (4 commits ahead of `origin`, plus the branch). Recommendation: merge; the parts worth
+   keeping are E2 (LUT candidates) and E4b (retry), and leaving out E1 (off behind a feature)
+   would only make the history messier. Push only on the user's word.
+1. **30-term sums fail our UIM routing where the vendor fits** (cascade follow-ups, F4.3,
+   `tools/fuzzers/fitter-cascade`). Recommended first: small, contained, a clear gap against the
+   vendor, and probably also cuts time on designs that fail anyway. Chain layout and input order
+   already match the vendor (36 of 44 designs fuse-identical); also left there: the UIM
+   selections of 20/25-term chains.
+2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
+   remaining lever for density; several days of work; start it on a new branch. Cut enumeration
+   over the gate netlist (priority cuts, K up to ~16, truth table per cut); a cut's cost is the
+   macrocells of the smaller of its ISOP and its complement's (with foldback factoring),
+   infinite over 30 PTs or 40 inputs; area flow for density, depth (UIM passes) for speed; the
+   existing strategies, placement and timing ranking stay downstream. Targets: the 22-bit
+   compare on the ATF1504 (re-cut the 6-PT pieces to ≤ 5 PTs, or to fill 10), the 12-way mux,
+   compares above 20 bits on the 1504. Check reached MC counts against the integer-program lower
+   bound (E1 / `fit-partition-bound`). This subsumes the former items "mapping for wide cells"
+   (`docs/plan/partitioning.md` §5: wide adders / accumulators, wide `$pmux` / mux trees) and
+   most of "mapping–placement loop" (F9.7 item 3; the retry of E4b covers the placement side;
+   left: choosing what to re-map on a `Routing` / `Capacity` failure, with cost queries such as
+   block fan-in and PT demand, F9.9 item 2).
+3. **XOR extension**: use a cascade lender's own PT2 output (`x = PT2 ⊕ Invert`, F2.8) as a
+   packing gain. Small.
 4. **Canonical cell order** for the plugin: results there still depend on the path a source was
    read by (Yosys orders cells by path-carrying names, F9.7); the CLI avoids it by reading
-   relative paths.
-5. **Crate hygiene** (plan §5), done 2026-11-27 except: `Result<_, String>` in the library crates
-   (typed errors where a caller needs to tell failures apart), and an upstream fix for `jedec`
-   0.1.0's default-only files (worked around in `atf15xx_sim::parse_jed_bytes`).
-6. **Cascade follow-ups** (F4.3, `tools/fuzzers/fitter-cascade`): chain layout and input order
-   now match the vendor (36 of 44 designs fuse-identical, 2026-11-27); left: UIM selections of
-   20/25-term chains; 30-term sums fail our UIM routing where the vendor fits; wide cells that
-   reach the UIM repair loop cost time on designs that fail anyway (20-bit compare, gate mapping:
-   69 s).
-7. **XOR extension**: use a cascade lender's own PT2 output (`x = PT2 ⊕ Invert`, F2.8) as a
-   packing gain.
-8. **Coarse-level mapping** through the plugin (F9.3 B + C).
-8. Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD
-   `atf15xx` PLD driver — each only with the user's go-ahead.
-9. Silicon still to do: cold power-up, slow vs fast slew, 1502AS GOE invert bits.
+   relative paths. Housekeeping.
+5. **Crate hygiene** (plan §5): `Result<_, String>` in the library crates (typed errors where a
+   caller needs to tell failures apart), and an upstream fix for `jedec` 0.1.0's default-only
+   files (worked around in `atf15xx_sim::parse_jed_bytes`). Housekeeping.
+6. **Coarse-level mapping** through the plugin (F9.3 B + C).
+
+Blocked, not for an agent to start alone:
+* Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD
+  `atf15xx` PLD driver — each only with the user's go-ahead.
+* Silicon (needs the bench): cold power-up, slow vs fast slew, 1502AS GOE invert bits.
 
 ## 9. Quick checks
 
 ```
-cargo test --release --workspace                          # everything (46 tests incl. 145 SVF vectors)
+cargo test --release --workspace                          # everything (64 tests incl. 145 SVF vectors)
 tools/sim/tests/run_tests.sh 60                            # equivalence engine suite (12 checks, ≤60 s each)
 tools/sim/run_designs.sh spi                               # user design: vendor + our JED vs .tt2
 python3 tools/fuzzers/atmisp-svf/verify_jeds.py some.jed  # live check of atf15xx-tool vs ATMISP (wine)
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py <dir>                   # our fitter vs vendor fitter (wine)
 ```
+
+**Fitter regression harness (local, git-ignored, in `.scratch/`; not in the repository).** Every
+fitter change so far has been checked with it; a new session can reuse it as long as `.scratch/`
+survives:
+* `.scratch/refac/check.sh NAME [--bench]`: fmt check, build, tests, the 39 corpus designs and the
+  examples (via `.scratch/build_all.sh` in the Yosys image), the 12,624 vendor `.tt2` designs
+  (hashes against `.scratch/refac/vendor-base.sha256`; also prints the fuse-identical counts
+  2017 / 4025 / 6155), and with `--bench` the end-to-end benchmark (`.scratch/bench-e2e.sh`)
+  JEDs, results and time against `bench-base.*`. Its baselines are from older commits: refresh
+  them (or compare against a baseline build in `.scratch/target-base`, made with
+  `git stash; CARGO_TARGET_DIR=.scratch/target-base cargo build --release; git stash pop`) when a
+  change is meant to alter results.
+* `.scratch/refac/hostcheck.py`: the 146 host refits, identical and timing.
+* Edge sweep (density/speed behaviour): 372 fits under `.scratch/mploop/edge` (202 design/device
+  directories).
+* Every JED a change alters must be proven with `tools/sim/run.sh python3 tools/sim/equiv.py …`
+  (§3 step 3) before it is committed.
