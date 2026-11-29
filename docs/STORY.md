@@ -887,3 +887,12 @@ spec's field tables are checked against the code, and the fitter now writes its 
 the model (same 106 identical JEDs). The first practical use came straight away: `config diff`
 on two vendor-fitted vectors shows in sixteen named lines how a T flip-flop differs from a
 constant 1.
+
+Then the first item on the list: sums of 30 product terms, which the vendor fits and we did not.
+Re-running the vendor first showed the gap was wider than recorded, every sum from 26 terms up.
+The cause was arithmetic. Each input pad can enter a block through only two of its forty
+multiplexers, and our habit of giving each input the lowest free pin happened to put a cluster of
+pads onto too few of them: 32 inputs, at most 31 routable, whatever the router did. Skipping a
+pad that would make the block unroutable fixed all of them, and it cannot touch a design that
+routed before, because a pad has no other way in. The vendor skips pads too, but different ones,
+by a rule we have not worked out yet.
