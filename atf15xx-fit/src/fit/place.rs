@@ -528,17 +528,62 @@ impl<'a> PlaceState<'a> {
                 }
             }
         }
+        // UIM routability (spec F4.5): the blocks of the placed cells that read each input pin,
+        // and the input pads each block reads so far. A pad has no alternative route into a
+        // block, so when these pads cannot be matched onto the block's muxes the fit fails
+        // however the rest is routed: an input that would make them unmatchable takes the next
+        // free macrocell instead (designs that route keep the vendor's lowest-first order)
+        let f = dev.family;
+        let mut readers: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for c in &design.cells {
+            let Some(Place::Pin { mc, .. } | Place::Node { mc }) = self.place_of.get(&c.name) else { continue };
+            for s in c.inputs() {
+                if let Signal::Pad(n) = s {
+                    if let Some((k, _)) = design.inputs.get_key_value(&n) {
+                        readers.entry(k.as_str()).or_default().insert((*mc as usize - 1) / 16);
+                    }
+                }
+            }
+        }
+        let mut block_pads: Vec<Vec<Source>> = vec![vec![]; f.blocks()];
+        for (n, bs) in &readers {
+            if let Some(Place::Pin { mc, .. }) = self.place_of.get(*n) {
+                for &b in bs {
+                    block_pads[b].push(Source::Pad(*mc));
+                }
+            }
+        }
         for name in order.iter().chain(design.input_order.iter()) {
             if self.place_of.contains_key(name) {
                 continue;
             }
             let cell_mcs = self.cell_mcs(design);
-            let slot = dev.io_pins().map(|(p, m)| (m, p)).collect::<BTreeMap<_, _>>().into_iter().find(|&(m, p)| {
-                !self.reserved_pins.contains(&p)
-                    && !self.taken_pins.contains(&p)
-                    && !self.uses[m as usize].pad_used
-                    && !cell_mcs.contains(&m)
-            });
+            let free: Vec<(u16, u16)> = dev
+                .io_pins()
+                .map(|(p, m)| (m, p))
+                .collect::<BTreeMap<_, _>>()
+                .into_iter()
+                .filter(|&(m, p)| {
+                    !self.reserved_pins.contains(&p)
+                        && !self.taken_pins.contains(&p)
+                        && !self.uses[m as usize].pad_used
+                        && !cell_mcs.contains(&m)
+                })
+                .collect();
+            let reads: Vec<usize> = readers.get(name.as_str()).map_or(vec![], |b| b.iter().copied().collect());
+            let routable = |m: u16| {
+                reads.iter().all(|&b| {
+                    let mut need = block_pads[b].clone();
+                    need.push(Source::Pad(m));
+                    super::uim::route_block(f, &need).is_some()
+                })
+            };
+            let slot = free.iter().copied().find(|&(m, _)| routable(m)).or_else(|| free.first().copied());
+            if let Some((m, _)) = slot {
+                for &b in &reads {
+                    block_pads[b].push(Source::Pad(m));
+                }
+            }
             let Some((mc, pin)) = slot else {
                 // all I/O pins taken: an unused dedicated input pin also reaches every UIM
                 let ded = [dev.gclk1, dev.oe1, dev.gclr, dev.gclk2_oe2].into_iter().find(|p| {

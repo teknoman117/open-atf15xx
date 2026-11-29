@@ -23,4 +23,4 @@
 pub mod model;
 pub mod text;
 
-pub use model::{Config, Field, Kind, Lit, Macrocell, Pt, Sel, GLOBAL_FIELDS, MC_FIELDS};
+pub use model::{Config, Field, Kind, Lit, Macrocell, Pt, Sel, Unreachable, GLOBAL_FIELDS, MC_FIELDS};

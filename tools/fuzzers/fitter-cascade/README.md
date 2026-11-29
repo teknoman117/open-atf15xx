@@ -40,6 +40,16 @@ for d in .scratch/oracle/cascade/*/; do n=$(basename $d); \
   inputs are placed in that order (so D0 last). With that modelled (2026-11-27) our fitter is
   fuse-identical on 36 of the 44 designs it fits (6–16 terms, all variants); the 20- and 25-term
   ones differ in UIM selections. All 44, and every vendor JED, are PROVEN equivalent to their
-  `.tt2`. 30 terms: our UIM routing fails (36 inputs in
-  one block) where the vendor fits; 31–40: ours fails (sums from nodes not implemented in the
-  `.tt2` path).
+  `.tt2`. 31–40: ours fails (sums from nodes not implemented in the `.tt2` path).
+* **30 terms (2026-11-29).** Re-run (`exp_cascade.py 1504`, 56 designs, all fit at the vendor).
+  Before, ours failed all four 30-term variants: 36 input pads in one block, each pad reachable
+  through only 2 of the 40 UIM muxes (F2.4), and our lowest-free-pin placement left a group of pads
+  sharing too few muxes. Floating inputs now skip a pad that would make a reading block's input
+  pads unmatchable (spec F4.5). Now 48 of 56 fit (all 4 at 30 terms; 31–40 still fail); still 36
+  fuse-identical, nothing else changed (`verify_tt2.py` against the baseline build). All 30-term
+  JEDs are PROVEN against their `.tt2` (26 and 28 terms too, from our own generator).
+  The vendor also skips pads, but different ones: on `cas1504_comb_30` it places S0–S5, D1–D10
+  exactly as we do (MC1–7, 9–15, 17, 18), then leaves MC19, MC20, MC23 and MC24 empty and puts
+  D11, D12, D15, D16 last (MC42, MC45, MC57, MC62). Those pads are routable by exact matching,
+  and its final mux choices are not lowest-free greedy either (pad MC2 → mux 15, greedy gives
+  5). Its rule is open (a workflow that varies one input's pad would show it).

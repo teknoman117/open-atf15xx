@@ -107,6 +107,27 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** — **Wide cascades: 26–30-term sums fit** (HANDOFF §8 item 1; spec F4.5 step 5).
+  Re-ran `tools/fuzzers/fitter-cascade/exp_cascade.py 1504` (56 designs; `.scratch/` had been
+  lost). Our fitter failed every sum of 26 terms or more, not only 30 (README said 30): 32–36
+  input pads in one block, each pad reachable through exactly 2 of the 40 muxes (F2.4), and the
+  lowest-free-pin rule (MC1–7, 9–15, 17–31, 33–35 for 26 terms) leaves a group of pads on too few
+  muxes (at most 31 of 32 matchable). Fix in `place_floating_inputs`: an input takes the lowest
+  free MC whose pad keeps every reading block's input pads matchable (`uim::route_block`), else the
+  lowest. Pads have no alternative route, so the rule only changes fits that failed. Results:
+  26/28/30 terms (floating; 30 with Y on pin 46) fit and are **PROVEN** against their `.tt2`
+  (`tools/sim/equiv.py --budget 60`, 0.5–4.6 s); cascade conformance (`verify_tt2.py`) 48/56 fit
+  (was 44), 36 fuse-identical (unchanged), only the four 30-term designs changed (failed → fit);
+  the 106 local `.tt2` designs are byte-identical (`.scratch/tt2reg/run.sh`); `tests/cascade.rs`
+  now covers 26, 28, 30. Verilog flow (`.scratch/synthreg.sh` in the pinned-Yosys image, the 15
+  `atf15xx-synth/tests/designs` on each device of their `.parts`, and the 4 examples; 22 builds):
+  21 byte-identical; `mux16` on the ATF1508AS-TQFP100 changed (strategy 0 used to fail routing,
+  so the search took strategy 2; now strategy 0 routes and wins; both 11 macrocells), and the new
+  JED is **PROVEN** against `mux16.v` (2.4 s of 60). Fit time unchanged (system-controller 20 ms).
+  Vendor finding (open): it also skips pads, but others (MC19, 20, 23, 24 on
+  `cas1504_comb_30`, putting D11, D12, D15, D16 last on MC42, 45, 57, 62), and its mux assignment is
+  not lowest-free greedy (pad MC2 → mux 15); details in the cascade README.
+
 * **2026-11-27** (branch `explore/structural`, `docs/plan/structural.md`) — Structural methods
   measured against the greedy heuristics. (1) Exact block assignment by integer program (HiGHS,
   feature `exact`): no rescue, slower, never a proof in time; kept off. (2) Negotiated congestion

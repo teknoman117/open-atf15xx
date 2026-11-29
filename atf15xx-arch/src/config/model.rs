@@ -360,6 +360,15 @@ impl Sel {
 
 // ---------------------------------------------------------------- the configuration
 
+/// A selector asked for an input its table does not contain (F2.4, F2.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Unreachable {
+    #[error("UIM mux {mux} cannot select {}", input.vendor_name())]
+    Uim { mux: usize, input: Source },
+    #[error("global OE {network} cannot select {}", input.vendor_name())]
+    Goe { network: usize, input: Source },
+}
+
 /// One macrocell: its product terms and its 24 configuration bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Macrocell {
@@ -516,17 +525,12 @@ impl Config {
         }
     }
     /// Select `src` on UIM mux `mux` of `block` (`None`: unused). Fails if the mux cannot reach it.
-    pub fn set_uim(&mut self, block: usize, mux: usize, src: Option<Source>) -> Result<(), String> {
+    pub fn set_uim(&mut self, block: usize, mux: usize, src: Option<Source>) -> Result<(), Unreachable> {
         let w = self.family.uim_width();
         self.uim[block][mux] = match src {
             None => Sel::Unused.raw(w),
             Some(s) => {
-                let i = self
-                    .family
-                    .uim_choices(mux)
-                    .iter()
-                    .position(|&x| x == s)
-                    .ok_or_else(|| format!("UIM mux {mux} cannot select {}", s.vendor_name()))?;
+                let i = self.family.uim_choices(mux).iter().position(|&x| x == s).ok_or(Unreachable::Uim { mux, input: s })?;
                 Sel::Entry(i).raw(w)
             }
         };
@@ -536,17 +540,12 @@ impl Config {
         Sel::of_raw(self.goe[n - 1], self.family.uim_width())
     }
     /// Select `src` on global OE network `n` (1..=6), `None`: unused.
-    pub fn set_goe(&mut self, n: usize, src: Option<Source>) -> Result<(), String> {
+    pub fn set_goe(&mut self, n: usize, src: Option<Source>) -> Result<(), Unreachable> {
         let w = self.family.uim_width();
         self.goe[n - 1] = match src {
             None => Sel::Unused.raw(w),
             Some(s) => {
-                let i = self
-                    .family
-                    .goe_choices(n)
-                    .iter()
-                    .position(|&x| x == s)
-                    .ok_or_else(|| format!("global OE {n} cannot select {}", s.vendor_name()))?;
+                let i = self.family.goe_choices(n).iter().position(|&x| x == s).ok_or(Unreachable::Goe { network: n, input: s })?;
                 Sel::Entry(i).raw(w)
             }
         };

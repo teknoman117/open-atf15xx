@@ -88,6 +88,17 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
 5. Floating **inputs**: cells are visited block by block (outputs before nodes); each unplaced input
    goes to the **lowest** free bonded MC in order of first use (observed `C` before `A`, `B` when
    `Y = N & C` is in block A).
+   **Routability (ours, 2026-11-29):** each pad is reachable through exactly 2 of a block's 40
+   UIM muxes (F2.4; same table in every block). An input pin's pad has no other route into a block,
+   so if the input pads that the already-placed cells of a block read cannot be matched onto
+   distinct muxes, the fit fails whatever else happens. An input therefore takes the lowest free
+   MC **whose pad keeps every reading block's input pads matchable** (`uim::route_block`), and the
+   lowest free MC only if none does. A design whose inputs route under the plain rule keeps its
+   placement unchanged; the rule only changes fits that would otherwise fail. Example: the
+   26–30-term cascades on the ATF1504AS-TQFP100 (32–36 input pads in one block). For 26 terms
+   the plain rule puts the 32 pads on MC1–7, 9–15, 17–31, 33–35, of which at most 31 can be
+   matched; with the rule 26, 28 and 30 terms fit (floating, and 30 terms with Y on pin 46) and are
+   PROVEN equivalent to their `.tt2` (log 02).
 6. Cascade helpers (MC−1…) are reserved before floating placement.
 
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20).

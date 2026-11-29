@@ -76,7 +76,9 @@ fn check(n: usize, ypin: Option<u16>) {
 
 #[test]
 fn chains_compute_the_sum() {
-    for n in [6, 10, 11, 12, 15, 16, 20, 25] {
+    // 26-30 terms need 32-36 input pads in one block: they route only because floating inputs
+    // avoid pads whose UIM muxes are already taken (spec F4.5, 2026-11-29)
+    for n in [6, 10, 11, 12, 15, 16, 20, 25, 26, 28, 30] {
         check(n, None);
         check(n, Some(46)); // MC38, mid-block
     }

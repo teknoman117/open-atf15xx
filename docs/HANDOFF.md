@@ -212,11 +212,13 @@ designs (SELFPROGRAMBOARD from Verilog at the vendor's 60 MCs / 55.6 MHz), `--op
 the 20-bit compare's slowdown in the UIM repair loop (69 s → 6.9 s), and the structural exploration's
 LUT candidates and the retry of failed fits (§7).
 
-1. **30-term sums fail our UIM routing where the vendor fits** (cascade follow-ups, F4.3,
-   `tools/fuzzers/fitter-cascade`). Recommended first: small, contained, a clear gap against the
-   vendor, and probably also cuts time on designs that fail anyway. Chain layout and input order
-   already match the vendor (36 of 44 designs fuse-identical); also left there: the UIM
-   selections of 20/25-term chains.
+1. ~~30-term sums fail our UIM routing~~ **done 2026-11-29** (log 02, F4.5 step 5): sums of 26–30
+   terms fit (floating inputs keep each block's input pads matchable), PROVEN; nothing else
+   changed. Left there (small, needs the vendor oracle): the vendor's own pad-skipping rule and
+   UIM mux assignment (it skips other pads than we do, and its 20/25-term chains differ from ours
+   only in UIM selections; data in `tools/fuzzers/fitter-cascade/README.md`). A workflow that
+   moves one input's pad at a time would show the rule, and probably fixes the multi-source UIM
+   assignment of F4.6 too.
 2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
    remaining lever for density; several days of work; start it on a new branch. Cut enumeration
    over the gate netlist (priority cuts, K up to ~16, truth table per cut); a cut's cost is the
