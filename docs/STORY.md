@@ -858,3 +858,32 @@ cascade, place the widest chains first. That made a 13-way registered mux fit an
 macrocells off five compares. Every changed JED was proven against its Verilog, and every result
 of the default mode stayed byte-identical. What remains is a mapper that counts the way the chip
 counts, five product terms to a macrocell.
+
+## Chapter 29: Naming every fuse (2026-11-29)
+
+After the fitter work, a step back to the formats underneath it. Two of them had never been
+written down as formats, only as code that happened to read them.
+
+The first was `.tt2`, the file CUPL hands to the fitter. Its reader had grown inside the fitter.
+It dropped the header order, the comments and the counts, and its writer used whatever spacing
+was convenient. It is now its own crate, and the spec chapter says exactly what a file is. The
+test for "exactly" was the user's five designs that CUPL itself had written in 2022 and 2025:
+read them, write them back, and compare the bytes. CUPL's layout turned out to be fussier than
+expected (two spaces after `TITLE` but one after `TOOL`, two after `.ilb` but three after `.ob`,
+a space after every label, including the last), and once the writer did all that, all five came
+back byte for byte. The stricter reader found nothing wrong in any file we had, and all 106
+designs fitted to identical JEDs.
+
+The second was the fuse array itself. Every tool knew some of it: the fitter by address, the
+simulator through a decoder, the debugger by hand. Now there is one model in which every fuse
+has a name: each product term as its literals (`uim0 & !uim3`), each macrocell's 24 bits as 21
+named fields (`oe_mux = "goe1"`, `pt4_func = "ce"`), the selectors by the signal they route
+(`MC12.fb`), and the handful of fuses nobody understands kept as raw values. Each field's
+default is what the vendor writes for an unused resource, so a design's configuration lists only
+what it uses. It is written as TOML with comments that name the pins and translate the literals
+back into signals, so a person can read a JED, and Python can too. It goes both ways without
+loss: every JED in the repository survives fuses → model → text → model → JEDEC unchanged, the
+spec's field tables are checked against the code, and the fitter now writes its fuses through
+the model (same 106 identical JEDs). The first practical use came straight away: `config diff`
+on two vendor-fitted vectors shows in sixteen named lines how a T flip-flop differs from a
+constant 1.

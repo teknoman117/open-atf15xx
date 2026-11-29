@@ -7,12 +7,19 @@
 //! by `build/main.rs` from the prjbureau submodule and `data/`; nothing is parsed at run time.
 //! See `docs/architecture/fitter/` for the derivations and evidence.
 //!
+//! The configuration of a device: [`fuses::Fuses`] (the fuse array), [`config::Config`] (every
+//! fuse as a named field, and its text form, spec `docs/architecture/config/`) and [`jedec`]
+//! (reading any JEDEC file, writing ours).
+//!
 //! Conventions: macrocells are numbered `1..=n` globally (`MC1` = block A, local 0); a block is
 //! `0..blocks` (`A` = 0); fuse addresses are JEDEC `L` addresses. A fuse value of `0` means
 //! "programmed/connected" in the product-term array.
 
 pub mod bsdl;
+pub mod config;
 pub mod decode;
+pub mod fuses;
+pub mod jedec;
 mod layout;
 pub mod part;
 pub mod timing;

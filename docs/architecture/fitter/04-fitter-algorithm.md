@@ -5,8 +5,8 @@ The fitter turns a netlist of sum-of-products cells into a fuse array. Our imple
 Yosys front end feed the same IR:
 
 ```
-.tt2 ──tt2::Pla──► netlist::Design ──► fit::fit_design ──► jed::Fuses ──► jed::write_vendor ──► .jed
- (Yosys BLIF/JSON ──► netlist::Design, TODO)        placement · global nets · PT allocation ·
+.tt2 ──atf15xx_tt2::Tt2──► netlist::Design ──► fit::fit_design ──► config::Config ──► Fuses ──► jedec::write ──► .jed
+ (Yosys JSON / plugin ──► netlist::Design)        placement · global nets · PT allocation ·
                                                      UIM routing · assembly
 ```
 

@@ -1,6 +1,8 @@
-//! Fuse assembly (spec F2): macrocell configuration, product terms, UIM and global fuses.
+//! Fuse assembly (spec F2): macrocell configuration, product terms, UIM and global fuses, written
+//! as an `atf15xx_arch::config::Config` (spec C1) and lowered to the fuse array.
 
 use super::*;
+use atf15xx_arch::config::{Config, Lit, Pt};
 
 /// Fuse assembly (spec F5): UIM and GOE selections, global configuration, every macrocell.
 #[allow(clippy::too_many_arguments)]
@@ -22,56 +24,42 @@ pub(super) fn assemble(
     let Routing { routing, col_of, sel_of } = routing;
     let source_of = |s: &Signal| signal_source(&design, &place_of, s);
     // ---- assemble
-    let mut fz = Fuses::new(f);
-    fz.security = opts.security;
-    for a in f.mc_filler_fields() {
-        fz.fill(a, 16, true);
-    }
-    for b in 0..f.blocks() {
-        for m in 0..40 {
-            fz.fill(f.uim_addr(b, m), f.uim_width(), true);
-        }
-        for (mux, src) in sel_of.iter().filter(|((bb, _), _)| *bb == b).map(|((_, m), s)| (*m, *s)) {
-            let i = f.uim_choices(mux).iter().position(|&x| x == src).unwrap();
-            fz.set(f.uim_addr(b, mux) + i, false);
-        }
+    // every field starts at the vendor's unused / empty-design value (spec C1.3)
+    let mut cfg = Config::for_device(dev);
+    cfg.security = opts.security;
+    for ((b, mux), src) in sel_of.iter() {
+        cfg.set_uim(*b, *mux, Some(*src)).map_err(|m| FitError::new(FitErrorKind::Other, format!("internal: {m}")))?;
     }
     for n in 1..=6u8 {
-        fz.fill(f.goe_addr(n as usize), f.uim_width(), true);
         if let Some((src, _)) = goe.get(&n) {
-            let i = f.goe_choices(n as usize).iter().position(|x| x == src).unwrap();
-            fz.set(f.goe_addr(n as usize) + i, false);
+            cfg.set_goe(n as usize, Some(*src)).map_err(|m| FitError::new(FitErrorKind::Other, format!("internal: {m}")))?;
         }
     }
     // global configuration
-    let cfg = f.config_base();
-    fz.fill(cfg, 32, true);
-    fz.set(f.config_addr(ConfigBit::Arming), false);
-    fz.set(f.config_addr(ConfigBit::Termination), !opts.pin_keep);
-    fz.set(f.config_addr(ConfigBit::Pd1), !opts.pd1);
-    fz.set(f.config_addr(ConfigBit::Pd2), !opts.pd2);
+    cfg.set_cfg(ConfigBit::Arming, false);
+    cfg.set_cfg(ConfigBit::Termination, !opts.pin_keep);
+    cfg.set_cfg(ConfigBit::Pd1, !opts.pd1);
+    cfg.set_cfg(ConfigBit::Pd2, !opts.pd2);
     for n in 1..=6u8 {
-        fz.set(f.config_addr(ConfigBit::GoeInvert(n)), !goe.get(&n).map_or(false, |x| x.1));
+        cfg.set_cfg(ConfigBit::GoeInvert(n), !goe.get(&n).map_or(false, |x| x.1));
     }
-    fz.set(f.config_addr(ConfigBit::GclrInvert), !gclr_inv.unwrap_or(false));
+    cfg.set_cfg(ConfigBit::GclrInvert, !gclr_inv.unwrap_or(false));
     // clock networks: source mux and invert (unused networks: the vendor default, own pin, not
     // inverted)
     for n in 1..=3u8 {
         let (k, pos) = gclk_net[n as usize - 1].unwrap_or((n, true));
         let (b0, b1) = atf15xx_arch::decode::gclk_select_for(k);
-        fz.set(f.config_addr(ConfigBit::GclkInvert(n)), !pos);
-        fz.set(f.config_addr(ConfigBit::GclkMux(n, 0)), b0);
-        fz.set(f.config_addr(ConfigBit::GclkMux(n, 1)), b1);
+        cfg.set_cfg(ConfigBit::GclkInvert(n), !pos);
+        cfg.set_cfg(ConfigBit::GclkMux(n, 0), b0);
+        cfg.set_cfg(ConfigBit::GclkMux(n, 1), b1);
     }
     for n in 1..=3u8 {
-        fz.set(f.config_addr(ConfigBit::Itd(n)), !opts.itd[n as usize - 1]);
+        cfg.set_cfg(ConfigBit::Itd(n), !opts.itd[n as usize - 1]);
     }
-    fz.set(f.config_addr(ConfigBit::TmsPullup), !opts.tms_pullup);
-    fz.set(f.config_addr(ConfigBit::TdiPullup), !opts.tdi_pullup);
-    fz.set(f.config_addr(ConfigBit::PowerReset), !opts.power_reset);
-    fz.fill(f.special_base(), 4, true);
-    fz.set(f.config_addr(ConfigBit::Jtag), opts.jtag);
-    fz.fill(f.ues_base(), 16, true);
+    cfg.set_cfg(ConfigBit::TmsPullup, !opts.tms_pullup);
+    cfg.set_cfg(ConfigBit::TdiPullup, !opts.tdi_pullup);
+    cfg.set_cfg(ConfigBit::PowerReset, !opts.power_reset);
+    cfg.set_cfg(ConfigBit::Jtag, opts.jtag);
 
     // macrocells
     for m in 1..=nmc {
@@ -99,17 +87,17 @@ pub(super) fn assemble(
                     set(pt_mux_bit(k), false);
                 }
                 for (k, p) in helper_pts_at(&plans[uses[t as usize].cell.unwrap()], t, m as u16) {
-                    write_pt(&mut fz, f, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
+                    write_pt(&mut cfg, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
                 }
             }
             set(McBit::Slew, !fast);
             set(McBit::OpenDrain, opts.open_collector.contains(&c.name));
             for (&k, p) in &pl.pts {
-                write_pt(&mut fz, f, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
+                write_pt(&mut cfg, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
             }
             if let Some(p) = fold_at.get(&(m as u16)) {
                 set(McBit::Pt1Mux, true);
-                write_pt(&mut fz, f, m, 1, p, b_of(m), &col_of, fold_mc, &source_of)?;
+                write_pt(&mut cfg, m, 1, p, b_of(m), &col_of, fold_mc, &source_of)?;
             }
             if let (Some(h), Some(ri)) = (&pl.hosted, u.hosted) {
                 // vendor encoding of a doubled macrocell (observed in spi / shift-register)
@@ -150,22 +138,26 @@ pub(super) fn assemble(
                 set(pt_mux_bit(k), false);
             }
             for (k, p) in helper_pts_at(pl, t, m as u16) {
-                write_pt(&mut fz, f, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
+                write_pt(&mut cfg, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;
             }
         } else if let Some(p) = fold_at.get(&(m as u16)) {
             encode_unused(u.pad_used, &mut set);
             set(McBit::Pt1Mux, true);
             set(McBit::PtPowerOff, false);
-            write_pt(&mut fz, f, m, 1, p, b_of(m), &col_of, fold_mc, &source_of)?;
+            write_pt(&mut cfg, m, 1, p, b_of(m), &col_of, fold_mc, &source_of)?;
         } else {
             encode_unused(u.pad_used, &mut set);
         }
         set(McBit::LowPower, low_power);
         bits.insert(McBit::Slew, !fast);
+        // every one of the 24 bits is decided above
+        debug_assert_eq!(bits.len(), 24);
+        let mc = cfg.mc_mut(m);
         for (b, v) in bits {
-            fz.set(f.mc_bit_addr(m, b), v);
+            mc.set(b, v);
         }
     }
+    let fz = cfg.to_fuses();
 
     // the placement in name order (the reports' order)
     let placement: Vec<(String, Place)> = place_of.into_iter().collect();
@@ -184,8 +176,7 @@ pub(super) fn pt_mux_bit(k: usize) -> McBit {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_pt(
-    fz: &mut Fuses,
-    f: Family,
+    cfg: &mut Config,
     mc: usize,
     k: usize,
     p: &[(Signal, bool)],
@@ -194,8 +185,8 @@ pub(super) fn write_pt(
     fold_mc: &BTreeMap<(String, usize), u16>,
     source_of: &dyn Fn(&Signal) -> Result<Source, FitError>,
 ) -> Result<(), FitError> {
-    let a = f.pt_addr(mc, k);
-    fz.fill(a, 96, true);
+    let f = cfg.family;
+    let mut lits = vec![];
     for (s, pos) in p {
         if let Signal::Fold(k) = s {
             if !pos {
@@ -207,7 +198,7 @@ pub(super) fn write_pt(
                     format!("internal: MC{mc} reads foldback {k}, which has no expander in block {}", atf15xx_arch::block_letter(b)),
                 );
             };
-            fz.set(a + f.pt_foldback_column((m as usize - 1) % 16), false);
+            lits.push(Lit::Fold(((m as usize - 1) % 16) as u8));
             continue;
         }
         let src = source_of(s)?;
@@ -217,8 +208,9 @@ pub(super) fn write_pt(
                 format!("internal: PT{k} of MC{mc} reads {s}, which is not routed into block {}", atf15xx_arch::block_letter(b)),
             );
         };
-        fz.set(a + f.pt_input_column(mux, !pos), false);
+        lits.push(Lit::Uim { mux: mux as u8, positive: *pos });
     }
+    cfg.mc_mut(mc).pts[k - 1] = Pt::from_lits(f, &lits);
     Ok(())
 }
 

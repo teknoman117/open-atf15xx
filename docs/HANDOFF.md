@@ -18,6 +18,7 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 | Stage | Component | State | Verified by |
 |---|---|---|---|
 | `.jed` → SVF | `atf15xx-tool` (module `isp`, `atf15xx-tool/src/isp/`; commands `svf`, `chain`, `jed`) | **done** | SVF byte-identical to ATMISP 7.3 on 145 vectors + all 16 Microchip sample designs; Load JEDEC output fuse-identical (own layout, spec §8.2) |
+| device configuration | `atf15xx-arch` (`config`, `fuses`, `jedec`); `atf15xx-tool config show/build/diff` | **done** (spec C1–C3) | lossless: every committed JED survives fuses → model → TOML text → model → JEDEC unchanged; spec tables tested against the code; the fitter's fuse assembly writes through it, 106/106 fits identical (log 09) |
 | `.tt2` format | `atf15xx-tt2` (reader, canonical writer, checks; CLI `atf15xx-tt2`) | **done** (spec F3) | byte-identical round trip of the 5 CUPL-written files of the user's designs and the 95 committed vectors; all 106 local `.tt2` fit identically before and after (log 09) |
 | `.tt2` → `.jed` | `atf15xx-fit` (binaries `fit1502/1504/1508`) | **done for the user's finished designs** | 7/8 real CUPL designs fit and are equivalent to their `.tt2`; fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
 | Verilog → `.jed` → SVF | `atf15xx-synth` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (87 MCs, ATF1508AS) |
@@ -27,7 +28,7 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 | Timing data | `docs/architecture/fitter/08-timing.md`, `atf15xx-arch/data/timing.json` | **done**: data plus static timing analysis (`--fmax`, timing targets F8.7) | derived from the datasheets and the vendor's SDF output for all 3 families × 5 grades (`tools/fuzzers/fitter-timing`); 6,895/6,895 vendor SDF delays explained |
 | Silicon | `tools/silicon/`, log 06 | **first device programmed and measured automatically** (Arduino bench, log 06): our `.tt2` fits and the Verilog flow work on silicon; reset priority, post-ISP register state, GCLR polarity, foldback verified (F2.9). Our Verilog flow's deep counters fail at 66.6 MHz (timing) | programming + independent readback verify 0 errors; verify negative control fails as it should; JTAG still answers |
 
-`cargo test --release --workspace`: 72 passed, 0 failed (2026-11-29).
+`cargo test --release --workspace`: 78 passed, 0 failed (2026-11-29).
 Git: `main` (one release commit for 0.1.0, tag `v0.1.0`, plus later commits), remote `origin` =
 github.com/teknoman117/open-atf15xx (public; push only when the user asks); the pre-0.1.0 history
 is the local branch `pre`, never pushed.
@@ -68,7 +69,7 @@ design.v ─Yosys─► netlist (ynet) ─importer─► fitter ─► fuse map 
    placement, PT allocation, cascade/foldback, UIM routing, global clock/clear/OE, logic doubling,
    options) → fuse assembly → `.jed` → `atf15xx-tool`'s `isp` module → `.svf`. Outputs in `out/`: `.jed`,
    `.svf`, `.fit`, `.pin`, `.pins.json`, `.map.json` (register → macrocell map, §F5.4).
-   The `.jed` is in our own layout (`atf15xx_fit::jed::write`, F5.0: one `L` field per fuse-map
+   The `.jed` is in our own layout (`atf15xx_arch::jedec::write`, F5.0/C3: one `L` field per fuse-map
    item with an `N` label, every fuse explicit, fields < 200 bytes so ATMISP loads it too); the
    reader accepts ours, the vendor fitters' and ATMISP's files. atmisp's `Load` output likewise
    (`atf15xx-tool/src/isp/jedout.rs`, spec §8.2). Tests and oracle harnesses compare fuses + checksum.
@@ -98,8 +99,10 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 
 | Path | Contents |
 |---|---|
+| `docs/architecture/` | index of the spec parts (`README.md`): `atmisp/` §1–§11, `fitter/` F1–F9, `config/` C1–C3, `sim/`, `debug/` D1 |
 | `docs/architecture/atmisp/` §1–§11 | normative spec of ATMISP 7.3 (chain files, JEDEC reader, fuse→row maps, SVF writer, algorithms, Load writer, validation/defects, CLI, conformance) |
-| `docs/architecture/fitter/` F1–F7 | chip architecture, complete fuse map with evidence levels (§F2.8 functional semantics table), `.tt2` grammar, fitting algorithm, vendor outputs (+ `.map.json` §F5.4), conformance, Yosys flow |
+| `docs/architecture/config/` C1–C3 | the device configuration: every fuse as a named field, the TOML text form, lowering to JEDEC |
+| `docs/architecture/fitter/` F1–F9 | chip architecture, complete fuse map with evidence levels (§F2.8 functional semantics table), `.tt2` grammar, fitting algorithm, vendor outputs (+ `.map.json` §F5.4), conformance, Yosys flow |
 | `docs/architecture/sim/` | simulator model, Verilog emitter, equivalence method, limitations, harness guide (stable entry point), Verilator engine |
 | `docs/prjbureau/README.md` | prjbureau study (how it's meant to be used, cross-checks) |
 | `docs/worklog/` | per-workstream logs (00 project, 01 ATMISP/SVF, 02 fitter, 03 prjbureau, 04 simulator, 05 Verilog flow, 06 silicon, 07 Yosys history, 08 debugger, 09 file formats); conventions in its README |
@@ -234,7 +237,7 @@ LUT candidates and the retry of failed fits (§7).
    relative paths. Housekeeping.
 5. **Crate hygiene** (plan §5): `Result<_, String>` in the library crates (typed errors where a
    caller needs to tell failures apart), and an upstream fix for `jedec` 0.1.0's default-only
-   files (worked around in `atf15xx_sim::parse_jed_bytes`). Housekeeping.
+   files (worked around in `atf15xx_arch::jedec::read_bytes`). Housekeeping.
 6. **Coarse-level mapping** through the plugin (F9.3 B + C).
 
 Blocked, not for an agent to start alone:

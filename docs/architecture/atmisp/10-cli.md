@@ -4,7 +4,8 @@
 implemented in Rust (module `atf15xx_tool::isp`, formerly the `atmisp` crate). These commands never
 talk to hardware; the same binary also has the in-circuit debugging commands (`part`, `idcode`,
 `probe`, `sample`, `watch`, `capture`, `drive`, `seq`), specified in
-[D1](../debug/01-boundary-scan.md).
+[D1](../debug/01-boundary-scan.md), and the configuration commands `config show|build|diff`
+(a JED as human-readable text and back), specified in [C2.5](../config/02-text-format.md).
 
 ## 10.1 Commands
 

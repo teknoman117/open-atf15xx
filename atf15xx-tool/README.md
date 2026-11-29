@@ -17,6 +17,19 @@ atf15xx-tool jed info FILE.jed
 
 e.g. `atf15xx-tool svf -d ATF1508AS:pv:design.jed -o design.svf` (program and verify).
 
+## Device configuration as text
+
+```
+atf15xx-tool config show FILE [-d DEVICE] [--all] [-o OUT]   # .jed (any) or .cfg.toml -> text
+atf15xx-tool config build FILE.cfg.toml -o OUT.jed [-d DEVICE] [--created TEXT]
+atf15xx-tool config diff A B                                 # field-level differences, exit 1 if any
+```
+
+The text form names every fuse (spec [C1–C3](../docs/architecture/config/README.md)): each used
+macrocell's product terms (`pt1 = "uim0 & !uim3"  # MC12.fb & !MC5.pad`) and its 21 fields, the
+UIM and global-OE selections, and the global settings, omitting what is at the vendor's
+empty-design value. `diff` compares two JEDs (ours and the vendor's, say) field by field.
+
 ## In-circuit debugging (JTAG boundary scan)
 
 Module `atf15xx_tool::dbg` (feature `jtag`, on by default; formerly the `atf15xx-dbg` crate).

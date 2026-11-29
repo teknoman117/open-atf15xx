@@ -2,15 +2,26 @@
 
 ## Status
 
-**2026-11-29.** `.tt2` is now its own crate, `atf15xx-tt2`, with a normative spec (F3 rewritten).
-The reader keeps everything, and the canonical writer reproduces CUPL's files byte for byte.
-`atf15xx-fit` uses only this crate: the old `atf15xx_fit::tt2` module is removed. Every fit is
-unchanged: 106 of 106 designs give identical results. Next: the human-readable configuration
-model and its lowering to fuses and JEDEC.
+**2026-11-29.** Both parts are done.
+* `.tt2` is its own crate, `atf15xx-tt2`, with a normative spec (F3 rewritten). The reader keeps
+  everything, and the canonical writer reproduces CUPL's files byte for byte. `atf15xx-fit`
+  uses only this crate.
+* The device configuration has a model and a text form (new spec part C1–C3,
+  `docs/architecture/config/`), in `atf15xx-arch` (`config`, `fuses`, `jedec`). Every fuse is a
+  named field, the model is lossless both ways, and the TOML text lists what differs from the
+  vendor's empty-design image. It is lowered to fuses and to JEDEC, and `atf15xx-tool config
+  show|build|diff` is the command line. The fitter's fuse assembly now writes a `Config`.
+* One `Fuses` type and one JEDEC reader and writer (`atf15xx_arch`), re-exported by fit and sim.
+* Every fit is unchanged: 106 of 106 designs give identical results after each step.
+
+Next: the handoff's next steps (§8).
 
 ## Scope and ownership
 
 * Crate `atf15xx-tt2/` (library, CLI `atf15xx-tt2`, tests).
+* `atf15xx-arch/src/{config/, fuses.rs, jedec.rs}`, `atf15xx-arch/tests/config_roundtrip.rs`,
+  `atf15xx-tool/src/cli_config.rs`; spec `docs/architecture/config/` (C1–C3).
+* The fitter's fuse assembly (`atf15xx-fit/src/fit/encode.rs`) as a user of the model.
 * Spec `docs/architecture/fitter/03-tt2-format.md` (F3).
 * The `.tt2` reading and writing in `atf15xx-fit` (`netlist::Design::from_pla`, `tt2out`).
 
@@ -27,8 +38,25 @@ model and its lowering to fuses and JEDEC.
   the new one, then compares the JED, `.pin`, `.map.json` and `.fit` (minus the command-line
   line) and the messages. 106 of 106 are identical. 104 fit; `motioncontroller` (unfinished) and
   `input` (pin 13 is a JTAG pin without `--no-jtag`) fail the same way in both builds.
-* `cargo test --release --workspace`: 72 passed, 0 failed (2026-11-29; 64 before, plus 8 in
-  `atf15xx-tt2`).
+* `cargo test --release --workspace`: 78 passed, 0 failed (2026-11-29; 64 before; plus 8 in
+  `atf15xx-tt2`, 6 in `atf15xx-arch` for the configuration; the fit/sim JED tests now run on the
+  moved reader and writer).
+* **Configuration round trip.** For every committed JED the reader accepts (the 95 fitter
+  vectors, the ATMISP vectors that are valid JESD3), fuses → `Config` → fuses, `Config` → text →
+  `Config` (canonical and full listing) and fuses → JEDEC → fuses are identities
+  (`cargo test --release -p atf15xx-arch --test config_roundtrip`).
+* **Spec tables = code.** The field tables of C1.3/C1.5 are checked against `MC_FIELDS` and
+  `GLOBAL_FIELDS` (`model::tests::spec_tables_match`), and the fields partition the 24 macrocell
+  bits and the 36 global bits (`fields_partition_the_bits`).
+* **The fitter writes through the model.** `encode.rs` builds a `Config` (`set_uim`, `set_goe`,
+  `set_cfg`, `Macrocell::set`, `Pt::from_lits`) and lowers it with `to_fuses`. The 106-design
+  comparison (`.scratch/tt2reg/run.sh`, baseline 7fec350) gives 106 of 106 identical; the debug
+  build of the conformance and cascade tests passes (it asserts that all 24 bits of every
+  macrocell are decided).
+* **Commands.** `atf15xx-tool config show X.jed [-d DEVICE]` prints the text,
+  `config build X.cfg.toml -o X.jed` lowers it, `config diff A B` lists differing fields (e.g. the
+  16 fields that separate the T flip-flop vector `ft1508_tff_6` from the constant-1 vector
+  `ft1508_vcc_6`).
 
 ## Evidence levels
 
@@ -40,6 +68,25 @@ model and its lowering to fuses and JEDEC.
   to `fit150x`).
 
 ## Decisions
+
+* **2026-11-29: the configuration lives in `atf15xx-arch`** (user's suggestion, after a first
+  draft as a separate crate `atf15xx-config`). The architecture crate already holds the fuse map
+  and `decode`; the model is the device's configuration, and keeping it there lets `decode` build
+  on it later. Cost: `atf15xx-arch` gains `jedec`, `thiserror` and `toml`. Its command line goes
+  into `atf15xx-tool` (`config …`), so the library has no `clap`.
+* **2026-11-29: raw storage, named fields.** `Config` stores each fuse group raw (PT masks, the
+  24 bits, selector fields, the configuration word) and names it through one table per kind
+  (`MC_FIELDS`, `GLOBAL_FIELDS`: key, bits, value names, default, meaning). Lossless by
+  construction; the text writer, reader, diff, spec tables and their test all come from the same
+  table. The functional reading of combinations stays in `decode` (F2.8).
+* **2026-11-29: TOML.** A standard format (editors, Python `tomllib`, Rust `toml` 1.2), so
+  scripts can read configurations without our code. The canonical writer is ours (fixed order,
+  comments naming pins and routed signals); the reader is the `toml` crate.
+* **2026-11-29: defaults = the vendor's empty-design image** (F2.3.3, F2.6), so a configuration
+  lists only what a design uses; `--all` lists every field.
+* **2026-11-29: `thiserror` in libraries, `anyhow` in binaries** (user's question). Library
+  errors are typed (`JedError`, `TextError`, `ParseError`); the command lines carry context with
+  `anyhow`. `atf15xx-sim`'s library still returns `anyhow::Result` (crate hygiene, HANDOFF §8).
 
 * **2026-11-29: a separate crate, not a module of `atf15xx-fit`.** The format is useful without
   the fitter (checking and reformatting files, other front ends, the vendor oracle wrappers). It
@@ -58,6 +105,13 @@ model and its lowering to fuses and JEDEC.
 
 ## Journal
 
+* **2026-11-29** — Configuration model. First drafted as a crate `atf15xx-config`; moved into
+  `atf15xx-arch` at the user's suggestion before it was committed. The `Fuses` type of fit and sim
+  and the JEDEC reader/writer moved into `atf15xx-arch` (fit's `jed` and sim's `parse_jed*`
+  re-export them; error messages unchanged). The fitter's `encode.rs` was ported to the model.
+  The C2 example in the spec was checked by building it and showing the JED again: its first
+  description put MC8 on pin 11 and called MC2's pad its clock; corrected (pin 7; the pad is D).
+
 * **2026-11-29** — Surveyed the 5 CUPL files. The header order is CUPL's (TOOL, comments,
   TITLE, PROPERTY…, MODULE, JEDECFILE, DEVICE, PINS, NODES). The spacing is fixed per key (two
   spaces after TITLE/MODULE/JEDECFILE/DEVICE/PINS, one after TOOL/PROPERTY/NODES), every
@@ -68,11 +122,18 @@ model and its lowering to fuses and JEDEC.
 
 ## Open issues
 
+* Text names for PT literals are by UIM mux (`uim5`); a source-named input form
+  (`MC12.fb & !MC5.pad`, resolved through the block's UIM) would be easier to write by hand.
+* A one-line functional summary per macrocell (from `decode`) in the text form's comments.
+* That ATMISP reads our JED layout is inferred (C3.1); not run through `verify_jeds.py` yet.
+
 * Which F3.5 rules the vendor fitter enforces (see Evidence levels).
 * Suffixes CUPL may write for other devices or features (`.SP`, `.SR`, `.IO`, …) are read as
   `Suffix::Other` and rejected; none appears in the files seen.
 
 ## Artifacts
+
+* `atf15xx-arch/src/config/` (model, text), `fuses.rs`, `jedec.rs`; `docs/architecture/config/`.
 
 * `atf15xx-tt2/` (crate), `docs/architecture/fitter/03-tt2-format.md` (spec).
 * `.scratch/tt2reg/run.sh` (local, git-ignored): the old-vs-new fit comparison over every `.tt2`.

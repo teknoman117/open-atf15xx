@@ -6,6 +6,11 @@ description = "Architecture and fuse-map database for the Atmel/Microchip ATF150
 license.workspace = true
 build = "build/main.rs"
 
+[dependencies]
+jedec = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+
 [build-dependencies]
 serde_json = { workspace = true }
 bsdl = { workspace = true }

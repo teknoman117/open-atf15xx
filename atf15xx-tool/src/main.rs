@@ -1,6 +1,8 @@
 //! `atf15xx-tool`: one command line for ATF15xx programming files (the ATMISP-compatible `svf`,
 //! `chain`, `jed`; spec §10), programming (`program`, `erase`) and in-circuit debugging over JTAG
-//! (`part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`; spec D1).
+//! (`part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`; spec D1), and the
+//! device configuration as text (`config show|build|diff`; spec `docs/architecture/config/`).
+mod cli_config;
 mod cli_isp;
 mod cli_jtag;
 
@@ -25,6 +27,9 @@ enum Cmd {
     Isp(cli_isp::Cmd),
     #[command(flatten)]
     Jtag(cli_jtag::Cmd),
+    /// The device configuration as text: show a JED as text, build a JED from text, diff two
+    #[command(subcommand)]
+    Config(cli_config::ConfigCmd),
 }
 
 fn main() {
@@ -36,6 +41,14 @@ fn main() {
                 std::process::exit(e.exit_code());
             }
         }
+        Cmd::Config(cmd) => match cli_config::run(cmd) {
+            Ok(true) => {}
+            Ok(false) => std::process::exit(1),
+            Err(e) => {
+                eprintln!("Error: {e:#}");
+                std::process::exit(2);
+            }
+        },
         Cmd::Jtag(cmd) => {
             if let Err(e) = cli_jtag::run(&cli.jtag, cmd) {
                 eprintln!("Error: {e:#}");
