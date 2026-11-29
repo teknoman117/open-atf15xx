@@ -22,6 +22,18 @@ docker/prjbureau/run.sh sh tools/fuzzers/fitter-conformance/vendor_oracle.sh .sc
 
 `--bin-dir` must be absolute (the comparison runs in a scratch directory).
 
+## Results (2026-11-29): coverage
+
+Corpora regenerated (`exp_feat`, `exp_ptcol2`, `exp_pinroles`, `exp_cascade`, 2026-11-29) and
+compared (`verify_tt2.py --json`, then `coverage.py`): of the 10,316 designs the vendor fits, ours
+fits all (ATF1502AS 1370/1370, ATF1504AS 3199/3199, ATF1508AS 5747/5747); 9,945 fuse-identical;
+the non-identical ones checked against their `.tt2` (`tools/sim/check_design.py --no-vendor`): all
+136 of `feat`/`ptcol2` and 20 random `pinroles` ones PROVEN.
+Before the PQFP160 pin-110 fix (`../fitter-pins`), 3 pinroles designs failed. The Verilog corpus
+(`tools/flow/corpus.py` + `vendor_oracle.sh`, `coverage.py --flow`): the vendor fits 35 of the 40
+runs' `.tt2`, ours all 35 plus 4 more (cmpwide ×2, counter64 ×2); never more macrocells, 12
+fewer-macrocell runs, 486 vs 520 macrocells in total.
+
 ## Results (2026-11-25)
 
 Fuse-identical: `feat` 1502 1591/1615, 1504 2146/2153, 1508 1777/1915; `ptcol2` 246 / 1003 / 3522;

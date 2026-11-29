@@ -2,6 +2,9 @@ import json, sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common'))
 from atmisp_oracle import make_jed, random_fuses, FAMILY_QF, family_of, JTAG_FUSE, jed_checksum
+# the output file's directory (a fresh checkout has no .scratch/ yet)
+if len(sys.argv) > 1 and not sys.argv[1].startswith('-'):
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 cases = []
 def jed_for(dev, seed, **kw):
     qf = FAMILY_QF[family_of(dev)]

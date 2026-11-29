@@ -45,6 +45,8 @@ pub fn device_lines(d: &Device) -> String {
 /// qf N / blocks N / uim_width N
 /// pt ADDR MC PT            (96 fuses)
 /// mcbit ADDR MC NAME       (1 fuse)
+/// mcfg ADDR BLOCK SA SB    (32 fuses: the labelled macrocell field of bits Sa, Sb of a block)
+/// filler ADDR              (16 fuses: an unlabelled field of the macrocell region)
 /// uim ADDR BLOCK MUX       (uim_width fuses)
 /// goe ADDR N               (uim_width fuses, network N = 1..6)
 /// config ADDR / special ADDR / ues ADDR / reserved ADDR LEN
@@ -62,6 +64,12 @@ pub fn fuse_lines(f: Family) -> String {
         for b in McBit::ALL {
             writeln!(o, "mcbit {} {mc} {}", f.mc_bit_addr(mc, b), b.name()).unwrap();
         }
+    }
+    for (a, b, [sa, sb]) in f.mc_fields() {
+        writeln!(o, "mcfg {a} {} {sa} {sb}", block_letter(b)).unwrap();
+    }
+    for a in f.mc_filler_fields() {
+        writeln!(o, "filler {a}").unwrap();
     }
     for b in 0..f.blocks() {
         for m in 0..40 {

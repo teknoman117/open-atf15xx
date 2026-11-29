@@ -11,6 +11,8 @@ import tt2gen as T
 from exp_feat import DEV, target_pins
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 REG = json.load(open(os.path.join(ROOT, 're', 'regions.json')))
 
 

@@ -21,7 +21,7 @@ report names the UIM mux the fitter chose.
 
 ```
 python3 tools/fuzzers/fitter-pterms/exp_ptcol.py
-python3 tools/fuzzers/fitter-pterms/exp_ptcol2.py
+for fam in 1502 1504 1508; do python3 tools/fuzzers/fitter-pterms/exp_ptcol2.py $fam; done
 python3 tools/fuzzers/fitter-pterms/exp_ptcol3.py
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py --bin-dir $PWD/target/release .scratch/oracle/ptcol2
 ```

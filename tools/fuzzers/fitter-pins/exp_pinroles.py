@@ -5,6 +5,8 @@ import fitter_oracle as F
 import tt2gen as T
 from exp_pinmap import DEVS
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 PM = json.load(open(os.path.join(ROOT, 'exp', 'pinmap.json')))
 FEAT = {'jtag': ['-strategy', 'JTAG', 'on'], 'pd1': ['-strategy', 'JTAG', 'off', '-strategy', 'pd1', 'on'],
         'pd2': ['-strategy', 'JTAG', 'off', '-strategy', 'pd2', 'on']}

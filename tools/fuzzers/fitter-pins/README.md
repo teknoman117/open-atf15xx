@@ -37,3 +37,11 @@ crates (docs/plan/prjbureau-import.md).
 
 13 devices; `export_devices.py --compare` reports no difference from the committed `devices.json`
 (2026-11-25). Worklog: `docs/worklog/02-fitter.md`.
+
+**2026-11-29: pin 110 of the ATF1508AS-PQFP160 is an I/O pin (MC109), not input-only.** A fresh
+`exp_pinmap.py` run fits an output there (MC109), as do the three `pinroles` designs that pin Y to
+it and a serial check (`workers=1`, `.scratch/fuzz/pin110`); the committed table had it as an
+input-only pin reaching MC109's pad, so our fitter refused outputs on it. The 2026-11-25 run
+evidently lost that one case (8 fitters share a directory, ../common/CLAUDE.md). `devices.json`
+corrected by hand (pins `"110": 109`, no input-only pin); every other pin of the 13 devices agrees
+with the fresh run.

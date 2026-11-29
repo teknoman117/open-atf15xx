@@ -9,6 +9,8 @@ import fitter_oracle as F
 import tt2gen as T
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 REG = json.load(open(os.path.join(ROOT, 're', 'regions.json')))
 CFG = {'1502': ('1502AS', 'f1502plcc44', 'P1502C44', 44), '1504': ('1504AS', 'f1504plcc44', 'P1504C44', 44),
        '1508': ('1508AS', 'f1508plcc84', 'P1508C84', 84)}

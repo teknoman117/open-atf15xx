@@ -24,7 +24,7 @@ one output across every pin and records which configuration bits follow it.
 ```
 python3 tools/fuzzers/fitter-macrocell/exp_mcpos.py
 python3 tools/fuzzers/fitter-macrocell/exp_dir.py
-python3 tools/fuzzers/fitter-macrocell/exp_feat.py
+for fam in 1502 1504 1508; do python3 tools/fuzzers/fitter-macrocell/exp_feat.py $fam; done
 python3 tools/fuzzers/fitter-macrocell/vendor_labels.py
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py --bin-dir $PWD/target/release .scratch/oracle/feat
 ```

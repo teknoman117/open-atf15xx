@@ -7,6 +7,9 @@ QV / X / V having no effect on the SVF (spec §3.3).
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common'))
 from atmisp_oracle import make_jed, random_fuses, FAMILY_QF  # noqa: E402
+# the output file's directory (a fresh checkout has no .scratch/ yet)
+if len(sys.argv) > 1 and not sys.argv[1].startswith('-'):
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 
 cases = []
 for name, devs in (('v_be_5v', ['ATF1504BE', 'ATF1504AS']), ('v_5v_be', ['ATF1508AS', 'ATF1502BE']),

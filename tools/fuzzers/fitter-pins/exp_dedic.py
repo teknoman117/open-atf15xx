@@ -6,6 +6,8 @@ import tt2gen as T
 import model as M
 from exp_pinmap import DEVS
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 PM = json.load(open(os.path.join(ROOT, 'exp', 'pinmap.json')))
 # the global-OE input tables (atf15xx-arch, generated from prjbureau's database; `atf15xx-sim fuses`)
 import subprocess  # noqa: E402

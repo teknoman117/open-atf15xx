@@ -225,8 +225,11 @@ LUT candidates and the retry of failed fits (§7).
    **Coverage, 2026-11-29 (branch `coverage`):** every cascade-corpus sum fits (31–40 terms from
    5-term nodes, F4.3; PROVEN, smaller than the vendor), `motioncontroller` fits with its vendor
    options (the "does not fit" note was stale), and `examples/motioncontroller` is the user's
-   design ported to Verilog. Next for coverage: a corpus measure of "the vendor fits, we don't"
-   (task list), then E5.
+   design ported to Verilog. **Measured** (`tools/fuzzers/fitter-conformance/coverage.py`): of
+   the 10,316 designs the vendor fits in the regenerated `.tt2` corpora, ours fits all (one gap,
+   an I/O pin of the PQFP160 the device table had as input-only, fixed); on the Verilog corpus ours
+   fits every run the vendor fits plus 4, never larger. Next: the WinCUPL sample designs as an
+   independent corpus (`tools/fuzzers/fitter-samples`), then E5.
 2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
    remaining lever for density; several days of work; start it on a new branch. Cut enumeration
    over the gate netlist (priority cuts, K up to ~16, truth table per cut); a cut's cost is the

@@ -9,6 +9,8 @@ import fitter_oracle as F
 import tt2gen as T
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 REG = json.load(open(os.path.join(ROOT, 're', 'regions.json')))
 PINMAP = json.load(open(os.path.join(ROOT, 'exp', 'pinmap.json')))
 DEV = {'1502': ('P1502C44', 'f1502plcc44', 32), '1504': ('P1504C84', 'f1504plcc84', 64), '1508': ('P1508Q160', 'f1508qfp160', 128)}

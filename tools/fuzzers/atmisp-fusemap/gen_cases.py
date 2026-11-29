@@ -16,6 +16,9 @@ SVF mode, but the SVFs must never be played into a device (they are fuzzing outp
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common'))
 from atmisp_oracle import make_jed, FAMILY_QF, family_of  # noqa: E402
+# the output file's directory (a fresh checkout has no .scratch/ yet)
+if len(sys.argv) > 1 and not sys.argv[1].startswith('-'):
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 
 DEVICES = ['ATF1502AS', 'ATF1504AS', 'ATF1508AS', 'ATF1502BE', 'ATF1504BE', 'ATF1508BE', 'ATF1508RE']
 

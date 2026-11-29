@@ -107,6 +107,23 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `coverage`) — **Coverage measured: ours fits every vendor-fitted design
+  of every corpus.** The `.scratch/` corpora were regenerated (the fuzzers now create their own
+  output directories; `fuse-regions` can take its tables from atf15xx-arch with
+  `regions.py --from-arch` when ATMISP's GUI has no display, which is the case here: all three
+  ATMISP cases timed out at 60 s). `verify_tt2.py --json` on `feat`, `ptcol2`, `pinroles`,
+  `cascade`, then `tools/fuzzers/fitter-conformance/coverage.py`: the vendor fits 10,316 designs;
+  ours fits all of them (1502 1370/1370, 1504 3199/3199, 1508 5747/5747), 9,945 fuse-identical.
+  **One gap found and closed:** pin 110 of the ATF1508AS-PQFP160 is an I/O pin (MC109), which our
+  device table had as input-only, so three `pinroles` designs (an output pinned there) failed in
+  ours only; a fresh `exp_pinmap.py` and a serial vendor run both fit an output there
+  (`../fitter-pins` README), `devices.json` corrected, every other pin of the 13 devices agrees.
+  The non-identical results: 20 random `pinroles` ones and all 136 of `feat`/`ptcol2` checked with
+  `tools/sim/check_design.py --no-vendor --budget 60`: **PROVEN 20/20 and 136/136**. Verilog corpus
+  (`tools/flow/corpus.py`, 40 runs; `vendor_oracle.sh` fits each run's emitted `.tt2`;
+  `coverage.py --flow`): vendor 35, ours 39 (all 35 plus cmpwide ×2 and counter64 ×2), never more
+  macrocells, 486 vs 520 in total; all 39 of ours PROVEN against their Verilog.
+
 * **2026-11-29** (branch `coverage`) — **Every cascade-corpus design fits; motioncontroller.**
   The goal is now coverage (fit what the vendor fits, equivalent or better; user, 2026-11-29).
   (1) Sums over 30 terms or over 40 inputs: `fit` (the `.tt2` path) catches those two errors, cuts

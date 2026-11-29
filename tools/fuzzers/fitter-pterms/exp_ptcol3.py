@@ -9,6 +9,8 @@ from exp_ptcol2 import io_pins, DEV, REG
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
 
 
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 def run(fam, seed, blk):
     pdev, dev, nmc = DEV[fam]
     rnd = random.Random(seed)

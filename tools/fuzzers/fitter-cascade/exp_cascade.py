@@ -18,6 +18,8 @@ import tt2gen as T
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 ROOT = os.path.join(REPO, '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 SIM = os.path.join(REPO, 'target', 'release', 'atf15xx-sim')
 CFG = {'1504': ('f1504tqfp100', 'P1504T100', 46), '1508': ('f1508tqfp100', 'P1508T100', 46), '1502': ('f1502plcc44', 'P1502C44', None)}
 NS = [6, 8, 9, 10, 11, 12, 13, 15, 16, 20, 25, 30, 35, 40]

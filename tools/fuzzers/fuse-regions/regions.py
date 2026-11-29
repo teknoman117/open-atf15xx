@@ -5,7 +5,11 @@ ATMISP's `Load` instruction writes a JEDEC file whose NOTE comments name every f
 UES, reserved). gen_cases.py makes one Load case per AS family; run it with the ATMISP oracle,
 then:
   python3 tools/fuzzers/fuse-regions/regions.py .scratch/re/regions.json OUT_DIR [LABELS.json]
-(OUT_DIR/rg_ATF150xAS/a.jed is the Load output). Only the NOTE text and the field addresses and
+(OUT_DIR/rg_ATF150xAS/a.jed is the Load output).
+  python3 tools/fuzzers/fuse-regions/regions.py .scratch/re/regions.json --from-arch
+writes the same tables from atf15xx-arch (`atf15xx-sim fuses`) without running ATMISP, for a
+machine where ATMISP's GUI cannot run (no display). The ATMISP run is the oracle; the arch layout
+equals it (README, Results). Only the NOTE text and the field addresses and
 lengths are used; the JEDEC files stay in .scratch (ATMISP's text is not committed).
 
 ATMISP's NOTE text numbers the product-term rows differently from the fitter (spec F2.2, "Note on
@@ -27,6 +31,9 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else '.'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
 LABELS = sys.argv[3] if len(sys.argv) > 3 else None
 import subprocess  # noqa: E402
+# the output file's directory (a fresh checkout has no .scratch/ yet)
+if len(sys.argv) > 1 and not sys.argv[1].startswith('-'):
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 SIM = os.path.join(ROOT, 'target', 'release', 'atf15xx-sim')
 
 
@@ -89,6 +96,38 @@ def parse(fam):
             out[section] = dict(addr=addr, len=n)
     return out
 
+
+def from_arch(fam):
+    """The same tables from atf15xx-arch (`atf15xx-sim fuses`), in address order."""
+    lines = [l.split() for l in subprocess.run([SIM, 'fuses', fam[:4]], capture_output=True, text=True,
+                                                check=True).stdout.splitlines()]
+    v = {l[0]: l[1:] for l in lines if len(l) >= 2 and l[0] in ('uim_width', 'config', 'special', 'ues', 'reserved')}
+    w = int(v['uim_width'][0])
+    out = dict(pt=[], mcfg=[], uim=[], goe=None)
+    for l in lines:
+        if l[0] == 'pt':
+            out['pt'].append(dict(mc=int(l[2]), pt=int(l[3]), addr=int(l[1]), len=96))
+        elif l[0] == 'mcfg':
+            out['mcfg'].append(dict(block=l[2], bits=[int(l[3]), int(l[4])], addr=int(l[1]), len=32))
+        elif l[0] == 'filler':
+            out['mcfg'].append(dict(block=None, bits=None, addr=int(l[1]), len=16))
+        elif l[0] == 'uim':
+            out['uim'].append(dict(block=l[2], mux=int(l[3]), addr=int(l[1]), len=w))
+    for k in ('pt', 'mcfg', 'uim'):
+        out[k].sort(key=lambda x: x['addr'])
+    goe = sorted(int(l[1]) for l in lines if l[0] == 'goe')
+    out['goe'] = dict(addr=goe[0], len=6 * w, count=6, width=w)
+    out['config'] = dict(addr=int(v['config'][0]), len=32)
+    out['special'] = dict(addr=int(v['special'][0]), len=4)
+    out['ues'] = dict(addr=int(v['ues'][0]), len=16)
+    out['reserved'] = dict(addr=int(v['reserved'][0]), len=int(v['reserved'][1]))
+    return out
+
+
+if __name__ == '__main__' and OUT == '--from-arch':
+    json.dump({fam: from_arch(fam) for fam in ('1502AS', '1504AS', '1508AS')}, open(sys.argv[1], 'w'), indent=0)
+    print('wrote %s from atf15xx-arch (no ATMISP run)' % sys.argv[1], file=sys.stderr)
+    sys.exit(0)
 
 if __name__ == '__main__':
     res = {}

@@ -9,6 +9,8 @@ import fitter_oracle as F
 import tt2gen as T
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.scratch')
+for _d in ('exp', 're', 'oracle', 'fuzz'):  # a fresh checkout has no .scratch/ yet
+    os.makedirs(os.path.join(ROOT, _d), exist_ok=True)
 DEVS = {'1502': [('P1502C44', 'f1502plcc44', 44), ('P1502T44', 'f1502tqfp44', 44)],
         '1504': [('P1504C44', 'f1504plcc44', 44), ('P1504T44', 'f1504tqfp44', 44), ('P1504C68', 'f1504plcc68', 68),
                  ('P1504C84', 'f1504plcc84', 84), ('P1504Q100', 'f1504qfp100', 100), ('P1504T100', 'f1504tqfp100', 100)],

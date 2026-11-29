@@ -23,7 +23,9 @@ python3 tools/fuzzers/fuse-regions/regions.py .scratch/re/regions.json .scratch/
     [.scratch/re/vendor_labels.json]
 ```
 
-Three ATMISP runs, under a minute. `regions.py` prints per family the number of PT rows, mcfg
+Three ATMISP runs, under a minute. ATMISP's GUI needs a display; without one (all three cases time
+out at 60 s), `regions.py .scratch/re/regions.json --from-arch` writes the same tables from
+`atf15xx-sim fuses` (atf15xx-arch), which equal ATMISP's (Results), so the experiments can run. `regions.py` prints per family the number of PT rows, mcfg
 fields and UIM fields and the total length, which must equal the family's QF.
 
 ## Results (2026-11-25)

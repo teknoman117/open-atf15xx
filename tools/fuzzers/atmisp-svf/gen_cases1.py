@@ -2,6 +2,9 @@ import json, sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common'))
 from atmisp_oracle import make_jed, random_fuses, FAMILY_QF, family_of
+# the output file's directory (a fresh checkout has no .scratch/ yet)
+if len(sys.argv) > 1 and not sys.argv[1].startswith('-'):
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 NAMES = ['ATF1502AS','ATF1502ASL','ATF1502ASV','ATF1502ASVL','ATF1502BE','ATF1502SE','ATF1502SEL',
          'ATF1504AS','ATF1504ASL','ATF1504ASV','ATF1504ASVL','ATF1504BE',
          'ATF1508AS','ATF1508ASL','ATF1508ASV','ATF1508ASVL','ATF1508BE','ATF1508RE']
