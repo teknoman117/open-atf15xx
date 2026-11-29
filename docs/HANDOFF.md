@@ -32,7 +32,8 @@ github.com/teknoman117/open-atf15xx (public; push only when the user asks); the 
 is the local branch `pre`, never pushed.
 
 **Branch state (2026-11-29):**
-* `main` is ahead of `origin/main` and unpushed (push only when the user asks): faster placement
+* `main` is pushed to `origin/main` (2026-11-29; push only when the user asks). Since the
+  previous push: faster placement
   attempts, `--optimize density`, polarity bound, toggle analysis once per search
   (ce45e13..59b6a2b), then the structural-methods exploration (91a4322..7433422,
   `docs/plan/structural.md` E1–E5, findings in §7) and the handoff updates.
