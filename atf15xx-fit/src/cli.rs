@@ -4,7 +4,7 @@
 //! Writes `<design>.jed`, `<design>.fit` and `<design>.pin` next to the input.
 
 use crate::fit::{fit, Options, Preassign, Select};
-use crate::{jed, report, tt2};
+use crate::{jed, report};
 use atf15xx_arch::Family;
 
 fn on(v: &[String]) -> Option<bool> {
@@ -125,8 +125,7 @@ pub fn run(family: Family, args: &[String]) -> Result<(), String> {
     }
     let input = input.ok_or("usage: fit150x <design.tt2> [-device D] [-preassign keep|try|ignore] [-strategy KEY VALUE]...")?;
     let text = std::fs::read(&input).map_err(|e| format!("{input}: {e}"))?;
-    let text = String::from_utf8_lossy(&text);
-    let pla = tt2::Pla::parse(&text).map_err(|e| format!("{input}: {e}"))?;
+    let pla = atf15xx_tt2::Tt2::parse_bytes(&text).map_err(|e| format!("{input}: {e}"))?;
     for (k, v) in pla.atmel_properties() {
         let vals: Vec<String> = v.split_whitespace().map(String::from).collect();
         apply(&mut opts, &k, &vals);

@@ -1,0 +1,10 @@
+[package]
+name = "atf15xx-tt2"
+version.workspace = true
+edition.workspace = true
+description = "Reader, canonical writer and validator for the CUPL .tt2 format (Berkeley PLA with CUPL headers) used by the ATF150x fitters"
+license.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+clap = { workspace = true }

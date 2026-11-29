@@ -63,8 +63,8 @@ tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
 - Rust. Use widely used upstream crates (clap, chrono, serde/serde_json, flate2, …) instead of
   hand-rolled code or libc FFI; check the current version before adding one.
 - Workspace crates (top-level directories, version 0.1.0, licence ISC): `atf15xx-arch`,
-  `atf15xx-fit`, `atf15xx-synth`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal dependencies go
-  in `[workspace.dependencies]` of the root `Cargo.toml`.
+  `atf15xx-tt2`, `atf15xx-fit`, `atf15xx-synth`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal
+  dependencies go in `[workspace.dependencies]` of the root `Cargo.toml`.
 - OpenOCD is used only as a separate process (its Tcl RPC server), never linked (it is GPL).
 
 ## External toolchains

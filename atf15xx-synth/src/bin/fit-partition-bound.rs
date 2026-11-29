@@ -52,8 +52,7 @@ fn fit(
         return Ok(atf15xx_synth::flow::fit_json(&text, &o, "fit-partition-bound")?.result);
     }
     let t = tt2.as_ref().ok_or("--netlist or --tt2")?;
-    let text = String::from_utf8_lossy(&std::fs::read(t).map_err(|e| e.to_string())?).to_string();
-    let pla = atf15xx_fit::tt2::Pla::parse(&text).map_err(|e| e.to_string())?;
+    let pla = atf15xx_tt2::Tt2::parse_bytes(&std::fs::read(t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let dev = atf15xx_arch::Device::by_name(device).ok_or("unknown device")?;
     let mut o = atf15xx_fit::fit::Options { device: Some(device.to_string()), ..Default::default() };
     for (k, v) in pla.atmel_properties() {

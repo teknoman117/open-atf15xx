@@ -2,7 +2,7 @@
 name = "atf15xx-fit"
 version.workspace = true
 edition.workspace = true
-description = "Fitter core for ATF150xAS CPLDs: SOP netlist IR, .tt2 front end, placement, UIM routing, fuse assembly, JEDEC writer and reader"
+description = "Fitter core for ATF150xAS CPLDs: SOP netlist IR (from .tt2 via atf15xx-tt2), placement, UIM routing, fuse assembly, JEDEC writer and reader"
 license.workspace = true
 
 [dependencies]
@@ -10,6 +10,7 @@ rustc-hash = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
 atf15xx-arch = { workspace = true }
+atf15xx-tt2 = { workspace = true }
 atf15xx-sim = { workspace = true }
 biodivine-lib-bdd = { workspace = true }
 rayon = { workspace = true }

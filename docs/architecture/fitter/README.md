@@ -9,7 +9,7 @@ This part of the specification covers what happens *before* ATMISP: the Atmel fi
 |---|---|---|
 | F1 | [01-chip-architecture.md](01-chip-architecture.md) | blocks, macrocells, PTs, UIM, globals; pin / node / buried-node numbering; per-package pin tables |
 | F2 | [02-fuse-map.md](02-fuse-map.md) | every JEDEC fuse: PT array, macrocell bits, UIM, global OE, configuration; evidence levels |
-| F3 | [03-tt2-format.md](03-tt2-format.md) | the `.tt2` input grammar and suffix semantics |
+| F3 | [03-tt2-format.md](03-tt2-format.md) | the `.tt2` format: grammar, suffix semantics, semantic rules, canonical layout (crate `atf15xx-tt2`) |
 | F4 | [04-fitter-algorithm.md](04-fitter-algorithm.md) | netlist IR, vendor transformations, PT allocation, globals, placement, routing |
 | F5 | [05-vendor-outputs.md](05-vendor-outputs.md) | exact `.jed` format; `.fit`/`.pin`/`.io`/`.tt3` |
 | F6 | [06-conformance.md](06-conformance.md) | oracle, experiments, `verify_tt2.py` harness, match rates |
@@ -20,7 +20,8 @@ This part of the specification covers what happens *before* ATMISP: the Atmel fi
 Implementation:
 
 * `atf15xx-arch` — architecture database (formulas + tables generated at build time from prjbureau and `data/`), no fitter logic.
-* `atf15xx-fit` — back end library: `tt2` front end, `netlist` IR, `logic` minimiser,
+* `atf15xx-tt2` — the `.tt2` format (F3): reader, canonical writer, semantic checks.
+* `atf15xx-fit` — back end library: `netlist` IR (from `atf15xx-tt2`), `logic` minimiser,
   `fit` (placement, routing, assembly), `jed` (vendor-exact writer, reader), `cli`.
 * `fit1502`, `fit1504`, `fit1508` — the three command-line fitters (vendor-compatible
   arguments: `fit1504 design.tt2 -device P1504C44 -preassign keep -strategy JTAG off …`, plus

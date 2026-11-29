@@ -7,6 +7,7 @@ members = [
     "atf15xx-synth",
     "atf15xx-sim",
     "atf15xx-tool",
+    "atf15xx-tt2",
 ]
 resolver = "2"
 
@@ -20,6 +21,7 @@ license = "ISC"
 atf15xx-arch = { path = "atf15xx-arch", version = "0.1.0" }
 atf15xx-fit = { path = "atf15xx-fit", version = "0.1.0" }
 atf15xx-sim = { path = "atf15xx-sim", version = "0.1.0" }
+atf15xx-tt2 = { path = "atf15xx-tt2", version = "0.1.0" }
 # without default features: SVF generation only (the boundary-scan debugger is the `jtag` feature)
 atf15xx-tool = { path = "atf15xx-tool", version = "0.1.0", default-features = false }
 # external

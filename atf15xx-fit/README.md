@@ -2,7 +2,7 @@
 
 Fitter core (back end) for ATF150xAS CPLDs, front-end agnostic:
 
-* `tt2::Pla` — CUPL `.tt2` reader (docs/architecture/fitter/03-tt2-format.md);
+* `.tt2` input through the crate `atf15xx-tt2` (spec F3, `docs/architecture/fitter/03-tt2-format.md`); `tt2out` writes a netlist back as `.tt2`;
 * `netlist::Design` — IR: SOP cells with D/T/latch storage, clock/CE/AR/AP/OE and pin/node
   constraints, plus vendor-like transformations (comb-node collapse, register absorption,
   special-function legalisation, sum splitting);

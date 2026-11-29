@@ -6,7 +6,7 @@
 //! optional output pin with output enable.
 
 use crate::logic::{Signal, Sop};
-use crate::tt2::Pla;
+use atf15xx_tt2::{Label, Role, Suffix, Tt2};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,28 +139,22 @@ impl Design {
         self.cells.iter().position(|c| c.name == name)
     }
 
-    /// Build the netlist from a `.tt2` PLA.
-    pub fn from_pla(p: &Pla) -> Result<Design, String> {
-        let mut d = Design { name: p.title.clone(), ..Default::default() };
-        let pin_of: BTreeMap<&str, Option<u16>> = p.pins.iter().map(|(n, _, pin)| (n.as_str(), *pin)).collect();
-        let node_of: BTreeMap<&str, Option<u16>> = p.nodes.iter().map(|(n, _, num)| (n.as_str(), *num)).collect();
+    /// Build the netlist from a `.tt2` file (spec F3); the file must pass the F3.5 rules
+    /// ([`Tt2::check`]).
+    pub fn from_pla(p: &Tt2) -> Result<Design, String> {
+        if let Some(e) = p.check().into_iter().find(|e| e.is_error()) {
+            return Err(e.message);
+        }
+        let mut d = Design { name: p.title().unwrap_or("").to_string(), ..Default::default() };
+        let pin_of: BTreeMap<&str, Option<u16>> = p.pins().map(|x| (x.name.as_str(), x.number)).collect();
+        let node_of: BTreeMap<&str, Option<u16>> = p.nodes().map(|x| (x.name.as_str(), x.number)).collect();
         // outputs: base name + suffix
         let mut cells: BTreeMap<String, Cell> = BTreeMap::new();
         let mut order: Vec<String> = vec![];
-        let split = |o: &str| -> (String, String, bool) {
-            let (o, low) = match o.strip_suffix('-') {
-                Some(s) => (s, true),
-                None => (o, false),
-            };
-            match o.rsplit_once('.') {
-                Some((b, s)) => (b.to_string(), s.to_ascii_uppercase(), low),
-                None => (o.to_string(), String::new(), low),
-            }
-        };
         for o in &p.outputs {
-            let (b, _, _) = split(o);
-            if !cells.contains_key(&b) {
-                let mut c = Cell::new(&b);
+            let b = &o.name;
+            if !cells.contains_key(b) {
+                let mut c = Cell::new(b);
                 if let Some(pin) = pin_of.get(b.as_str()) {
                     c.is_output = true;
                     c.pin = *pin;
@@ -174,56 +168,36 @@ impl Design {
             }
         }
         // input literals
-        let sig_of = |label: &str| -> Signal {
-            if let Some(b) = label.strip_suffix(".Q") {
-                Signal::Fb(b.to_string(), true)
-            } else if let Some(b) = label.strip_suffix(".PIN") {
-                Signal::Pad(b.to_string())
-            } else if cells.contains_key(label) {
-                Signal::Fb(label.to_string(), false)
-            } else {
-                Signal::Pad(label.to_string())
+        let sig_of = |l: &Label| -> Signal {
+            match l.suffix {
+                Some(Suffix::Q) => Signal::Fb(l.name.clone(), true),
+                Some(Suffix::Pin) => Signal::Pad(l.name.clone()),
+                _ if cells.contains_key(&l.name) => Signal::Fb(l.name.clone(), false),
+                _ => Signal::Pad(l.name.clone()),
             }
         };
-        let ins: Vec<Signal> = p.inputs.iter().map(|l| sig_of(l)).collect();
-        let mut funcs: Vec<Sop> = vec![Sop::zero(); p.outputs.len()];
-        for (cube, outs) in &p.cubes {
-            let prod: Vec<(Signal, bool)> = cube.iter().enumerate().filter_map(|(i, v)| v.map(|v| (ins[i].clone(), v))).collect();
-            for &o in outs {
-                funcs[o].push(prod.clone());
-            }
-        }
+        let ins: Vec<Signal> = p.inputs.iter().map(sig_of).collect();
         for (i, o) in p.outputs.iter().enumerate() {
-            let (b, suf, low) = split(o);
-            let c = cells.get_mut(&b).unwrap();
-            let f = funcs[i].clone();
-            match suf.as_str() {
-                "" => {
+            let c = cells.get_mut(&o.name).unwrap();
+            let f = Sop(p.cover(i).into_iter().map(|prod| prod.into_iter().map(|(k, v)| (ins[k].clone(), v)).collect()).collect());
+            match o.role() {
+                Some(Role::Data(s)) => {
+                    c.storage = match s {
+                        atf15xx_tt2::Storage::Comb => Storage::Comb,
+                        atf15xx_tt2::Storage::Dff => Storage::Dff,
+                        atf15xx_tt2::Storage::Tff => Storage::Tff,
+                        atf15xx_tt2::Storage::Latch => Storage::Latch,
+                    };
                     c.data = f;
-                    c.active_low = low;
+                    c.active_low = o.active_low;
                 }
-                "D" | "REG" => {
-                    c.storage = Storage::Dff;
-                    c.data = f;
-                    c.active_low = low;
-                }
-                "T" => {
-                    c.storage = Storage::Tff;
-                    c.data = f;
-                    c.active_low = low;
-                }
-                "L" => {
-                    c.storage = Storage::Latch;
-                    c.data = f;
-                    c.active_low = low;
-                }
-                "C" | "CK" | "LE" => c.clk = Some(f),
-                "CE" => c.ce = Some(f),
-                "AR" => c.ar = Some(f),
-                "AP" => c.ap = Some(f),
+                Some(Role::Clock | Role::LatchEnable) => c.clk = Some(f),
+                Some(Role::ClockEnable) => c.ce = Some(f),
+                Some(Role::Reset) => c.ar = Some(f),
+                Some(Role::Preset) => c.ap = Some(f),
                 // the vendor treats an OE with an empty cover (CUPL `Y.OE = 'b'0`) as "always enabled"
-                "OE" => c.oe = if f.is_zero() { None } else { Some(f) },
-                other => return Err(format!("unsupported output suffix .{other} on {b}")),
+                Some(Role::OutputEnable) => c.oe = if f.is_zero() { None } else { Some(f) },
+                None => return Err(format!("unsupported output suffix on {o}")),
             }
         }
         d.cells = order.into_iter().map(|n| cells.remove(&n).unwrap()).collect();
@@ -262,10 +236,10 @@ impl Design {
                 }
             }
         }
-        for (n, _, pin) in &p.pins {
-            if d.cell_index(n).is_none() && used.contains(n) {
-                d.inputs.insert(n.clone(), *pin);
-                d.input_order.push(n.clone());
+        for x in p.pins() {
+            if d.cell_index(&x.name).is_none() && used.contains(&x.name) {
+                d.inputs.insert(x.name.clone(), x.number);
+                d.input_order.push(x.name.clone());
             }
         }
         for n in used {

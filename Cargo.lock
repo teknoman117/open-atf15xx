@@ -105,6 +105,7 @@ version = "0.1.0"
 dependencies = [
  "atf15xx-arch",
  "atf15xx-sim",
+ "atf15xx-tt2",
  "biodivine-lib-bdd",
  "chrono",
  "clap",
@@ -140,6 +141,7 @@ dependencies = [
  "atf15xx-fit",
  "atf15xx-sim",
  "atf15xx-tool",
+ "atf15xx-tt2",
  "chrono",
  "clap",
  "cxx",
@@ -165,6 +167,14 @@ dependencies = [
  "svf",
  "thiserror 2.0.21",
  "vcd",
+]
+
+[[package]]
+name = "atf15xx-tt2"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

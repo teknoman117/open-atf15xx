@@ -4,9 +4,10 @@
 //! select S, so the sum needs exactly N product terms.
 use atf15xx_arch::{Device, Family};
 use atf15xx_fit::capacity::{helpers_for, MAX_CHAIN_PTS};
-use atf15xx_fit::{tt2::Pla, Options, Place};
+use atf15xx_fit::{Options, Place};
 use atf15xx_sim::model::{Model, Options as SimOptions};
 use atf15xx_sim::sim::Sim;
+use atf15xx_tt2::Tt2 as Pla;
 use std::collections::BTreeMap;
 
 const SEL: usize = 6;

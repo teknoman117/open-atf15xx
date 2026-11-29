@@ -7,7 +7,6 @@
 use atf15xx_arch::part;
 use atf15xx_fit::cli::{apply, write_outputs};
 use atf15xx_fit::fit::{fit, Options};
-use atf15xx_fit::tt2;
 use clap::{Parser, ValueEnum};
 use std::path::PathBuf;
 
@@ -74,7 +73,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let dev = p.device;
     let input = cli.design.display().to_string();
     let text = std::fs::read(&cli.design).map_err(|e| format!("{input}: {e}"))?;
-    let pla = tt2::Pla::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{input}: {e}"))?;
+    let pla = atf15xx_tt2::Tt2::parse_bytes(&text).map_err(|e| format!("{input}: {e}"))?;
     let mut opts = Options::default();
     // the netlist's own properties first (as the vendor does), then the command line
     for (k, v) in pla.atmel_properties() {

@@ -15,6 +15,7 @@ obtained, how far each piece has been verified, and what is still open.
 | [06-silicon.md](06-silicon.md) | Programming real devices (FT232H + OpenOCD), JTAG-lockout guard | in progress |
 | [05-verilog-flow.md](05-verilog-flow.md) | Fully open Verilog → Yosys → fitter → `.jed` → SVF flow | in progress |
 | [08-debugger.md](08-debugger.md) | In-circuit debugger over JTAG boundary scan (`atf15xx-tool`) | first version done |
+| [09-formats.md](09-formats.md) | File formats: the `.tt2` crate (`atf15xx-tt2`), the configuration model and its lowering to JEDEC | in progress |
 
 ## Conventions (every log)
 

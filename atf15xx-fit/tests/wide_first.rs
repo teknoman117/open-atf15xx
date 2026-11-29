@@ -9,9 +9,10 @@
 //! and N2 MC 16, the top of the only run of two, so W has nowhere to go. Widest first, W takes
 //! MC 16 with MC 15 as its helper, and N1, N2 take 5 and 11.
 use atf15xx_arch::{Device, Family};
-use atf15xx_fit::{tt2::Pla, Options, Place};
+use atf15xx_fit::{Options, Place};
 use atf15xx_sim::model::{Model, Options as SimOptions};
 use atf15xx_sim::sim::Sim;
+use atf15xx_tt2::Tt2 as Pla;
 use std::collections::BTreeMap;
 
 const FREE: [u16; 4] = [5, 11, 15, 16];

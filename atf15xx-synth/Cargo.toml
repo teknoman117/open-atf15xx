@@ -33,6 +33,7 @@ yosys = ["dep:cxx", "dep:cxx-build"]
 [dependencies]
 rayon = { workspace = true }
 atf15xx-arch = { workspace = true }
+atf15xx-tt2 = { workspace = true }
 atf15xx-fit = { workspace = true }
 atf15xx-sim = { workspace = true }
 atf15xx-tool = { workspace = true }

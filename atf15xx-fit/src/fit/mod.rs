@@ -18,8 +18,8 @@
 use crate::jed::Fuses;
 use crate::logic::{Signal, Sop};
 use crate::netlist::{Cell, Design, Storage};
-use crate::tt2::Pla;
 use atf15xx_arch::{ConfigBit, Dedicated, Device, Family, McBit, Source};
+use atf15xx_tt2::Tt2;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bound;
@@ -335,8 +335,8 @@ enum OeUse {
     Global(u8),
 }
 
-pub fn fit(family: Family, pla: &Pla, opts: &Options) -> Result<FitResult, FitError> {
-    let dev_name = opts.device.clone().unwrap_or_else(|| pla.device.clone());
+pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitError> {
+    let dev_name = opts.device.clone().unwrap_or_else(|| pla.device().unwrap_or("").to_string());
     let dev = Device::by_name(&dev_name).ok_or_else(|| FitError::new(FitErrorKind::Other, format!("unknown device {dev_name}")))?;
     if dev.family != family {
         return err(FitErrorKind::Other, format!("device {} is not an ATF{}AS", dev.name, family.number()));
