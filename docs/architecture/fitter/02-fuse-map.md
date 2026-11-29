@@ -1,10 +1,10 @@
 # F2. ATF15xxAS JEDEC fuse map (fitter view)
 
 This chapter gives every fuse of the ATF1502AS, ATF1504AS and ATF1508AS JEDEC file a meaning,
-precisely enough to write an assembler and a disassembler. [§5 of the ATMISP spec](../05-fuse-maps.md)
+precisely enough to write an assembler and a disassembler. [§5 of the ATMISP spec](../atmisp/05-fuse-maps.md)
 describes how the same fuse array is cut into programming rows for SVF; this chapter says what the
 fuses *do*. Together they take a design from `.tt2` to `.jed` (this chapter, [F4](04-fitter-algorithm.md))
-to `.svf` ([§5](../05-fuse-maps.md), [§6](../06-svf-writer.md)).
+to `.svf` ([§5](../atmisp/05-fuse-maps.md), [§6](../atmisp/06-svf-writer.md)).
 
 The machine-readable form of everything here is `atf15xx-arch` (`src/lib.rs` for the
 formulas; the tables are generated at build time from prjbureau's `database.json` and

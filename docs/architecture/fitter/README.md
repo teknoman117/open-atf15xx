@@ -2,8 +2,8 @@
 
 This part of the specification covers what happens *before* ATMISP: the Atmel fitters
 (`fit1502.exe`, `fit1504.exe`, `fit1508.exe`, WinCUPL 5.0a, version 1.8.7.8) that place a CUPL
-`.tt2` netlist into a device and write the JEDEC file. With [§5 fuse maps](../05-fuse-maps.md) and
-[§6 SVF writer](../06-svf-writer.md) it gives the complete chain `.tt2 → .jed → .svf`.
+`.tt2` netlist into a device and write the JEDEC file. With [§5 fuse maps](../atmisp/05-fuse-maps.md) and
+[§6 SVF writer](../atmisp/06-svf-writer.md) it gives the complete chain `.tt2 → .jed → .svf`.
 
 | # | Document | Contents |
 |---|---|---|

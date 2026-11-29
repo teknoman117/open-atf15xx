@@ -4,7 +4,7 @@
 chain shape, SVF option and malformed input: the regression vectors
 `atf15xx-tool/tests/vectors/<group>/<case>/` (145 cases), which `atf15xx-tool` must reproduce byte
 for byte (SVF) and fuse for fuse (Load JEDEC). They pin the behaviour specified in
-`docs/architecture/` §2–§4 and §6–§9: chain-file reading, JEDEC reading, the device table (names,
+`docs/architecture/atmisp/` §2–§4 and §6–§9: chain-file reading, JEDEC reading, the device table (names,
 IDCODEs, IR lengths, opcodes), the run algorithm, the SVF writer and the diagnostics.
 
 **Method:** synthetic inputs (JEDEC files with seeded random fuses, chains of 1–n devices,

@@ -232,10 +232,10 @@ mod tests {
         }
     }
 
-    /// The constant tables must equal the normative tables of `docs/architecture/05-fuse-maps.md`.
+    /// The constant tables must equal the normative tables of `docs/architecture/atmisp/05-fuse-maps.md`.
     #[test]
     fn tables_match_specification() {
-        let doc = include_str!("../../../docs/architecture/05-fuse-maps.md");
+        let doc = include_str!("../../../docs/architecture/atmisp/05-fuse-maps.md");
         let mut sections = doc.split("\n### ").skip(1);
         let expect_as = [("1502AS", AS_1502), ("1504AS", AS_1504), ("1508AS", AS_1508)];
         let expect_be = [("1502BE", BE_1502), ("1504BE", BE_1504), ("1508BE", BE_1508)];

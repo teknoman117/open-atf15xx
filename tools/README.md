@@ -16,7 +16,7 @@ None of this is needed to build or use the crates. It exists so that the specifi
 
 | Layer | What it checks | Needs ATMISP? | How to run |
 |---|---|---|---|
-| Unit tests (`src/*.rs`) | bit/hex encoding, chain-file parser/writer, JEDEC parser, that the fuse-map constants equal the tables in `docs/architecture/05-fuse-maps.md`, the Load JEDEC writer (round trip through the reader, field lengths), `ctime` format | no | `cargo test` |
+| Unit tests (`src/*.rs`) | bit/hex encoding, chain-file parser/writer, JEDEC parser, that the fuse-map constants equal the tables in `docs/architecture/atmisp/05-fuse-maps.md`, the Load JEDEC writer (round trip through the reader, field lengths), `ctime` format | no | `cargo test` |
 | Conformance vectors (`tests/vectors.rs`) | 145 recorded ATMISP runs (synthetic JEDEC files): SVF reproduced byte for byte, Load JEDEC fuse for fuse | no | `cargo test --test vectors` |
 | Fuse-map fuzzing (`fuzzers/atmisp-fusemap`) | every fuse's place in ATMISP's SVF, all seven device names, against `atf15xx-tool` | to regenerate | `python3 tools/fuzzers/atmisp-fusemap/check.py OUT` |
 | **Live oracle check** (`fuzzers/atmisp-svf/verify_jeds.py`) | any JEDEC files you supply, run through the real ATMISP 7.3 *and* `atf15xx-tool`, compared byte for byte (SVF) / fuse for fuse (Load JEDEC) | **yes** (wine) | see below |

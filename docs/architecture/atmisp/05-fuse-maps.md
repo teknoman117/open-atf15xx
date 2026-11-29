@@ -13,7 +13,7 @@ register ranges of §4.4 and the "fuses in no row" of §5.3 come out of the same
 vectors of §11 check them again. They are normative.
 
 > What the fuses *mean* (product terms, macrocell options, UIM, global configuration) for the
-> AS families is specified in [F2](fitter/02-fuse-map.md); this chapter only maps the fuse array
+> AS families is specified in [F2](../fitter/02-fuse-map.md); this chapter only maps the fuse array
 > to programming rows.
 
 ## 5.1 General rules

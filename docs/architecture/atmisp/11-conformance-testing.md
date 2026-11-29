@@ -11,7 +11,7 @@ Nothing was taken from the program's code. (An early phase of the project also r
 binary; that work was retired on 2026-11-25 and every fact it had contributed was re-derived and
 re-verified by the two techniques above, `docs/worklog/00-project.md`.)
 
-The oracle tooling lives in [`tools/fuzzers/`](../../tools/fuzzers/). `common/drive.c` (cross-compiled with
+The oracle tooling lives in [`tools/fuzzers/`](../../../tools/fuzzers/). `common/drive.c` (cross-compiled with
 `i686-w64-mingw32-gcc`) starts `ATMISP.exe <chain>`, ticks *Write SVF file* (control 1020), types
 the path (1019), selects the revision (combo 1022: index 0 = Rev C, 1 = Rev D), sets *Use state
 reset* (1024) and the TCK period (1023), clicks *Run* (1007), answers dialogs, waits for the file to
@@ -78,4 +78,4 @@ crash ATMISP and leave a debugger attached.
 `tools/fuzzers/atmisp-svf/verify_jeds.py` runs arbitrary JEDEC files through both ATMISP 7.3 (under wine) and
 `atf15xx-tool` and compares the results (SVF byte for byte, `Load` JEDEC fuse for fuse), reporting `MATCH`, `OK-REJECT`, `DIVERGE`
 (a deliberate rejection per §9.2) or `MISMATCH` per file × instruction × revision. Setup, options and
-the meaning of each verdict are documented in [`tools/README.md`](../../tools/README.md#verifying-your-own-real-jedec-files).
+the meaning of each verdict are documented in [`tools/README.md`](../../../tools/README.md#verifying-your-own-real-jedec-files).

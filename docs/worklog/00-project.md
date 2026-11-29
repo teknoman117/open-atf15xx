@@ -28,7 +28,7 @@ Verilog ──Yosys (tools/sim/synth_atf15xx.ys)──► SOP + storage netlist 
                       atf15xx-sim  (JED → model/Verilog; equivalence)      (ATMISP 7.3 = oracle)
 ```
 
-Specifications: `docs/architecture/` (§1–§11 SVF/ATMISP, `fitter/` F1–F7, `sim/` once written);
+Specifications: `docs/architecture/` (`atmisp/` §1–§11 SVF/ATMISP, `fitter/` F1–F7, `sim/` once written);
 prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/` (see
 `tools/README.md`); containers: `docker/`.
 
@@ -86,6 +86,13 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
    inferred and disputed semantics (1502AS GOE invert, reset/preset priority, power-up state).
 
 ## Journal
+
+* **2026-11-29** (main session) — Specification layout (user request: "there are many docs under
+  docs/architecture about atmisp that should be in their own folder"). The ATMISP chapters §1–§11
+  and their README moved from `docs/architecture/` to `docs/architecture/atmisp/` (file names and
+  section numbers unchanged, so every `§n` citation stays valid); `docs/architecture/README.md` is
+  now the index of all parts (ATMISP §1–§11, fitter F1–F9, sim, debugger D1). Links fixed in the
+  specs, crate docs, tools and logs; `atf15xx-tool`'s fuse-map table test reads the new path.
 
 * **2026-11-27** (main session) — Upstream crates (user request: "select upstream crates where
   they make sense (jedec, svf, etc.); ensure regression tests exist"). **`jedec`** 0.1.0 (0BSD)

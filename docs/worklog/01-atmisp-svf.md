@@ -131,7 +131,7 @@ Conversion of chain files (`.chn`) + JEDEC files into SVF, and ATMISP's `Load` J
 
 ## Artifacts
 
-- Spec: `docs/architecture/README.md` and §1–§11. (The Load templates were deleted 2026-11-25.)
+- Spec: `docs/architecture/atmisp/README.md` and §1–§11 (until 2026-11-29 directly in `docs/architecture/`). (The Load templates were deleted 2026-11-25.)
 - Implementation: `src/` (crate `atf15xx-tool`). Tests: `tests/vectors/` (139 cases), `tests/vectors.rs`.
 - Oracle tooling: `tools/fuzzers/atmisp-svf/`, `tools/fuzzers/atmisp-fusemap/` (see `tools/README.md`).
 - Oracle environment: ATMISP 7.3 in `~/.wine32` (`C:\ATMISP7`); driver at `C:\probe\drive.exe`.

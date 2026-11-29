@@ -1,7 +1,7 @@
 //! `atf15xx-tool`: programming files and in-circuit debugging for ATF15xx CPLDs.
 //!
 //! * [`isp`]: the conversions of Microchip ATMISP 7.3 (chain files, JEDEC, SVF), specified in
-//!   `docs/architecture/` (§1–§11);
+//!   `docs/architecture/atmisp/` (§1–§11);
 //! * [`guard`]: does an image keep the JTAG port (JED fuse, SVF special-register writes);
 //! * [`dbg`] (feature `jtag`, default): in-circuit debugging over JTAG boundary scan through
 //!   OpenOCD, with the Atmel BSDL files (spec D1).
