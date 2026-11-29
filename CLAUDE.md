@@ -86,7 +86,10 @@ tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
 
 ## Git
 
-- Commit all work on `main`, after each milestone, with an informative message (what and why).
+- Always work on a branch in a worktree (`git worktree add .worktrees/<topic> -b <topic>`), never
+  directly on `main`. Commit there after each milestone, with an informative message (what and
+  why). Merge onto `main` only by fast-forward (`git merge --ff-only <topic>`), when the work is
+  done and regression-clean (the user's instruction, 2026-11-29).
 - Stage with explicit pathspecs (`git add <paths>`), only files you own; never `git add -A` or
   `git add .`. Other sessions may be editing other parts of the tree.
 - Do NOT add a `Co-Authored-By` trailer (the user's instruction).
@@ -94,7 +97,8 @@ tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
   history only when the user asks.
 - History before 0.1.0 is on the local branch `pre`; never push it.
 - Scratch work goes in the git-ignored `.scratch/`; worktrees in `.worktrees/`. A fresh clone must
-  build and pass the tests.
+  build and pass the tests. In a new worktree run `git submodule update --init` (a symlink to the
+  main checkout's `external/prjbureau` is refused by git).
 
 ## Verification
 

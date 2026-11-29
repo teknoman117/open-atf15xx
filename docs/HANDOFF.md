@@ -138,11 +138,14 @@ The rules are in the root **`CLAUDE.md`** (loaded into every Claude Code session
 only with one `tools/fuzzers/<workflow>/` per derived fact; no vendor files in git; prjbureau
 only through `atf15xx-arch`'s build script, fork branches in `.worktrees/`, no `patches/`; spec
 first with evidence levels; Rust with upstream crates; Docker for external toolchains;
-document everything (worklog, STORY, this file); git on `main` without `Co-Authored-By`, push
+document everything (worklog, STORY, this file); git: work on a branch in a worktree, fast-forward
+merges onto `main` only, no `Co-Authored-By`, push
 only when asked; time-bounded verification reported honestly; bench safety (never program a
 JTAG-off image on the bench); OpenOCD as a separate process only; privacy.
 
-Fitter-specific guidance from the user: the user must be able to either maximise performance
+Fitter-specific guidance from the user: **the goal is to fit every design the vendor fitter can
+fit** (2026-11-29); our output need not be identical to the vendor's, only equivalent (proven)
+or better. The user must be able to either maximise performance
 (`--optimize speed`) or maximise density (`--optimize density`); designs that will never fit
 should fail fast; revisit algorithmic choices for computational efficiency; avoid runtimes over
 30 s where possible; use multiple cores only where it measurably wins; when changing a library,
