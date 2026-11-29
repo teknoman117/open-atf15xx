@@ -84,13 +84,35 @@ fn chains_compute_the_sum() {
     }
 }
 
+/// Sums longer than the longest chain (31+ terms) or wider than a block's 40 UIM inputs (35+:
+/// 6 select bits and 35 data inputs) are built from buried nodes of one macrocell each, ORed by
+/// the cell (2026-11-29, spec F4.3), and compute the sum.
 #[test]
-fn sums_beyond_the_longest_chain_are_refused() {
-    let dev = Device::by_name("P1504T100").unwrap();
-    let pla = Pla::parse(&tt2(MAX_CHAIN_PTS + 1, None)).unwrap();
-    let opts = Options { device: Some(dev.name.to_string()), ..Options::default() };
-    let e = atf15xx_fit::fit(Family::F1504, &pla, &opts).err().expect("no fit");
-    assert!(e.is_capacity(), "{e}");
+fn sums_beyond_the_longest_chain_are_built_from_nodes() {
+    for n in [MAX_CHAIN_PTS + 1, 35, 40] {
+        let dev = Device::by_name("P1504T100").unwrap();
+        let pla = Pla::parse(&tt2(n, None)).unwrap();
+        let opts = Options { device: Some(dev.name.to_string()), ..Options::default() };
+        let r = atf15xx_fit::fit(Family::F1504, &pla, &opts).unwrap_or_else(|e| panic!("{n} terms: {e}"));
+        let (yp, _) = pin_of(&r, "Y");
+        let m = Model::new(dev, &r.fuses.bits, SimOptions::default());
+        let sp: Vec<u16> = (0..SEL).map(|k| pin_of(&r, &format!("S{k}")).0).collect();
+        let dp: Vec<u16> = (0..n).map(|i| pin_of(&r, &format!("D{i}")).0).collect();
+        let mut sim = Sim::new(&m);
+        for s in 0..(1usize << SEL) {
+            for alone_high in [true, false] {
+                let mut ext = BTreeMap::new();
+                for (k, &p) in sp.iter().enumerate() {
+                    ext.insert(p, (s >> k) & 1 == 1);
+                }
+                for (i, &p) in dp.iter().enumerate() {
+                    ext.insert(p, (i == s) == alone_high);
+                }
+                sim.step(&ext);
+                assert_eq!(sim.pin_value(yp), s < n && alone_high, "{n} terms: S = {s}");
+            }
+        }
+    }
 }
 
 /// The chain's layout (2026-11-27, as the vendor builds it, `tools/fuzzers/fitter-cascade`): the

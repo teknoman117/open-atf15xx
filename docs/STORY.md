@@ -896,3 +896,24 @@ pads onto too few of them: 32 inputs, at most 31 routable, whatever the router d
 pad that would make the block unroutable fixed all of them, and it cannot touch a design that
 routed before, because a pad has no other way in. The vendor skips pads too, but different ones,
 by a rule we have not worked out yet.
+
+## Chapter 30: Fitting what the vendor fits (2026-11-29)
+
+The goal changed: not to produce the vendor's fuses, but to fit every design the vendor fits,
+with output that is provably the same function, or better. The cascade designs (our own
+generated sums, every one of which the vendor fits) were the obvious test, and after the morning's routing fix only the sums of 35 and 40 terms still
+failed. They have more inputs than a block of the chip can see, so no single macrocell can hold
+them. Cutting the sum into five-term pieces, each in its own macrocell, fitted all of them, and
+in fewer macrocells than the vendor uses. The other item on the gap list, the user's unfinished
+`motioncontroller`, turned out not to be a gap at all: it had fitted for days, with the options
+the user's own build script passes. The harness had simply been running it without them.
+
+Porting that design to Verilog was a better test of the tools than any fuzzer. The first build
+fitted, the equivalence check failed, and every failure turned out to be in the checking rather
+than the fitting: Yosys quietly turning a tri-state bus into an always-driven one, a latch with a
+reset elaborated as a race, a flip-flop seeing a latch's new value on the edge that opened it,
+and a latch tied open that the testbench had forced shut. One of them was real for users too:
+the synthesis flow had the same tri-state bug, and any Verilog design whose bus is read by a
+latch lost its output enables. And one equation in the CUPL source turned out to have been
+compiled by CUPL into something else (a quadrature direction of the opposite sign); the port
+follows what the board actually does, and says so.

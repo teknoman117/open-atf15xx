@@ -107,6 +107,19 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `coverage`) — **Every cascade-corpus design fits; motioncontroller.**
+  The goal is now coverage (fit what the vendor fits, equivalent or better; user, 2026-11-29).
+  (1) Sums over 30 terms or over 40 inputs: `fit` (the `.tt2` path) catches those two errors, cuts
+  the named cell's sum into 5-term buried nodes (`Design::split_wide_sum`) and refits (spec F4.3).
+  Cascade corpus 56/56 fit (was 48), the 8 new ones (35, 40 terms) PROVEN, smaller than the
+  vendor's (35 terms 47 vs 51 macrocells incl. input pads); 36 fuse-identical unchanged; the 106
+  local `.tt2` designs byte-identical. `tests/cascade.rs`: the refusal test is now
+  `sums_beyond_the_longest_chain_are_built_from_nodes` (31, 35, 40 terms, simulated). (2)
+  `motioncontroller` was listed as not fitting (F4.7, HANDOFF): stale. With the vendor's options
+  (`compile.bash`, incl. `logic_doubling on`) it fits, and did before today (baseline build
+  too); my own harness had run it with only `--no-jtag`, where a block needs 47 inputs. Our JED is
+  BOUNDED 20, sim PASS against its `.tt2`, the same level as the vendor's (`run_designs.sh`).
+
 * **2026-11-29** — **Wide cascades: 26–30-term sums fit** (HANDOFF §8 item 1; spec F4.5 step 5).
   Re-ran `tools/fuzzers/fitter-cascade/exp_cascade.py 1504` (56 designs; `.scratch/` had been
   lost). Our fitter failed every sum of 26 terms or more, not only 30 (README said 30): 32–36

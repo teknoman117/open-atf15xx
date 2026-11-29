@@ -345,7 +345,29 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
     design.collapse_comb_nodes();
     design.absorb_output_registers();
     design.legalize_special_functions_with(opts.special_foldback);
+    // a sum too wide for one macrocell's block (over 40 inputs) or too long for a cascade chain
+    // (over 30 product terms) can never fit as one cell: build it from buried nodes of one
+    // macrocell each, ORed by the cell, as the vendor does (spec F4.3, `tools/fuzzers/fitter-cascade`).
+    // Only on those two errors, so every design that fits as given is fitted as before.
+    for _ in 0..64 {
+        match fit_design(dev, design.clone(), opts) {
+            Err(e) if is_too_wide(&e) => {
+                let name = e.msg.split(':').next().unwrap_or_default().to_string();
+                if design.split_wide_sum(&name, PTS_PER_MC).is_none() {
+                    return Err(e);
+                }
+            }
+            r => return r,
+        }
+    }
     fit_design(dev, design, opts)
+}
+
+/// A cell that can never fit as one cell: more inputs than a block's UIM delivers, or more product
+/// terms than the longest cascade chain.
+fn is_too_wide(e: &FitError) -> bool {
+    (e.kind() == FitErrorKind::Netlist && e.msg.contains("distinct signals"))
+        || (e.is_capacity() && e.msg.contains("more than a cascade chain"))
 }
 
 /// Distinct UIM inputs a block can route to its product terms (all families).

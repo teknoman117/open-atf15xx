@@ -55,6 +55,15 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
   6–40 terms, 2026-11-26). Our fitter puts sum term k beyond the cell's own free PTs into
   helper MC−h, h = ⌈k / 5⌉, slot (k − 1) mod 5 + 1 (`atf15xx-fit/src/capacity.rs`, shared by
   the netlist passes, placement and the planner).
+  **Sums no chain holds** (ours, 2026-11-29). A cell whose sum needs more than 30 PTs, or whose
+  functions read more than a block's 40 UIM inputs, can never be one cell. In the `.tt2` path
+  (`fit`) such a cell, named by its fit error, has its sum cut into buried combinatorial nodes of 5
+  PTs each (`Design::split_wide_sum`, `<cell>_SUM$k`, in cover order), the cell ORing their
+  feedbacks, and the fit is repeated. Only those two errors trigger it, so every design that fits
+  as given fits as before. On the cascade corpus every 31–40-term sum now fits and is PROVEN against
+  its `.tt2`, in fewer macrocells than the vendor (35 terms: 47 vs 51, 36 vs 43 PTs; 40 terms:
+  51 vs 57). The vendor's own construction (no cascade link, 38 PTs for 31 terms) is not
+  reproduced. The Verilog flow's search does the same through its rescue (`split_sum_keeping`).
   **Layout of a chain** (*oracle-verified*, same corpus, 2026-11-27): the products in the order
   1, 2, …, n−1, 0 fill the h = ⌈(n − free) / 5⌉ helpers completely, the deepest (MC−h) first,
   then the cell's own free PTs in PT order (n = 8: MC−1 holds products 1–5, the cell 6, 7, 0).
@@ -255,9 +264,10 @@ non-identical 1508 output (**open**).
 
 ## F4.7 Not implemented / open
 
-* Vendor UIM assignment heuristic for multi-source blocks; vendor placement for dense designs
-  (`motioncontroller` still does not fit: block A needs 36–38 UIM inputs where the vendor's
-  placement needs 34).
+* Vendor UIM assignment heuristic for multi-source blocks (our assignment differs, the fits are
+  equivalent). `motioncontroller` fits with the vendor's options (`compile.bash`: logic doubling
+  etc.; since 2026-11-24, see above); only without logic doubling does a block need 47 inputs
+  (2026-11-29, log 02).
 * `XOR_Synthesis on` (vendor uses PT2 → XOR with `Pt2Mux` = 1, `Invert` = 1).
 * Logic doubling, `Global_Fold`, `Soft_Buffer`, `Latch_Synthesis`, `fast_inlatch` options are accepted
   and ignored.

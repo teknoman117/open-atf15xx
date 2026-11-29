@@ -20,7 +20,7 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 | `.jed` → SVF | `atf15xx-tool` (module `isp`, `atf15xx-tool/src/isp/`; commands `svf`, `chain`, `jed`) | **done** | SVF byte-identical to ATMISP 7.3 on 145 vectors + all 16 Microchip sample designs; Load JEDEC output fuse-identical (own layout, spec §8.2) |
 | device configuration | `atf15xx-arch` (`config`, `fuses`, `jedec`); `atf15xx-tool config show/build/diff` | **done** (spec C1–C3) | lossless: every committed JED survives fuses → model → TOML text → model → JEDEC unchanged; spec tables tested against the code; the fitter's fuse assembly writes through it, 106/106 fits identical (log 09) |
 | `.tt2` format | `atf15xx-tt2` (reader, canonical writer, checks; CLI `atf15xx-tt2`) | **done** (spec F3) | byte-identical round trip of the 5 CUPL-written files of the user's designs and the 95 committed vectors; all 106 local `.tt2` fit identically before and after (log 09) |
-| `.tt2` → `.jed` | `atf15xx-fit` (binaries `fit1502/1504/1508`) | **done for the user's finished designs** | 7/8 real CUPL designs fit and are equivalent to their `.tt2`; fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
+| `.tt2` → `.jed` | `atf15xx-fit` (binaries `fit1502/1504/1508`) | **done for the user's designs** | all 8 real CUPL designs fit with their vendor options (`motioncontroller` too: BOUNDED 20 against its `.tt2`, as the vendor's JED is, 2026-11-29); fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
 | Verilog → `.jed` → SVF | `atf15xx-synth` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (87 MCs, ATF1508AS) |
 | programming + in-circuit debugging | `atf15xx-tool` (module `dbg`, feature `jtag`; commands `program`, `erase`, `part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`, `release`/`sample` inside `seq`) | **first version done**; `program`/`erase` checked on the bench (13 s / 6 s at 4 MHz, verify failure detected) | boundary-scan SAMPLE/watch/VCD capture/EXTEST through OpenOCD, cell maps generated at build time from the prjbureau BSDLs (all 12 part/package pairs agree with the device tables); bench: named readout of a 40-bit counter 8/8 (spec D1, log 08) |
 | `.jed` simulation / equivalence | `atf15xx-sim`, `tools/sim/` | **done** | self-checks (emitter vs iverilog, the former Python model 95/95 until 2026-11-25), mutation tests; Verilator engine 100/100; `tools/sim/tests/run_tests.sh` 12/12 |
@@ -222,6 +222,11 @@ LUT candidates and the retry of failed fits (§7).
    only in UIM selections; data in `tools/fuzzers/fitter-cascade/README.md`). A workflow that
    moves one input's pad at a time would show the rule, and probably fixes the multi-source UIM
    assignment of F4.6 too.
+   **Coverage, 2026-11-29 (branch `coverage`):** every cascade-corpus sum fits (31–40 terms from
+   5-term nodes, F4.3; PROVEN, smaller than the vendor), `motioncontroller` fits with its vendor
+   options (the "does not fit" note was stale), and `examples/motioncontroller` is the user's
+   design ported to Verilog. Next for coverage: a corpus measure of "the vendor fits, we don't"
+   (task list), then E5.
 2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
    remaining lever for density; several days of work; start it on a new branch. Cut enumeration
    over the gate netlist (priority cuts, K up to ~16, truth table per cut); a cut's cost is the

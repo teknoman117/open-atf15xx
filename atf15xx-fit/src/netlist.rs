@@ -463,6 +463,35 @@ impl Design {
         self.split_sum_keeping(name, 5)
     }
 
+    /// Build the sum of cell `name` from buried combinatorial nodes of at most `group` product terms
+    /// each (`<name>_SUM$k`, in cover order), the cell ORing their feedbacks; its polarity and
+    /// special functions stay. `None` if the sum has no more than `group` terms.
+    pub fn split_wide_sum(&mut self, name: &str, group: usize) -> Option<()> {
+        let i = self.cell_index(name)?;
+        if self.cells[i].data.0.len() <= group.max(1) {
+            return None;
+        }
+        let chunks: Vec<Vec<Vec<(Signal, bool)>>> = self.cells[i].data.0.chunks(group.max(1)).map(|c| c.to_vec()).collect();
+        let mut fbs = vec![];
+        let mut k = 0;
+        for chunk in chunks {
+            let n = loop {
+                let n = format!("{name}_SUM${k}");
+                k += 1;
+                if self.cell_index(&n).is_none() {
+                    break n;
+                }
+            };
+            let mut node = Cell::new(&n);
+            node.data = Sop(chunk);
+            node.node = Some(0);
+            fbs.push(vec![(Signal::Fb(n, false), true)]);
+            self.cells.push(node);
+        }
+        self.cells[i].data = Sop(fbs);
+        Some(())
+    }
+
     /// [`Design::split_sum`], the cell keeping up to `room` PTs (its special functions and the
     /// node's feedback product included).
     pub fn split_sum_keeping(&mut self, name: &str, room: usize) -> Option<()> {
