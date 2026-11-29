@@ -1,7 +1,6 @@
 # Handoff: open-atf150x
 
-**As of 2026-11-29** (release 0.1.0 plus later work; this version of the file is on branch
-`explore/structural`, see §2 and §8 item 0). Project rules for every session: the root `CLAUDE.md`. This is the starting point for anyone (human or agent) picking up this
+**As of 2026-11-29** (release 0.1.0 plus later work, all on `main`). Project rules for every session: the root `CLAUDE.md`. This is the starting point for anyone (human or agent) picking up this
 project. Details live in the linked documents; this page says where everything is, what state it
 is in, and what to do next. Keep it current when the state changes.
 
@@ -27,19 +26,20 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 | Timing data | `docs/architecture/fitter/08-timing.md`, `atf15xx-arch/data/timing.json` | **done**: data plus static timing analysis (`--fmax`, timing targets F8.7) | derived from the datasheets and the vendor's SDF output for all 3 families × 5 grades (`tools/fuzzers/fitter-timing`); 6,895/6,895 vendor SDF delays explained |
 | Silicon | `tools/silicon/`, log 06 | **first device programmed and measured automatically** (Arduino bench, log 06): our `.tt2` fits and the Verilog flow work on silicon; reset priority, post-ISP register state, GCLR polarity, foldback verified (F2.9). Our Verilog flow's deep counters fail at 66.6 MHz (timing) | programming + independent readback verify 0 errors; verify negative control fails as it should; JTAG still answers |
 
-`cargo test --release --workspace`: 64 passed, 0 failed (2026-11-28, on `explore/structural`).
+`cargo test --release --workspace`: 64 passed, 0 failed (2026-11-28).
 Git: `main` (one release commit for 0.1.0, tag `v0.1.0`, plus later commits), remote `origin` =
 github.com/teknoman117/open-atf15xx (public; push only when the user asks); the pre-0.1.0 history
 is the local branch `pre`, never pushed.
 
 **Branch state (2026-11-29):**
-* `main` is 4 commits ahead of `origin/main`, unpushed (ce45e13..59b6a2b: faster placement
-  attempts, `--optimize density`, polarity bound, toggle analysis once per search).
-* `explore/structural` is 6 commits plus this handoff update on top of `main` (91a4322..7433422),
-  unmerged and unpushed; it merges as a fast-forward. It is the structural-methods exploration
-  (`docs/plan/structural.md` E1–E5, findings in §7). Regression-clean: the 12,624 vendor designs,
-  the 39 corpus designs, the examples, the benchmark JEDs and the 146 host refits are
-  byte-identical to `main`; every JED the new code changes (density/speed goals only) is PROVEN
+* `main` is ahead of `origin/main` and unpushed (push only when the user asks): faster placement
+  attempts, `--optimize density`, polarity bound, toggle analysis once per search
+  (ce45e13..59b6a2b), then the structural-methods exploration (91a4322..7433422,
+  `docs/plan/structural.md` E1–E5, findings in §7) and the handoff updates.
+* The exploration was merged from branch `explore/structural` (fast-forward, 2026-11-29; the
+  branch is kept locally, never pushed). Regression-clean against the commit before it: the
+  12,624 vendor designs, the 39 corpus designs, the examples, the benchmark JEDs and the 146 host
+  refits are byte-identical; every JED the new code changes (density/speed goals only) is PROVEN
   equivalent to its Verilog.
 
 ## 3. The whole flow (Verilog → SVF)
@@ -162,7 +162,7 @@ stage explicit paths (never `git add -A`).
 * prjbureau upstream: fuse DB for 1502AS/BE, 1504AS/BE only, no fitter, no nextpnr; its EDIF flow
   needs `aprim.lib` (ProChip build), which the user doesn't have. The user's fork (branch
   `atf1508as`, our submodule) adds the ATF1508AS database from its own fuzzers and a `.tt2` route.
-* **Structural-methods exploration** (2026-11-28, branch `explore/structural`,
+* **Structural-methods exploration** (2026-11-28, merged from `explore/structural`,
   `docs/plan/structural.md`): **placement is not the bottleneck; mapping is.** Every remaining
   failure measured comes from how logic is cut into macrocells.
   * E1, exact block assignment by integer program (HiGHS via `good_lp`, feature `exact`,
@@ -204,13 +204,9 @@ methods, E1–E5). Done since the roadmap (R1–R6, F9.5): position-aware placem
 (F8.7), the exact placement bound (F4.6c), path independence of the CLI (F9.7), the typed netlist
 IR (F9.7 item 1), typed fit errors (F9.9), programming over JTAG, synthesis structure for dense
 designs (SELFPROGRAMBOARD from Verilog at the vendor's 60 MCs / 55.6 MHz), `--optimize density`,
-the 20-bit compare's slowdown in the UIM repair loop (69 s → 6.9 s), and on `explore/structural`
-the LUT candidates and the retry of failed fits (§7).
+the 20-bit compare's slowdown in the UIM repair loop (69 s → 6.9 s), and the structural exploration's
+LUT candidates and the retry of failed fits (§7).
 
-0. **Decision for the user: merge `explore/structural` into `main`** (fast-forward) and push
-   `main` (4 commits ahead of `origin`, plus the branch). Recommendation: merge; the parts worth
-   keeping are E2 (LUT candidates) and E4b (retry), and leaving out E1 (off behind a feature)
-   would only make the history messier. Push only on the user's word.
 1. **30-term sums fail our UIM routing where the vendor fits** (cascade follow-ups, F4.3,
    `tools/fuzzers/fitter-cascade`). Recommended first: small, contained, a clear gap against the
    vendor, and probably also cuts time on designs that fail anyway. Chain layout and input order
