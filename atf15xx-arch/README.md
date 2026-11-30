@@ -20,10 +20,12 @@ vendor fitters' output (prjbureau's fuzzers and our oracle experiments in `tools
   the fuse map from prjbureau's `database.json` and the boundary-scan parts (`bsdl`) from its BSDL
   files (the submodule `external/prjbureau`; `ATF15XX_PRJBUREAU` overrides), the devices from
   `data/devices.json` (`tools/fuzzers/fitter-pins`) and the timing tables (`timing`) from
-  `data/timing.json` (`tools/fuzzers/fitter-timing`). Scripts read them through
-  `atf15xx-sim device` / `fuses` (text, one fact per line).
+  `data/timing.json` (`tools/fuzzers/fitter-timing`). Scripts read them through the
+  `atf15xx-sim` commands `device` and `fuses` (text, one fact per line).
 
-`cargo test -p atf15xx-arch` checks that the layout partitions the fuse array, that macrocell
-bits are distinct, that the configuration fields partition the bits and equal the spec tables
-(C1.3, C1.5), and that every committed JED survives fuses → `Config` → text → `Config` → fuses →
-JEDEC → fuses unchanged (`tests/config_roundtrip.rs`).
+## Tests
+
+* `cargo test -p atf15xx-arch`: the layout partitions the fuse array, macrocell bits are distinct,
+  the configuration fields partition the bits and equal the spec tables (C1.3, C1.5), and every
+  committed JED survives fuses → `Config` → text → `Config` → fuses → JEDEC → fuses unchanged
+  (`tests/config_roundtrip.rs`)

@@ -21,15 +21,24 @@ F3.5 errors) and writes it through it (`tt2out::build`).
 
 ## CLI
 
+* `atf15xx-tt2 check FILE...`: parse and apply the F3.5 rules, and report whether each file is in
+  the canonical layout
+  * `--canonical`: also fail on a file that is not canonical
+  * exit 0 if every file is free of errors, 1 otherwise, 2 if a file cannot be read
+* `atf15xx-tt2 fmt FILE [-o OUT]`: rewrite in the canonical layout (stdout by default)
+* `atf15xx-tt2 info FILE`: device, properties, each pin and node with its functions
+
 ```
-atf15xx-tt2 check FILE... [--canonical]   # parse + F3.5 rules; reports whether each file is canonical
-atf15xx-tt2 fmt FILE [-o OUT]             # rewrite in the canonical layout (stdout by default)
-atf15xx-tt2 info FILE                     # device, properties, each pin/node with its functions
+atf15xx-tt2 check design.tt2
+atf15xx-tt2 fmt design.tt2 -o design.canonical.tt2
+atf15xx-tt2 info design.tt2
 ```
 
-`check` exits 0 if every file is free of errors, 1 otherwise (or, with `--canonical`, if a file is
-not in canonical layout), 2 if a file cannot be read.
+## Tests
 
-Tests: `cargo test -p atf15xx-tt2` (round trip, lenient reading, error lines, rules, labels,
-builder); the 95 committed vectors in `atf15xx-fit/tests/vectors/` are canonical
-(`atf15xx-tt2 check --canonical atf15xx-fit/tests/vectors/*/*.tt2`).
+* `cargo test -p atf15xx-tt2`: round trip, lenient reading, error lines, rules, labels, builder
+* the 95 committed vectors are canonical:
+
+```
+atf15xx-tt2 check --canonical atf15xx-fit/tests/vectors/*/*.tt2
+```

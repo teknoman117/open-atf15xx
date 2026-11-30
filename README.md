@@ -5,27 +5,109 @@ Verilog to a programmed chip, with no vendor software in the path:
 
 ```
 design.v ──atf15xx-tool build──► design.jed, design.svf ──atf15xx-tool program──► chip
-           (Yosys + our fitter: placement, PTs, UIM, timing; or inside Yosys: synth_atf15xx)
+           (Yosys + our fitter: placement, PTs, UIM, timing)
 ```
 
-The vendor tools serve only as black-box oracles: our fitter reproduces their fuse maps fuse for
-fuse on 92.8–99.7 % of thousands of synthetic test designs (and on all 95 regression vectors), our SVF writer reproduces the vendor programming software's
-output byte for byte, and the architecture facts are checked on a real ATF1508AS. JEDEC files are
-written in our own layout.
+## Building from source
 
-* **Start here:** [`docs/HANDOFF.md`](docs/HANDOFF.md) (state, whole flow, environment, next steps)
-* The story of the project so far: [`docs/STORY.md`](docs/STORY.md)
-* Specification: [`docs/architecture/`](docs/architecture/README.md) (fitter: `docs/architecture/fitter/`)
-* Work logs (what was done, how it is known, what's open): [`docs/worklog/`](docs/worklog/README.md)
-* Tools (oracles, silicon bench, equivalence harness): [`tools/`](tools/README.md)
+* Requirements
+  * Rust (stable)
+  * Yosys 0.33 to 0.71 on the `PATH`, for `atf15xx-tool build`; its development files
+    (`yosys-config`) for the Yosys plugin
+  * optional: Verilator or Icarus Verilog, for the simulation side of the equivalence checks
+  * optional: OpenOCD 0.12 or later and a JTAG adapter, for programming
+* The architecture tables are generated at build time from the prjbureau submodule and
+  `atf15xx-arch/data/`
 
-## Crates
+```
+git submodule update --init        # the prjbureau database the tables come from
+cargo build --release              # every tool, in target/release/
+cargo test --release --workspace
+tools/yosys-plugin/build.sh        # the Yosys plugin, against the installed Yosys
+```
+
+## Usage
+
+One command, `atf15xx-tool`, takes a Verilog design to a programmed chip.
+
+* Requirements: see Building from source (Yosys for `build`, OpenOCD and an adapter for
+  `program`/`erase`), or the Docker image (below)
+* `atf15xx-tool build DESIGN.v -d PART -o OUT`: Verilog to `.jed` and `.svf`
+  * `-d PART`: e.g. `ATF1508AS-PLCC84`, `ATF1504AS-TQFP100`, or an ordering code (`ATF1504AS-10JU44`)
+  * `-c FILE.acf`: constraints (pins, timing targets, fitter options); pins can also be given as
+    `(* LOC = "43" *)` port attributes
+  * `--fmax MHZ`: register-to-register target
+  * `--optimize area|speed|density`: fewest macrocells quickly (default), highest fmax, or fewest
+    macrocells from every strategy
+  * writes `OUT/<top>.jed`, `.svf`, the fit report `.fit`, `.pin`, `.pins.json`, `.map.json`,
+    `.timing.rpt` and `.fitted.v` (post-fit simulation model)
+* `atf15xx-tool program JED --part PART`: erase, program and verify over JTAG
+  * `--interface FILE`: OpenOCD interface file of the adapter (default `interface/ftdi/um232h.cfg`,
+    an FT232H with AD0 = TCK, AD1 = TDI, AD2 = TDO, AD3 = TMS)
+  * `--speed KHZ`: JTAG clock (default 400)
+  * the chip's IDCODE must match `--part`; a verify mismatch fails the command
+  * an image built with `jtag off` is programmed after a warning: its JTAG pins become I/O, and
+    the chip can then only be reprogrammed after a 12 V erase on OE1
+* `atf15xx-tool erase --part PART`: erase (no logic, JTAG enabled) and blank-check
+
+```
+# install, build, program
+cargo install --path atf15xx-tool
+atf15xx-tool build design.v -d ATF1508AS-PLCC84 -c design.acf -o out
+atf15xx-tool program out/design.jed --part ATF1508AS-PLCC84 --speed 4000
+```
+
+More in the crates' READMEs:
+
+* [`atf15xx-yosys`](atf15xx-yosys/README.md): every `build` option, the constraints file, the Yosys
+  plugin `synth_atf15xx`
+* [`atf15xx-tool`](atf15xx-tool/README.md): programming options and adapters, SVF and chain files
+  (ATMISP-compatible), the boundary-scan debugger, the configuration as text
+* [`atf15xx-fit`](atf15xx-fit/README.md): fitting CUPL `.tt2` netlists, and drop-in fitter command
+  lines (`fit1502`/`fit1504`/`fit1508`)
+* [`atf15xx-sim`](atf15xx-sim/README.md): timing analysis, simulation and decoding of any JED
+* [`examples/`](examples/README.md): complete designs with constraints and bench tooling
+
+## Docker
+
+The image is the whole toolchain, for machines without Yosys, Rust or OpenOCD and for automation.
+
+* `docker build -t open-atf150x .`: build the image from the checkout (with the prjbureau
+  submodule); Yosys is cloned and built at the pinned version (0.71) during the build
+  * `yosys`, with the plugin installed (`yosys -m atf15xx`)
+  * `atf15xx-tool`, `atf15xx-sim`, `atf15xx-tt2`, `fit1502`/`fit1504`/`fit1508`
+  * `openocd` (0.12), for programming
+* `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work open-atf150x COMMAND`: run a
+  command on the current directory, writing files as the host user
+* JTAG commands (`atf15xx-tool program`, `erase`, the boundary-scan debugger) need the USB adapter
+  * `--device /dev/bus/usb`: give the container the host's USB devices
+  * run them as the container's root (no `-u`): the adapter's device node belongs to a host group
+  * without USB access OpenOCD reports `unable to open ftdi device`
+
+```
+git submodule update --init
+docker build -t open-atf150x .
+
+# build a design in the current directory
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work open-atf150x \
+    atf15xx-tool build design.v -d ATF1508AS-PLCC84 -o out
+
+# program it over the USB JTAG adapter
+docker run --rm --device /dev/bus/usb -v "$PWD":/work -w /work open-atf150x \
+    atf15xx-tool program out/design.jed --part ATF1508AS-PLCC84
+
+# the same flow inside Yosys
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work open-atf150x \
+    yosys -m atf15xx -p 'read_verilog -sv design.v; synth_atf15xx -top design -part ATF1508AS-PLCC84 -o out'
+```
+
+## Repository contents
 
 | crate | what |
 |---|---|
-| [`atf15xx-arch`](atf15xx-arch) | architecture and fuse-map database (oracle-derived), JED decoding, the device configuration model and its text form (spec C1–C3), the JEDEC reader and writer, and the programming files (`isp`: the conversions of ATMISP 7.3, chain files, SVF) |
-| [`atf15xx-tt2`](atf15xx-tt2) | the CUPL `.tt2` format (spec F3): reader, canonical writer (byte-identical to CUPL's files), semantic checks; CLI `atf15xx-tt2` (`check`, `fmt`, `info`) |
-| [`atf15xx-fit`](atf15xx-fit) | fitter library: netlist IR (from `.tt2` via `atf15xx-tt2`, and back), netlist optimisation and the timing-driven strategy search, placement, PT allocation, UIM routing, foldbacks, XOR synthesis, fuse assembly through `atf15xx-arch`'s configuration model; its command line is `atf15xx-tool fit` (also the binary `atf15xx-fit`), and `fit1502`/`fit1504`/`fit1508` take the vendor fitters' command line |
+| [`atf15xx-arch`](atf15xx-arch) | architecture and fuse-map database, JED decoding, the device configuration model and its text form, the JEDEC reader and writer, and the programming files (chain files, SVF) |
+| [`atf15xx-tt2`](atf15xx-tt2) | the CUPL `.tt2` netlist format: reader, canonical writer, semantic checks; CLI `atf15xx-tt2` |
+| [`atf15xx-fit`](atf15xx-fit) | fitter library: netlist IR (from `.tt2` via `atf15xx-tt2`, and back), netlist optimisation and the timing-driven strategy search, placement, PT allocation, UIM routing, foldbacks, XOR synthesis, fuse assembly through `atf15xx-arch`'s configuration model; its command line is `atf15xx-tool fit` |
 | [`atf15xx-sim`](atf15xx-sim) | functional model, simulator, Verilog emitter and static timing analyser for any ATF15xx JED |
 | [`atf15xx-yosys`](atf15xx-yosys) | Verilog → JED/SVF, the Yosys front end: the synthesis scripts, the netlist import (JSON or RTLIL), word-level lowering, constraints, init-value policy, output files (its command line is `atf15xx-tool build`); the fitting itself is `atf15xx-fit`'s; with feature `yosys`, the Yosys plugin `synth_atf15xx` (Rust behind a `cxx` bridge to RTLIL, built in the Yosys image, [`tools/yosys-plugin`](tools/yosys-plugin/README.md)) |
 | [`atf15xx-tool`](atf15xx-tool) | the command line: `build` (Verilog), `fit` (`.tt2`), programming files (`svf`, `chain`, `jed`), `program`/`erase`, the in-circuit boundary-scan debugger, and `config` (the configuration as text) |
@@ -33,96 +115,6 @@ written in our own layout.
 Examples (Verilog, constraints, bench tooling): [`examples/`](examples/README.md): an SPI master
 (ATF1504AS and a bench ATF1508AS variant driven over JTAG, with the Uno as SPI slave), the
 SELFPROGRAMBOARD CPLD and the breakout-atf1508as board's 64-bit shift register.
-
-## Build and test
-
-```
-git submodule update --init        # external/prjbureau: atf15xx-arch generates its tables from it
-cargo build --release              # all workspace crates
-cargo test --release --workspace   # unit tests, fitter conformance vectors, SVF vectors
-docker/yosys/run.sh tools/yosys-plugin/build.sh   # the Yosys plugin (needs the pinned Yosys image)
-```
-
-External toolchains (Yosys, iverilog, Verilator, prjbureau) run in Docker (`docker/`).
-The architecture tables (fuse map, boundary-scan parts) are generated at build time from the
-prjbureau submodule and `atf15xx-arch/data/`; nothing is parsed at run time
-(docs/plan/prjbureau-import.md).
-
-## Usage
-
-Everything is one command, `atf15xx-tool` (`cargo install --path atf15xx-tool`, or
-`cargo run --release -p atf15xx-tool -- ...` from the checkout). `build` runs Yosys, so it needs
-`yosys` on the `PATH`: in this repository, run it in the pinned Yosys image,
-`docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build ...`.
-
-```
-# Verilog to JED and SVF; --map auto (default) fits both the Yosys-gate and the word-level
-# mapping and keeps the better; timing targets go in design.acf (fmax / clock clk 66.6 / tpd /
-# tco / tsu / optimize area|speed|density, spec F8.7) or --fmax/--optimize; area (default) is
-# quick, speed maximises fmax, density minimises macrocells (both scan every strategy)
-atf15xx-tool build design.v -d ATF1508AS-PLCC84 -c design.acf -o out [--fmax 66.6] [--optimize speed]
-
-# the same inside Yosys (-write-back: the design becomes the fitted implementation; every build
-# also writes it as out/design.fitted.v, the post-fit simulation model with the design's ports)
-yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf15xx -top design -part ATF1508AS-PLCC84 -o out [-write-back]'
-
-# fit a CUPL .tt2 netlist (the family comes from the device)
-atf15xx-tool fit design.tt2 -d ATF1508AS-PLCC84 --preassign keep -o out/design
-
-# timing of any JED (ours or the vendor's)
-atf15xx-sim timing out/design.jed -d ATF1508AS-PLCC84 --grade -10
-
-# program the hardware: erase, program and verify over JTAG (OpenOCD with an FT232H by default;
-# --interface for another adapter, --speed in kHz). Warns if the image disables the JTAG port.
-atf15xx-tool --part ATF1508AS-PLCC84 --speed 4000 program out/design.jed
-atf15xx-tool --part ATF1508AS-PLCC84 erase           # erase and blank-check
-
-# or write the SVF for any SVF player
-atf15xx-tool svf -d ATF1508AS:pv:out/design.jed -o design.svf
-```
-
-### Programming the hardware
-
-`atf15xx-tool program` and `erase` need OpenOCD (0.12 or later) on the `PATH` and a JTAG adapter
-wired to the chip. Like every JTAG command of the tool they start OpenOCD themselves (with
-`--interface`, `--speed`, `--port`) and stop it when done; the default `--interface
-interface/ftdi/um232h.cfg` is an FT232H (AD0 = TCK, AD1 = TDI, AD2 = TDO, AD3 = TMS). `program`
-writes the program-and-verify SVF from the JED, checks the chip's IDCODE against `--part`, and plays
-the SVF through OpenOCD; the SVF's read-back is the verify, so a mismatch fails the command. Other
-adapters: `--interface interface/jlink.cfg` (or any OpenOCD interface file), `--openocd-file FILE`
-for more configuration files, `--openocd-cmd CMD` for more OpenOCD commands (e.g. `--openocd-cmd
-"adapter serial FT1234"` to pick one of several adapters; both repeatable), `--openocd PATH` for the
-executable. `--connect host:port` uses an OpenOCD that is already running instead; `--svf FILE`
-keeps the SVF. `erase` clears every fuse (no logic, JTAG port enabled) and blank-checks the chip. An
-image built with JTAG off (`jtag off` in the constraints) is programmed after a warning: its JTAG
-pins become I/O, and the chip can then only be reprogrammed after a 12 V erase on OE1.
-
-### Vendor-compatible command line and formats
-
-For drop-in use where the Microchip tools are expected, and for comparing with them (the vendor
-tools are oracles only; none is needed for the flow above):
-
-* **The fitters' command line:** `fit1502`, `fit1504`, `fit1508` (binaries of `atf15xx-fit`) take
-  the WinCUPL fitters' arguments and options and write the same files:
-  `fit1508 design.tt2 -device P1508C84 -preassign keep -JTAG on -logic_doubling on`
-  (every vendor strategy is also `atf15xx-tool fit --set KEY=VALUE`).
-* **Netlists and reports in the vendor's formats:** the input is CUPL's `.tt2` (spec F3; reader
-  and canonical writer in `atf15xx-tt2`); `.fit` and `.pin` follow the vendor's report layouts
-  (spec F5). `atf15xx-tool build --emit-tt2` also writes the netlist it fitted as a `.tt2` and the
-  equivalent vendor command line (`<top>.vendor-cmd`), so the vendor fitter can be run on exactly
-  the same logic (`tools/fuzzers/fitter-conformance/vendor_oracle.sh`).
-* **ATMISP's chain files and SVF:** `svf` and `chain` read and write ATMISP 7.3 chain files and
-  reproduce its SVF output byte for byte; `--strict` corrects its known defects, which are
-  otherwise reproduced (spec §9.4).
-
-```
-# convert a chain file; map the Windows drive used in the chain's JEDEC paths
-atf15xx-tool svf design.chn --drive C=$HOME/.wine32/drive_c -o design.svf
-atf15xx-tool svf -d UNKNOWN:bypass:w=8 -d ATF1508AS:erase --rev C --tck 10 -o erase.svf
-atf15xx-tool chain create -d ATF1502AS:pv:C:\\work\\a.jed -o a.chn
-atf15xx-tool chain show a.chn
-atf15xx-tool jed info counter.jed
-```
 
 ## License
 

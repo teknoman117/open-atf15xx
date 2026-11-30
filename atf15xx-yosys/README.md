@@ -7,50 +7,130 @@ netlist import from Yosys's JSON or straight from RTLIL, word-level lowering (`w
 constraints, and the driver that writes `.jed`, `.svf` and the reports.
 
 ```
-design.v ──Yosys (data/synth_atf15xx.ys)──► netlist.json ──yosys::import──► atf15xx_fit::netlist::Design
-   ──opt: limited collapse, toggle recovery──► atf15xx_fit::fit_design ──► design.jed (vendor JEDEC format)
+design.v ──Yosys (data/synth_atf15xx.ys)──► netlist ──import──► atf15xx_fit::netlist::Design
+   ──opt: collapse, toggle recovery──► strategy search + atf15xx_fit::fit_design ──► design.jed
    ──atf15xx_arch::isp::generate──► design.svf (Program/Verify, as ATMISP 7.3 writes it)
 ```
 
-All open source: Yosys (ISC) and this workspace's crates. The vendor
-fitter and ATMISP are only oracles. Spec: `docs/architecture/fitter/07-yosys-flow.md` (§F7.4
-mapping rules, §F7.5 constraints). Work log: `docs/worklog/05-verilog-flow.md`.
+All open source: Yosys (ISC) and this workspace's crates; the vendor fitter and ATMISP are only
+oracles. Spec: `docs/architecture/fitter/07-yosys-flow.md` (§F7.4 mapping rules, §F7.5
+constraints) and `09-yosys-integration.md` (F9). Work log: `docs/worklog/05-verilog-flow.md`.
 
-## Usage
+## `atf15xx-tool build`
 
-```sh
-docker build -t open-atf150x-yosys docker/yosys/          # pinned Yosys v0.71 + iverilog + Rust
-atf15xx-tool build design.v --device ATF1504AS-PLCC44 -c design.acf -o out/
-# out/<top>.jed  .svf  .fit (fit report)  .pin  .pins.json (port bit -> pin)  .map.json  .timing.rpt
-#     .fitted.v (the fitted implementation with the design's ports: post-fit simulation)  [.tt2 with --emit-tt2]
+* `atf15xx-tool build DESIGN.v... -d PART [-c FILE.acf] -o OUT`: Verilog to JED, SVF and reports
+  * `-d, --device PART`: `ATF1502AS-PLCC44`, `ATF1504ASV-TQFP100`, an ordering code
+    (`ATF1508AS-10JU84`), a fitter name (`P1504C44`) or a CUPL name (`f1504plcc44`)
+  * `--top NAME`: top module (default: Yosys's choice)
+  * `-c, --constraints FILE`: constraints file (below)
+  * `--pin NAME=PIN`: pin of one port bit, e.g. `q[3]=8` (repeatable)
+  * `--option KEY=VALUE`: any vendor fitter strategy, e.g. `jtag=off`, `logic_doubling=on` (repeatable)
+  * `--fmax MHZ`: register-to-register target
+  * `--optimize area|speed|density`
+    * `area`: fewest macrocells that meet the targets, quickly (default)
+    * `speed`: highest fmax, then fewest macrocells (more strategies: wider sums, fewer levels)
+    * `density`: fewest macrocells from every strategy within the fit time
+  * `--grade -7|-10|-15|-20|-25`: speed grade for timing (default `-10`)
+  * `--fit-time S`: no further strategy is started after S seconds (default 120; 25 for `speed`
+    and `density`)
+  * `--map auto|none|words|abc-lut4|abc-lut6|abc-lut8|abc-gates|abc-sop`: logic mapping (spec F9.9)
+    * `auto` (default): the gate (`none`) and word-level (`words`) mappings, each fitted, the best
+      kept; for `speed` and `density` also `abc-lut4` and `abc-lut6`; for `area` those two only
+      when neither of the others fits
+    * `abc-sop` needs Yosys 0.68 or older
+  * `--max-products N`: product terms per cell when inlining or splitting (default 10, at most 30)
+  * `--no-toggles`: keep counters as D flip-flops
+  * `--init error|ignore|invert`: Verilog initial values of 1 (default `error`; `invert` stores such
+    registers inverted, assuming power-up 0)
+  * `--emit-tt2`: also write the fitted netlist as `.tt2` and the equivalent vendor command line
+    (`<top>.vendor-cmd`), for the vendor fitter as an oracle
+  * `--no-svf`, `--svf-rev-c`: no SVF, or SVF revision C instead of D
+  * `--timestamp TEXT`: the JEDEC `Created:` and SVF `Created on:` text (reproducible output)
+  * `--yosys PATH`: the Yosys executable (0.33 to 0.71; default `yosys` on the `PATH`)
+  * writes into OUT
+    * `<top>.jed`, `<top>.svf`
+    * `<top>.fit` (fit report), `<top>.pin`, `<top>.timing.rpt`
+    * `<top>.pins.json` (port bit → pin), `<top>.map.json` (cell → macrocell, for the debugger)
+    * `<top>.fitted.v`: the fitted implementation with the design's ports (post-fit simulation)
+* `atf15xx-tool yosys-script`: print the bundled synthesis script
+* `atf15xx-tool fit-json NETLIST.json -d PART -o OUT`: fit a netlist made with that script
+  (skips Yosys; the same options as `build`)
+
+```
+atf15xx-tool build design.v -d ATF1504AS-PLCC44 -c design.acf -o out --fmax 50
 ```
 
-(in this repository: `docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build ...`). Any
-Yosys from 0.33 to 0.71 works (`--yosys PATH`). `atf15xx-tool fit-json netlist.json` skips Yosys
-for a netlist made with `atf15xx-tool yosys-script` (the bundled synthesis script).
+## Constraints file (`.acf`)
 
-| option | meaning |
-|---|---|
-| `-d, --device` | `ATF1502AS-PLCC44`, `ATF1504ASV-TQFP100`, `ATF1508AS-10JU84` style ordering codes, fitter names (`P1504C44`) or CUPL names (`f1504plcc44`) |
-| `-c FILE` | constraints file (`device`, `set_io`, `fast`, `open_collector`, `low_power`, `option`) |
-| `--pin q[3]=8` | pin of one port bit (repeatable) |
-| `--option jtag=off` | any vendor fitter strategy option (`-strategy KEY VALUE`), repeatable |
-| `--max-products N` | product terms per cell incl. one cascade neighbour, for inlining and splitting (default 10; the flow also tries 5) |
-| `--no-toggles` | keep counters as D flip-flops |
-| `--init error\|ignore\|invert` | Verilog initial values of 1 (default: error; `invert`: Yosys stores them inverted; power-up 0 assumed) |
-| `--map auto\|none\|words\|abc-lut4\|abc-lut6\|abc-lut8\|abc-gates\|abc-sop` | logic mapping (default `auto`: the gate and word-level mappings, plus `abc-lut4`/`abc-lut6` for `density`/`speed`, the best fit kept; spec F9.9; `abc-sop` needs Yosys ≤ 0.68) |
-| `--emit-tt2` | also write the netlist as `.tt2` for the vendor fitter / `fit150x` (oracle) |
-| `--no-svf`, `--svf-rev-c`, `--timestamp` | SVF control, reproducible JEDEC/SVF date text |
+One directive per line, `#` comments. Entries override the Verilog attributes.
 
-Verilog attributes on ports: `(* LOC = "43" *)`, `(* LOC = "4 5 6 8" *)` (vector, LSB first),
-`(* FAST *)`, `(* OPEN_COLLECTOR *)`, `(* LOW_POWER *)`.
+* Pins and ports
+  * `device PART`: the part (overridden by `-d`)
+  * `set_io NAME PIN...`: pin of a port bit; a range takes pins LSB first (`set_io q[3:0] 4 5 6 8`)
+  * `fast NAME...`: fast slew rate on outputs
+  * `open_collector NAME...`: open-collector outputs
+  * `low_power NAME...`: macrocell low-power mode
+* Device options
+  * `bus_keeper on|off`: pin keeper on all I/O pins (one device-wide fuse; default on)
+  * `pullup tms|tdi on|off`: JTAG pull-ups (default off)
+  * `input_transition_detect gclk1|gclk2|gclk3|all on|off`: ITD on the clock pins (default on)
+  * `power_down pd1|pd2 on|off`: PD pins as power-down inputs (default off)
+  * `power_reset on|off`, `security on|off`
+  * `jtag off`: JTAG pins as I/O (reprogramming then needs 12 V on OE1)
+  * `option KEY VALUE`: any vendor fitter strategy
+* Timing (spec F8.7)
+  * `fmax MHZ`: register-to-register target
+  * `clock PORT MHZ`: target for the registers of one clock
+  * `tpd NS`, `tco NS`, `tsu NS`: pin-to-pin, clock-to-output and setup limits
+  * `optimize area|speed|density`: the goal, as `--optimize`
 
-## Tests
+* Verilog port attributes: the per-port settings in the design itself
+  * `(* LOC = "43" *)`, `(* LOC = "4 5 6 8" *)`: pin, or pins of a vector LSB first
+  * `(* FAST *)`, `(* OPEN_COLLECTOR *)`, `(* LOW_POWER *)`
 
-`cargo test -p atf15xx-yosys` (unit tests). End-to-end with formal equivalence against the source
-Verilog: `tools/sim/run.sh python3 tools/flow/corpus.py` over `tests/designs/*.v` on
-1502/1504/1508 (see `tools/README.md`).
+```
+# design.acf
+device   ATF1504AS-PLCC44
+set_io   clk 43
+set_io   q[3:0] 4 5 6 8
+fast     q[0]
+clock    clk 50
+optimize speed
+```
 
-Debugging: `ATF15XX_FLOW_DEBUG=1` prints the strategies, the per-cell covers and the optimisation
-decisions. `ATF15XX_FLOW_TRACE=cell` follows one cell through collapse. `ATF_FIT_DEBUG=1` shows
-the fitter's PT demand, UIM routing failures and node placement.
+With the keeper off every unused input-capable pin floats: tie unused dedicated inputs
+(GCLK/OE/GCLR) on the board (silicon: floating ones caused intermittent errors, spec F2.9).
+
+## The Yosys plugin `synth_atf15xx`
+
+The same flow inside Yosys, as a plugin (details in [`tools/yosys-plugin`](../tools/yosys-plugin/README.md)).
+
+* built against the installed Yosys (0.71, or older: the bridge detects the name API from the
+  headers); the Docker image has it installed (`yosys -m atf15xx`)
+* with Yosys older than 0.71, `-map auto` can keep a different, equally valid fit than
+  `atf15xx-tool build`: the mappings run in one Yosys session, and Yosys before 0.71 carries
+  global name state from one to the next (from 0.71 the two agree fuse for fuse)
+
+* `synth_atf15xx -top NAME -part PART -o DIR`: synthesize, fit and write the outputs into DIR
+  * `-c FILE.acf`, `-fmax MHZ`, `-grade G`, `-optimize area|speed|density`, `-option KEY=VALUE`,
+    `-no-toggles`: as for `build`
+  * `-map auto|gates|words|abc-lut4|abc-lut6|abc-lut8`: as `--map` (`gates` is `build`'s `none`)
+  * `-write-back`: afterwards the design is the fitted implementation (`<top>` with its ports over
+    `<top>_atf15xx`), for `stat`, `write_verilog` and `sim`
+  * `-no-annotate`: no `atf15xx_mc`/`atf15xx_pin` attributes on the synthesized netlist
+  * `-check-json`: also build the netlist through Yosys's JSON backend and fail unless both agree
+
+```
+# build the plugin against the installed Yosys, then use it
+tools/yosys-plugin/build.sh
+yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf15xx -top design -part ATF1508AS-PLCC84 -o out -write-back; stat'
+```
+
+## Tests and debugging
+
+* `cargo test -p atf15xx-yosys`: unit tests
+* `tools/sim/run.sh python3 tools/flow/corpus.py`: end to end over `tests/designs/*.v` on the
+  ATF1502/1504/1508, each fit proven against its Verilog (see `tools/README.md`)
+* `ATF15XX_FLOW_DEBUG=1`: print the strategies, the per-cell covers and the optimisation decisions
+* `ATF15XX_FLOW_TRACE=CELL`: follow one cell through collapse
+* `ATF_FIT_DEBUG=1`: the fitter's PT demand, UIM routing failures and placement

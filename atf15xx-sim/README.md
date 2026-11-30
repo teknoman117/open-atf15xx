@@ -9,20 +9,48 @@ method: 03, limitations: 04, harness guide: 05). Results: `docs/worklog/04-simul
 
 ## CLI
 
+* `-d DEVICE`, for every command that reads a JED: a part (`ATF1508AS-PLCC84`), a fitter name
+  (`P1508C84`) or a CUPL name (`f1508plcc84`)
+
+* `atf15xx-sim timing JED -d DEVICE`: static timing, fmax, tPD, tCO, tSU (spec F8.5), of any JED
+  (ours or the vendor's)
+  * `--grade -7|-10|-15|-20|-25`: speed grade (default `-10`)
+  * `--vccio 5|3.3`: output supply of fast-slew outputs (default 5)
+  * `--map FILE.map.json`: name macrocells as the design does
+  * `--fmax MHZ`: exit 2 if fmax is below
+  * `--limit N`: paths listed per section (default 10)
+* `atf15xx-sim run JED -d DEVICE`: simulate
+  * `--stim FILE.csv`: stimulus (a header of pin numbers, a row of 0/1 per step), or
+    `--cycles N` and `--seed S`: random stimulus
+  * `--print`: every pin after each step as CSV; `--print-q`: with the register bits
+  * `--vcd FILE`: a waveform
+* `atf15xx-sim compare A.jed B.jed -d DEVICE`: simulate both on the same random stimulus; PASS, or
+  FAIL (exit 2)
+* `atf15xx-sim verilog JED -d DEVICE`: the fuse map as synthesizable Verilog (split
+  `pN_in`/`pN_oe`/`pN_out` interface; `--pins-wrapper` adds `inout` pins)
+* `atf15xx-sim equations JED -d DEVICE`: the decoded product terms and configuration of every used
+  macrocell, and the global networks
+* `atf15xx-sim stats JED -d DEVICE`: macrocells with logic, foldback-only macrocells, product
+  terms, foldbacks, cascades
+* `atf15xx-sim mc JED -d DEVICE --mc N`: one macrocell's bits and product terms
+  * `--set MC16.CasMux=1 -o OUT.jed`: set bits in a copy (checksum recomputed)
+* `atf15xx-sim device DEVICE`: the pins (I/O pin → macrocell, input-only, dedicated, JTAG)
+* `atf15xx-sim fuses FAMILY`: every fuse field of a family and the inputs of each UIM / GOE
+  selector position
+* Model options (simulation commands): readings of open questions, default the silicon-verified one
+  * `--preset-wins`: preset wins when reset and preset are both asserted
+  * `--power-up 0|1|fuse`: register power-up value (default 0)
+  * `--cascade-without-pts`, `--lender-uses-own-sum`, `--clock-idle-mcs`, `--oe-pt5-ungated`:
+    alternative readings of the cascade, clock and OE fuses (`--help` of each command)
+
 ```
-atf15xx-sim <COMMAND> JED -d DEVICE [model options]
-
-  verilog    JED → synthesizable Verilog (split pN_in/pN_oe/pN_out interface; --pins-wrapper adds inout pins)
-  equations  human-readable product terms and configuration of every used macrocell
-  run        simulate random (--cycles, --seed) or CSV (--stim) stimulus; --print CSV, --vcd waveform
-  compare    simulate two JEDs on the same random stimulus; PASS, or FAIL (exit 2) with --vcd
-
-model options: --preset-wins  --power-up 0|1|fuse  --cascade-without-pts  --lender-a-is-one
-               --clock-idle-mcs  --oe-pt5-ungated
+# timing of a fit against a target, with the design's names
+atf15xx-sim timing out/design.jed -d ATF1508AS-PLCC84 --map out/design.map.json --fmax 50
+# our fit and the vendor's on the same random stimulus
+atf15xx-sim compare out/design.jed vendor/design.jed -d ATF1508AS-PLCC84
+# a stimulus file through one fit, as a waveform
+atf15xx-sim run out/design.jed -d ATF1508AS-PLCC84 --stim stim.csv --vcd run.vcd
 ```
-
-`atf15xx-sim --help` and `atf15xx-sim <COMMAND> --help` describe every option. DEVICE is a
-fitter name (`P1504C44`) or a CUPL name (`f1504plcc44`).
 
 ## Library
 
@@ -39,7 +67,7 @@ Depends on `atf15xx-arch` (device database and `decode`) only; it has its own JE
 
 ## Tests
 
-`cargo test -p atf15xx-sim`: every fitter test vector loads, simulates and emits; simulation is
-deterministic; fuse mutations that change the equations change the simulated behaviour; bad
-JEDEC input is rejected. The cross-checks against iverilog and the formal flow are in
-`tools/sim/` (05-harness.md).
+* `cargo test -p atf15xx-sim`: every fitter test vector loads, simulates and emits; simulation is
+  deterministic; fuse mutations that change the equations change the simulated behaviour; bad
+  JEDEC input is rejected
+* `tools/sim/`: the cross-checks against iverilog and the formal flow (spec 05-harness.md)

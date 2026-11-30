@@ -87,6 +87,33 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
 
 ## Journal
 
+* **2026-11-30** — README layout (user request: the README shows the single-command flow, not
+  the synthesis/fit separation; "just give the atf15xx-tool build version and the programming
+  instructions. more detailed usage should go in crate specific readmes"; and "don't place inline
+  commands in sentences. command descriptions ought to be outline format"). The top-level README
+  keeps `atf15xx-tool build` and `program`/`erase` as outlines, with links to the crates. Moved:
+  every `build` option, the constraints file and the Yosys plugin to `atf15xx-yosys/README.md`;
+  programming options and adapters, ATMISP-compatible SVF/chain files to `atf15xx-tool/README.md`;
+  `.tt2` fitting and the vendor-compatible fitters and formats to `atf15xx-fit/README.md`; timing
+  and the other commands to `atf15xx-sim/README.md`. All crate READMEs describe commands as
+  outlines. Corrected on the way: the sim README named a model option that no longer exists
+  (`--lender-a-is-one`, now `--lender-uses-own-sum`) and lacked `timing`, `stats`, `mc`, `device`
+  and `fuses`; `build --help` called `--map none` the default (it is `auto`).
+  Then (user: "outline format for description - preformatted section for workflow examples"):
+  complete invocations moved out of bullets and sentences into code blocks; examples added for
+  the constraints file, `config`, `atf15xx-sim`, `atf15xx-tt2` and the install steps, each run
+  on real files before committing.
+  Then (user): the top-level README keeps no vendor comparisons (match rates, byte-for-byte
+  claims, "oracle-derived"; they belong in the crate READMEs, the spec and the logs) and no links
+  to HANDOFF, STORY, the spec, the work logs or plan docs (internal for now). Doc fixes after a
+  complaint are amended into the unpushed commit that introduced the docs (user directive), so
+  the steps are one commit. And (user): the build instructions must not presume Docker; Docker is
+  for convenience and automation, used through `docker build`, not wrapper scripts. The README's
+  Building section lists the host requirements (Rust, Yosys 0.33 to 0.71, optional Verilator or
+  iverilog, OpenOCD) and a Docker section with the root `Dockerfile` (log 05); the crate READMEs
+  build and run everything with the installed Yosys. Order (user): building, usage, Docker, then
+  the repository's contents (users care about using it more than about how it is built).
+
 * **2026-11-29** (main session) — Specification layout (user request: "there are many docs under
   docs/architecture about atmisp that should be in their own folder"). The ATMISP chapters §1–§11
   and their README moved from `docs/architecture/` to `docs/architecture/atmisp/` (file names and
