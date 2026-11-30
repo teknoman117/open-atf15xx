@@ -273,7 +273,14 @@ LUT candidates and the retry of failed fits (§7).
    callers and stay strings. Left: an upstream fix for `jedec` 0.1.0's default-only files (worked
    around in `atf15xx_arch::jedec::read_bytes`), which needs the user's go-ahead (upstream
    contact).
-6. **Coarse-level mapping** through the plugin (F9.3 B + C).
+6. **Coarse-level mapping** through the plugin (F9.3 B + C): **mostly done** (status
+   2026-11-29). The coarse cut (B) is the word-level mapping (`--map words`, `wordmap`, F9.9),
+   fitted by `--map auto` next to the gate mapping in the CLI and the plugin, which reads the
+   word-level cells straight from RTLIL (C). Left, both larger features: the mapping–placement
+   loop inside the plugin (F9.7 item 3: re-run Yosys passes on a congested block's logic between
+   fit attempts; the cut mapper's capacity strategies already re-map after a capacity failure,
+   F4.2a), and writing the implementation back into the design as cells (F9.7 item 4:
+   `$__ATF15XX_MC` with the PT covers, for `stat` / `write_verilog` of the fitted design).
 
 Blocked, not for an agent to start alone:
 * Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD
