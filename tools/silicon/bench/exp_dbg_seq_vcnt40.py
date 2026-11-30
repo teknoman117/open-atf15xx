@@ -86,3 +86,4 @@ for p in (4, 5):
     b.mode(p, '0')
 b.close()
 print('seq session on silicon: %d/%d checks, exit %d -> %s' % (checks - bad, checks, rc, 'PASS' if not bad and rc == 0 else 'FAIL'))
+sys.exit(0 if not bad and rc == 0 else 1)

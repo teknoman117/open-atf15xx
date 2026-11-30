@@ -139,6 +139,7 @@ The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf1
 | `silicon/jtag_guard.py` | refuse images that would disable JTAG (JED fuse + SVF special-register write) | `jtag_guard.py --jed X.jed --svf X.svf` |
 | `silicon/program.sh` | guard, then program with OpenOCD + FT232H | `tools/silicon/program.sh X.svf X.jed` |
 | `atf15xx-tool` (Rust) | in-circuit debugger: IDCODE, chain, SAMPLE by Verilog name, watch, VCD capture, guarded EXTEST (spec D1) | `cargo run -p atf15xx-tool -- sample --map out/top.map.json` |
+| `silicon/check.sh` | the periodic silicon check: builds every bench design with the current tools, proves it, programs and exercises it on the bench (all experiments, lender negative control); one line per check | `tools/silicon/check.sh` |
 | `silicon/bench/exp_vcnt40.py` | bench check: programs `designs/vcnt40.v`, counts across the 40-bit wrap, reads every register with `atf15xx-tool sample` | `python3 tools/silicon/bench/exp_vcnt40.py` |
 | `flow/placement_headroom.py` | per-block UIM inputs of a fitted JED and how far a local search over buried cells reduces them (F9.2) | `python3 tools/flow/placement_headroom.py X.jed P1508C84 8` |
 | `yosys-plugin/` | feasibility probe for an in-Yosys ATF15xx pass (F9.3 C) | see its README |

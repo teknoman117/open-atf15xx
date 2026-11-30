@@ -21,6 +21,25 @@ tools/silicon/program.sh blink.svf blink.jed
 target/release/atf15xx-tool svf -d ATF1508AS:verify:blink.jed -o blink-verify.svf   # readback only
 ```
 
+## The periodic silicon check
+
+`tools/silicon/check.sh` checks in one run that what the current tools build still works on the
+chip: it builds every bench design (`designs/`: the Verilog ones through the Yosys flow, `vblink`
+timing-driven for the 66.6 MHz oscillator; the `.tt2` ones through the fitter), proves each against
+its source (`tools/sim/equiv.py`), then programs and exercises them one by one on the bench: the
+Verilog flow (`exp_verilog.py`), the 40-bit carry chain over boundary scan (`exp_vcnt40.py`) and
+driven over EXTEST (`exp_dbg_seq_vcnt40.py`), XOR synthesis (`exp_vxor.py`), OE1 as a global output
+enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
+foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
+(`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
+and the lender test again, which leaves a correct image on the chip. One line per check, a summary,
+exit 1 if anything failed (about 4 minutes). Needs Docker, OpenOCD and the bench: the FT232H shows
+up only as USB `0403:6014` (no tty), the Uno as `/dev/ttyACM0`. Known bench effect (2026-11-30,
+log 06): `vcount`'s hand-toggled clock (Uno D4 → P81) is now and then counted twice and the counter
+now and then clears, with the vendor's image of the same netlist too, so the Verilog-flow check
+fails in about half or more of the runs; a failure there that the vendor's image does not show
+would be ours (log 06 has the comparison).
+
 **Never program an image built with `jtag off` on the bench** (the vendor examples often are): the
 JTAG pins become I/O and the device can only be recovered with 12 V on OE1 (breakout JP2 position
 2-3). `program.sh` refuses such images unless `ALLOW_JTAG_DISABLE=1`. (`atf15xx-tool program`, the

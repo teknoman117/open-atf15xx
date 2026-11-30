@@ -66,6 +66,8 @@ signals ≤ ~20 kHz (user note).
 | floating dedicated inputs | P2 + P84 floating: 1/5 runs miss the 10⁶ toggle; driven: 5/5 | inline script (journal) |
 | verify negative control | verify against the vendor's fit of the same design (3,289 fuses differ) **fails**, so the verify really compares | same with the vendor JED |
 | lender cells from our fitter (2026-11-29; 8 one-product nodes on cascade helpers' macrocells, 4 with `Invert`; 116 cells + 20 helpers on 128 macrocells), inputs driven and 36 outputs read over EXTEST | 72/72 vectors right; negative control (`--patch N73.Invert=0`): exactly the output reading N73 wrong, 6/72 | `bench/exp_lender.py` |
+| periodic check of `main` 243cda2 (2026-11-30): every bench design rebuilt, proven, programmed, exercised | 18 of 19 checks pass (all 8 images PROVEN; vblink 33.3 Hz at 66.6 MHz; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72 and its negative control 6/72); `vcount` intermittent, a bench clock-line effect (next row) | `tools/silicon/check.sh` |
+| `vcount` miscounts (2026-11-30): the counter gains a count (8 of 11 bursts) or clears (3) on about 0.1–0.4 % of hand-clocked steps (Uno D4 → P81); the **vendor's fit of the same netlist fails the same way** (7 and 8 bursts per 3,000 steps against ours 4 and 4, alternating, same stimulus) | bench, not fitter: both images PROVEN equal to `vcount.v`; the same image passed 500/500 hours earlier | `.scratch` scripts in the journal entry |
 
 ## Evidence levels
 
@@ -92,6 +94,39 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-11-30** — **Periodic silicon check of `main` (243cda2)**, at the user's request, now one
+  command: `tools/silicon/check.sh` builds every bench design with the current tools (Verilog
+  through the Yosys flow, `vblink` with `--fmax 66.6`; `.tt2` through the fitter, `inreg_cascade`
+  with `input_registers=on`, which its experiment needs), proves each with `equiv.py` (8/8
+  PROVEN), programs and exercises them (11 experiments incl. the lender negative control) and ends
+  with a correct image on the chip; one line per check. New `bench/exp_fold4.py` (the two-level
+  foldback OE, high impedance detected as `exp_oe1.py` does; before it was an inline check),
+  `exp_dbg_seq_vcnt40.py` now exits nonzero on failure. Result: 18 of 19 checks pass (Results).
+  Found on the way:
+  1. **`atf15xx-tool sample --json` and the all-macrocells view dropped the 36 macrocells without
+     an input cell** on the ATF1508AS (no pad on the die, or a JTAG pin's), with their `oe`/`out`
+     cells, which spec D1.1 says every macrocell has: `snapshot::macrocells` required the input
+     cell. `exp_inreg_cascade.py`, ported to `sample --json` on 2026-11-25 and never rerun (log
+     00), reads MC127, one of those, and failed. Fixed (`McState::pad` is optional; JSON `"pad":
+     null`), test `jtag_mock`; on the bench `sample` lists all 128 and the experiment passes
+     32/32 again. Named signals (`sample --map`) were not affected (they read the `out` cell).
+  2. **`vcount` miscounts on the bench, with the vendor's image too.** `exp_verilog.py` passed
+     (500/500) in the first run and failed 5/500 in `check.sh` an hour later, with the same image
+     (the flow is deterministic: a rebuild gave the same JED). Longer runs: 10–34 mismatches per
+     2,000 steps, in bursts that end at the next reset, the same with the unused dedicated inputs
+     (P2, P84) driven low. Reading all four counter bits over boundary scan at each burst's first
+     step: 8 bursts are one extra count (an edge counted twice), 3 a cleared counter, all on
+     enabled clock steps. The vendor's fit of the same netlist (our `--emit-tt2` `.tt2`, pins
+     kept; PROVEN equal to `vcount.v`) programmed in turn with ours, same stimulus seed: vendor 7
+     and 8 bursts per 3,000 steps, ours 4 and 4, at different steps every run. So it is the
+     bench's hand-toggled clock line (Uno D4 → P81 by a direct wire, `pulse` from firmware) and
+     the reset/supply, not the fuses (*inferred*: ringing or ground bounce; a series resistor on
+     D4, as D5 has, or a cleaner ground would confirm). The clock tests on D9 (Timer1 bursts,
+     `vcnt40`, the `seq` session) were clean. `exp_verilog.py` stays strict; at these rates (4 to 11 bursts
+     per 3,000 steps) a 500-step run passes in a sixth to a half of the runs.
+  Also: no `/dev/ttyUSB*` is normal on this host (the FT232H has no tty; OpenOCD uses libftdi;
+  the Uno is `/dev/ttyACM0`): an earlier report today wrongly called the bench disconnected.
 
 * **2026-11-29** — Silicon check of the fitter's new lender cells (spec F4.3), at the user's
   request to check on real silicon now and then, driving designs with the debugging harness and
@@ -156,6 +191,9 @@ signals ≤ ~20 kHz (user note).
   formal is PROVEN and silicon agrees with formal. Fix: define both models' state at time 0 without
   edges (tools/sim).
 
+* `vcount` on the bench: hand-clocked edges on D4 → P81 are occasionally counted twice and the
+  counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
+  ground) to look at; until then `exp_verilog.py` passes intermittently.
 * Cold power-up state (needs power cycling the board); slow vs fast slew; f_max measurement (the
   bench can clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock).
 * Depth: fixed for vblink by a larger toggle-analysis budget (every counter bit but one becomes a 1–2

@@ -1014,3 +1014,17 @@ losing T flip-flops, had compared two different netlists. And it found that the 
 extraction the notes asked for could never have helped. An accumulator bit's toggle function
 needs 2^(k+1) − 2 products at bit k: 30 at bit 4, 62 at bit 5. Counting the carry's prime
 implicants settles that faster than any fitter run.
+
+Then the user asked for the silicon check again, and it began with an embarrassment: an hour
+earlier we had told them the bench was unplugged, because no `/dev/ttyUSB` device existed. The
+FT232H never has one; OpenOCD talks to it through libftdi, and the Arduino shows up as
+`/dev/ttyACM0`. Both had been sitting there the whole time. With every bench design rebuilt by
+the current tools, proven, programmed and exercised, the check found a real bug in our debugger.
+`sample` only listed the macrocells that have a pad, so 36 of the chip's 128, the ones with
+nowhere to go, could not be read as raw macrocells, although their scan cells are right there. A
+script ported to the new tool a week earlier, and never run on the chip since, was the one that
+noticed. The other surprise was a counter that counted 499 of 500 steps right and then one twice.
+The quickest way to find out whose fault that was turned out to be the vendor: we fitted the same
+netlist with the vendor's fitter, programmed it, and it miscounted too, slightly more often than
+ours. The fault was the wire carrying the clock, not the fuses. The whole check is now a single
+script, and it takes four minutes.

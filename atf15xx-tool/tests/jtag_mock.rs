@@ -50,7 +50,8 @@ fn idcode_length_and_sample() {
     let Some(part) = part() else { return };
     let mut state = vec![false; part.length];
     // MC16 (pin 4 on the PLCC84) drives 1, MC3 (buried in our map below) holds Q = 1
-    for (mc, k) in [(16, CellKind::Oe), (16, CellKind::Out), (3, CellKind::Out)] {
+    // MC127 has no input cell on the ATF1508AS (no pad on the die) but its output cells: Q = 1
+    for (mc, k) in [(16, CellKind::Oe), (16, CellKind::Out), (3, CellKind::Out), (127, CellKind::Out)] {
         state[part.mc_cell(mc, k).unwrap().bit] = true;
     }
     let mut tap = MockTap { ir: 0, idcode: 0x0150_803f, state: state.clone(), preload: vec![], driven: None };
@@ -63,6 +64,10 @@ fn idcode_length_and_sample() {
     let m16 = mcs.iter().find(|m| m.mc == 16).unwrap();
     assert!(m16.oe && m16.out);
     assert_eq!(m16.pin, Some(4));
+    // every macrocell is listed, those without an input cell too (spec D1.1)
+    assert_eq!(mcs.len(), 128);
+    let m127 = mcs.iter().find(|m| m.mc == 127).unwrap();
+    assert!(m127.out && m127.pad.is_none());
 
     let map: DesignMap = serde_json::from_str(
         r#"{"cells": [

@@ -11,8 +11,10 @@ use std::io::Write;
 pub struct McState {
     pub mc: u16,
     pub pin: Option<u16>,
-    /// The pad (or pinless macrocell input).
-    pub pad: bool,
+    /// The pad (or pinless macrocell input); None for a macrocell without an input cell (on the
+    /// ATF1508AS 36 macrocells: no pad on the die, or a JTAG pin's), whose `oe`/`out` cells
+    /// still show its output (spec D1.1).
+    pub pad: Option<bool>,
     /// The macrocell's output enable.
     pub oe: bool,
     /// The macrocell's output-mux value (register Q when the output taps the register).
@@ -26,7 +28,7 @@ pub fn macrocells(part: &Part, bits: &[bool]) -> Vec<McState> {
             Some(McState {
                 mc,
                 pin: part.mc_cell(mc, CellKind::Out).and_then(|c| c.pin),
-                pad: get(CellKind::In)?,
+                pad: get(CellKind::In),
                 oe: get(CellKind::Oe)?,
                 out: get(CellKind::Out)?,
             })
@@ -61,7 +63,7 @@ pub fn render(part: &Part, bits: &[bool], signals: &[Signal], all_macrocells: bo
                 "  {:<5} {:>3}   {}  {}  {}",
                 format!("MC{}", m.mc),
                 m.pin.map_or("-".into(), |p| p.to_string()),
-                u8::from(m.pad),
+                m.pad.map_or("-".into(), |p| u8::from(p).to_string()),
                 u8::from(m.oe),
                 u8::from(m.out)
             )

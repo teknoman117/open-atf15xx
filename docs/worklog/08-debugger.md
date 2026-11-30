@@ -60,6 +60,14 @@ Builds on `tools/silicon/bscan*.py` (kept; the Rust tool covers their function).
 
 ## Journal
 
+* **2026-11-30** — `sample --json` (and the all-macrocells view of `sample`/`watch`) listed only
+  the macrocells with an input cell: `snapshot::macrocells` required it, so the 36 ATF1508AS
+  macrocells without one (no pad on the die, or a JTAG pin's) and their `oe`/`out` cells (spec
+  D1.1: every macrocell has them) were missing. Found by the periodic silicon check (log 06):
+  `bench/exp_inreg_cascade.py` reads MC127. Now every macrocell is listed, `pad` is `null` where
+  there is no input cell; test `tests/jtag_mock.rs` (128 macrocells, MC127's `out` read). Signals
+  by name were not affected.
+
 - **2026-11-25**: `atf15xx-tool program X.jed` (user request: program the hardware with
   atf15xx-tool): Program/Verify SVF from the JED (`--strict`), IDCODE check, OpenOCD `svf` through
   the Tcl connection, failure on a nonzero `catch` code. JTAG-disabling images get a warning and
