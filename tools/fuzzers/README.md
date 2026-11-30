@@ -26,8 +26,8 @@ how, the commands, the last results) and a `CLAUDE.md` (the rules for an agent s
 | 10 | [`fitter-conformance`](fitter-conformance/) | fitter | how closely our fitter reproduces the vendor's | regression numbers |
 
 Step 3 uses the database of step 8 (the submodule's committed `database.json` is enough; step 8
-regenerates it). Steps 1–3 need ATMISP, steps 4–7a and 10 the fitters in the host wine prefix, and steps 8 and 9
-the `open-atf150x-prjbureau` container. Results go to `.scratch/` (git-ignored); each README
+regenerates it). Steps 1–3 need ATMISP, steps 4–7a, 9 and 10 the fitters under wine (on the host, or the dev image
+with the fitters mounted at `/vendor`), and step 8 prjbureau's Python packages too (the dev image). Results go to `.scratch/` (git-ignored); each README
 lists what is committed. The architecture database is rebuilt from these results by cargo:
 
 ```
@@ -40,7 +40,8 @@ cargo build --release   # atf15xx-arch/build/ generates the Rust tables (docs/pl
 
 * A 32-bit wine prefix with your own copies of ATMISP 7.3 (`C:\ATMISP7`) and WinCUPL
   (`C:\Wincupl`), plus `i686-w64-mingw32-gcc` for the ATMISP driver (`common/README.md`).
-* Docker, for the prjbureau container (`docker/prjbureau/`).
+* For prjbureau's fuzzers: its Python packages (bitarray), or the dev image (the root
+  `Dockerfile`, target `dev`).
 * The public datasheets, for step 9 (links in `fitter-timing/README.md`).
 * Python 3. No hardware: fuzzing JEDEC files are never programmed into a device.
 

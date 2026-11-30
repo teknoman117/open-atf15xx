@@ -10,6 +10,7 @@ Read `../common/CLAUDE.md` first.
   the change was meant to alter placement; inspect the `different` cases' regions (`-v`) and prove
   the new results equivalent (`atf15xx-sim compare vendor.jed ours.jed -d D`, or `tools/sim/equiv.py`) before
   accepting it.
-* `vendor_oracle.sh` runs inside the container (`docker/prjbureau/run.sh`); one container at a time.
+* `vendor_oracle.sh` runs the fitters under wine through `../common/fit.sh` (host or dev image); one
+  run per wine prefix at a time.
 * Record numbers and commands in `docs/worklog/02-fitter.md` (fitter) or `05-verilog-flow.md`
   (flow corpus).

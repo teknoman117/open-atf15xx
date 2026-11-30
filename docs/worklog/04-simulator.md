@@ -196,6 +196,25 @@ equivalent to their `.tt2`.
 
 ## Journal
 
+- **2026-11-30** (branch `retire-wrappers`) — The harness without its image. `tools/sim/run.sh`
+  and the sim image are retired: the tools run on the host's Yosys and iverilog or Verilator, or
+  in the dev image (root `Dockerfile`, target `dev`, the same pinned versions as before:
+  Yosys 0.71, Verilator 5.054). Changes: `equiv.py --sim-engine` defaults to iverilog when it is
+  installed, else Verilator; `vsplit.py` elaborates with the `PATH`'s Yosys (the old image had a
+  separate pinned one at `/opt/yosys-elab`); `run_tests.sh` reports a check whose inputs are
+  absent as `skip` (the recorded vendor fits come from `run_designs.sh` and are in no checkout
+  today). Found on the way: (1) the old image ran formal with Ubuntu's Yosys 0.33, and with
+  Yosys 0.69 and 0.71 the purely combinational designs (`voe1`, `fold4`) were only BOUNDED 0:
+  their miter has no latches, newer ABC's `dprove` answers `UNSATISFIABLE` and PDR and BMC refuse
+  combinational networks; `equiv.py` now takes `UNSATISFIABLE` as a proof when the miter has no
+  latches (AIGER header): both PROVEN, and a `fold3` with one literal dropped (`make_broken.py`)
+  FAILs with a 1-step counterexample. (2) With Yosys 0.69 (host), `blink`'s broken variant is
+  BOUNDED 40 + SIMULATED within 60 s instead of FAIL: `vcompare`'s register correspondence for
+  the 0.69-built JED has 2 conflicts, so no state is injected (the map's names are right:
+  simulating 40 edges, every named counter bit counts; the 0.71-built JED matches); in the dev
+  image the suite's six runnable checks are all `ok`. Open: the conflict with 0.69 builds.
+  (3) `05-harness.md` held a second, older copy of itself (from a 2026-11-29 edit), removed.
+
 - **2026-11-29** (branch `coverage`) — Harness fixes found while checking the Verilog port of
   `motioncontroller` (`examples/motioncontroller`); each made a correct JED fail:
   1. *Tri-states lost in the gold*: `vsplit.py` ran `proc` before `tribuf`, and `proc`'s

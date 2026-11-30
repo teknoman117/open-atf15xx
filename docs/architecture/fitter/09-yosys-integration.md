@@ -25,8 +25,8 @@ Yosys knows nothing about the ATF15xx; everything CPLD-specific happens after th
    more), `$sop` cells with `read_blif -sop`, `yosys-abc`'s `cover` (incl. `cover -x`, XOR of
    products), `extract_fa`, `abc9` (LUT/box-oriented), `dfflegalize`.
    Deeper integration therefore means **our own code**, on either side of the Yosys boundary.
-2. **Plugins work.** `tools/yosys-plugin/atf15xx_probe.cc` builds with `yosys-config --build` in
-   `docker/yosys` and loads with `yosys -m`. The C++ API tracks the Yosys version (0.71 changed
+2. **Plugins work.** `tools/yosys-plugin/atf15xx_probe.cc` builds with `yosys-config --build`
+   against the installed Yosys and loads with `yosys -m`. The C++ API tracks the Yosys version (0.71 changed
    module names to `OwnedId`), so a plugin is pinned with Yosys. `pyosys` is not built in our image.
 3. **The coarse netlist carries exactly the structure the CPLD mapper needs, and the fine netlist
    has lost it.** After `synth -run :fine`, `vblink` is 6 word-level cells (`$alu`, `$eq`, `$mux`,

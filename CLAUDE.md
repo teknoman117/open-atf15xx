@@ -16,8 +16,9 @@ cargo build --release
 cargo test --release --workspace
 target/release/atf15xx-tool build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
 python3 tools/sim/equiv.py out/design.jed --device P1504C44 --verilog design.v --top design \
-    --fit out/design.fit --budget 60 --sim-engine verilator
-docker build -t open-atf150x .        # the tools and plugin with the pinned Yosys 0.71
+    --fit out/design.fit --budget 60
+docker build -t open-atf150x .        # the toolchain (pinned Yosys 0.71, the plugin, OpenOCD)
+docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog, wine: the checks
 ```
 
 ## Black box only
@@ -71,15 +72,17 @@ docker build -t open-atf150x .        # the tools and plugin with the pinned Yos
 ## External toolchains
 
 - The host's toolchains build and check everything (the user, 2026-11-30): on this machine
-  Yosys 0.69 and Verilator 5.052 (no iverilog: `equiv.py --sim-engine verilator`). Builds and docs
-  must not presume Docker.
+  Yosys 0.69 and Verilator 5.052 (no iverilog: `equiv.py` then simulates with Verilator). Builds
+  and docs must not presume Docker.
 - Docker is for convenience and automation, with pinned versions (record versions and commits in
-  the Dockerfile and the work log): images are built with `docker build` (the root `Dockerfile`:
-  the toolchain, Yosys 0.71 with the plugin, the tools and OpenOCD; `docker/*/Dockerfile`: the tools, Yosys, simulation
-  and prjbureau images), not through new wrapper scripts. Results recorded so far (regression
-  baselines, corpora) come from the pinned Yosys 0.71: compare with the same version.
-- The existing wrappers (`docker/run.sh`, `docker/yosys/run.sh`, `docker/prjbureau/run.sh`,
-  `tools/sim/run.sh`) remain only for the scripts that call them; add no new ones.
+  the Dockerfile and the work log), through `docker build` and `docker run`, never wrapper
+  scripts (the old ones were retired 2026-11-30). One root `Dockerfile`: the default target is the
+  toolchain (Yosys 0.71 with the plugin, the tools, OpenOCD); target `dev` adds Rust, Verilator
+  5.054, iverilog, z3, boolector, prjbureau's Python packages and wine (vendor fitters mounted at
+  `/vendor`); run it with the checkout at `/work`. Results recorded so far (regression baselines,
+  corpora) come from the pinned Yosys 0.71: compare with the same version (the dev image).
+- Scripts call the tools from the `PATH` (Rust tools through `$CARGO_TARGET_DIR`, default
+  `target/`), so they run unchanged on the host and in the dev image.
 
 ## Documentation
 

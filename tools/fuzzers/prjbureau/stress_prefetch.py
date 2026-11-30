@@ -2,9 +2,11 @@
 kind, fitted once sequentially (run_uncached) and once through prefetch with PRJBUREAU_JOBS
 workers, must give identical fuse maps. Run in a scratch worktree with an EMPTY cache:
 
-  docker/prjbureau/run.sh sh -c "cd /work/.worktrees/prjbureau/<scratch> && mkdir -p cache && \
+  cd .worktrees/prjbureau/<scratch> && mkdir -p cache && \
       PYTHONPATH=$PWD python3 fuzzers/000-init/fuzzer.py && \
-      N=2000 SEED=7 PRJBUREAU_JOBS=14 PYTHONPATH=$PWD python3 /work/tools/fuzzers/prjbureau/stress_prefetch.py"
+      N=2000 SEED=7 PRJBUREAU_JOBS=14 PYTHONPATH=$PWD python3 ../../../tools/fuzzers/prjbureau/stress_prefetch.py
+
+(with wine and prjbureau's Python packages: the dev image, see suite.sh)
 
 Reference results (2026-11-25): with per-worker FITTERDIR copies 2000/2000 identical; with one
 shared FITTERDIR (the bug this guards against) 399/400.

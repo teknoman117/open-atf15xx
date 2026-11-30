@@ -1,15 +1,15 @@
 """Run the open Verilog flow (atf15xx-yosys) over the test designs and check every JED against its
 Verilog source with the simulator's equivalence checker (tools/sim/equiv.py: Yosys + ABC PDR
 formal proof and iverilog random simulation).
-  tools/sim/run.sh python3 tools/flow/corpus.py [-j 4] [--only NAME ...] [--device PART ...]
+  python3 tools/flow/corpus.py [-j 4] [--only NAME ...] [--device PART ...]
 Designs: atf15xx-yosys/tests/designs/NAME.v (top module NAME; optional NAME.acf
 constraints, NAME.equiv = extra equiv.py arguments, one per line, NAME.parts = the parts to
 try instead of the default 1502/1504/1508 list, one per line). Work directory
 .scratch/flow/corpus/NAME-PART/. Writes .scratch/flow/corpus/results.{md,json}.
 Exit status 1 if any design that fits fails equivalence.
-Two stages, so that the build can use the pinned Yosys image and the check the simulator image:
-  docker/yosys/run.sh python3 tools/flow/corpus.py --stage build
-  tools/sim/run.sh python3 tools/flow/corpus.py --stage check
+Two stages, so that the build and the check can run apart (e.g. the build with another Yosys):
+  python3 tools/flow/corpus.py --stage build
+  python3 tools/flow/corpus.py --stage check
 """
 import argparse, glob, json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor

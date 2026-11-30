@@ -10,8 +10,9 @@ local branch.
   JESD3 parser") into `external/prjbureau/`. Licence: 0-clause BSD (`LICENSE.txt`). 160 commits,
   first 2019-12-12.
 * Local branch `open-atf150x` with our changes (§6). Nothing was pushed.
-* Container: `docker/prjbureau/` (Ubuntu 24.04: Yosys 0.33, Python 3 + bitarray 2.9, 32-bit wine 9.0).
-  Run anything with `docker/prjbureau/run.sh <command>`.
+* Environment: wine and prjbureau's Python packages (bitarray); the dev image has both (the root
+  `Dockerfile`, target `dev`: Ubuntu 24.04, Python 3 + bitarray 2.9, 32-bit wine 9.0), run with the
+  checkout at `/work`. (Until 2026-11-30 a separate `docker/prjbureau/` image and wrapper.)
 
 ## 1. What prjbureau is (primary sources)
 

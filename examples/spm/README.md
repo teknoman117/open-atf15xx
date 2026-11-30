@@ -22,7 +22,7 @@ simulator's input model); and the cascade-lender XOR semantics (silicon: a macro
 ```
 atf15xx-tool build examples/spm/selfprogramboard.v \
     -c examples/spm/selfprogramboard.acf -o .scratch/examples/spm
-tools/sim/run.sh python3 tools/sim/equiv.py VENDOR.jed --device ATF1504AS-PLCC44 \
+python3 tools/sim/equiv.py VENDOR.jed --device ATF1504AS-PLCC44 \
     --verilog examples/spm/selfprogramboard.v --top selfprogramboard --fit VENDOR.fit \
     --single-change --reset p1=0:2 --budget 600
 ```

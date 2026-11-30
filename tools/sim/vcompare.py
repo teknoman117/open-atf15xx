@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time-bounded Verilator comparison of a fitted JED against its source, with state injection.
 
-  tools/sim/run.sh python3 tools/sim/vcompare.py JED --device D --verilog src.v --top T --fit X.fit [--budget 60]
+  python3 tools/sim/vcompare.py JED --device D --verilog src.v --top T --fit X.fit [--budget 60]
   (source options as equiv.py: --tt2 X.tt2 | --verilog ... --top T | --gold-jed Y.jed; pins from --fit/--pin/--pin-file)
 
 Gold (source) and gate (`atf15xx-sim verilog` of the JED) are built with the split pin interface
@@ -403,7 +403,7 @@ def verilate(work, timeout, x_initial):
            '-CFLAGS', '-O1', '-Mdir', 'obj', '-o', 'vsim', 'vtop.v', 'gold.v', 'gate.v', 'harness.cpp']
     t = time.time()
     try:
-        env = dict(os.environ, OBJCACHE='')     # no ccache in the image
+        env = dict(os.environ, OBJCACHE='')     # Verilator's build without ccache (not installed everywhere)
         r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=max(timeout, 1), env=env)
     except subprocess.TimeoutExpired:
         return False, 'Verilator compile exceeded its %.0f s budget' % timeout, time.time() - t

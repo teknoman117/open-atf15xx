@@ -23,7 +23,7 @@ same designs check our fitter: `../fitter-conformance/verify_tt2.py` (fuses) and
 python3 tools/fuzzers/fitter-cascade/exp_cascade.py 1504
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py --bin-dir $PWD/target/release .scratch/oracle/cascade
 for d in .scratch/oracle/cascade/*/; do n=$(basename $d); \
-  tools/sim/run.sh python3 tools/sim/check_design.py /work/$d$n --budget 30; done
+  python3 tools/sim/check_design.py $d$n --budget 30; done
 ```
 
 ## Results (ATF1504AS, 2026-11-26)

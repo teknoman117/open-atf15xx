@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verilog → .tt2 → our fitter → JED, then check the JED against the Verilog (equiv.py).
 
-  tools/sim/run.sh python3 tools/sim/verilog_flow.py SRC.v [more.v] --top T --device P1504C44 \\
+  python3 tools/sim/verilog_flow.py SRC.v [more.v] --top T --device P1504C44 \\
       [--pin clk=43 ...] [--fit-opt -JTAG --fit-opt on ...] [equiv.py options]
 
 Steps (work directory .scratch/sim/vflow/<top>/):

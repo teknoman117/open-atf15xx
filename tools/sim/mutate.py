@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mutation test of the equivalence flow: corrupted JEDs must be caught.
 
-  tools/sim/run.sh python3 tools/sim/mutate.py JED --device D --tt2 X.tt2 --fit X.fit [-n 30] [--seed 1]
+  python3 tools/sim/mutate.py JED --device D --tt2 X.tt2 --fit X.fit [-n 30] [--seed 1]
   (any source option of equiv.py works: --verilog ... --top T, --gold-jed ...)
 
 Flips one random fuse of a JED that passes equiv.py, keeps the mutant only if its decoded

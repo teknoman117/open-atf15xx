@@ -30,7 +30,8 @@ C<checksum, 4 upper-case hex>*
 ```
 
 The 95 conformance vectors (`atf15xx-fit/tests/vectors/`) hold the vendor's fuses in this
-layout (`examples/jed_rewrite.rs`, which checks that the fuses survive the rewrite). The reader
+layout (rewritten once, 2026-11-25, checking that every fuse survived; `atf15xx-tool config show`
+then `config build -d DEVICE` reproduces the layout from any JED). The reader
 (`atf15xx_arch::jedec::read_bytes`) accepts any JESD3 fuse file: ours, the vendor fitters' and
 ATMISP's. Writer and reader live in `atf15xx_arch::jedec` (spec C3); `atf15xx_fit::jed`
 re-exports them.

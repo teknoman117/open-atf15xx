@@ -20,8 +20,10 @@ which lack `aprim.lib`: `util/tt2.py` translates each design to TT2. The ATF1508
 ## Running
 
 ```
-docker/prjbureau/run.sh sh -c "PRJBUREAU_JOBS=14 sh /work/tools/fuzzers/prjbureau/suite.sh \
-    /work/.worktrees/prjbureau/atf1508as ATF1508AS" > .scratch/prjbureau-explore/runs/ATF1508AS.log 2>&1
+# in the dev image (root Dockerfile, target `dev`): wine and prjbureau's Python packages
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work -e PRJBUREAU_JOBS=14 open-atf150x-dev \
+    sh tools/fuzzers/prjbureau/suite.sh .worktrees/prjbureau/atf1508as ATF1508AS \
+    > .scratch/prjbureau-explore/runs/ATF1508AS.log 2>&1
 python3 tools/fuzzers/prjbureau/dbdiff.py .worktrees/prjbureau/atf1508as/database.json \
     <(git -C external/prjbureau show origin/main:database.json) ATF1502AS
 ```
@@ -33,9 +35,10 @@ python3 tools/fuzzers/prjbureau/dbdiff.py .worktrees/prjbureau/atf1508as/databas
   fuzzer). **Do not commit a database written by a validation run.** Copy results out
   (`cp database.json .scratch/prjbureau-explore/runs/database.tt2-<DEV>.json`) and
   `git checkout database.json` before committing code.
-* Only the container's own wine prefix is used (`.scratch/prjbureau-explore/home/.wine_atf`); one
-  container at a time. If a run must be stopped, stop the `docker run` client *and* the container
-  (`docker stop <id>` by id: a killed client leaves the container running).
+* prjbureau's toolchain uses its own wine prefix under `$HOME` (in the dev image
+  `.scratch/docker/home/.wine_atf`); one run at a time. If a run must be stopped, stop the
+  `docker run` client *and* the container (`docker stop <id>` by id: a killed client leaves the
+  container running).
 
 ## The cache
 

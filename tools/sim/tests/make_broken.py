@@ -16,11 +16,11 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 from simlib import sim_bin  # noqa: E402
 import mutate  # noqa: E402
 
-def addresses(dev, mc):
-    """PT row start addresses of `mc`, via the mcbit_addr example (prints PT row starts with 'PT')."""
-    out = subprocess.run([os.path.join(os.path.dirname(sim_bin()), 'examples', 'mcbit_addr'), dev, str(mc), 'PT'],
-                         capture_output=True, text=True, check=True).stdout.split()
-    return [int(x) for x in out]
+def addresses(fam, mc):
+    """PT row start addresses of `mc`, PT1 to PT5, from `atf15xx-sim fuses` (lines `pt ADDR MC K`)."""
+    out = subprocess.run([sim_bin(), 'fuses', fam], capture_output=True, text=True, check=True).stdout
+    rows = {int(k): int(addr) for addr, m, k in re.findall(r'^pt (\d+) (\d+) (\d)$', out, re.M) if int(m) == mc}
+    return [rows[k] for k in range(1, 6)]
 
 
 def pts_of(eq, mc):

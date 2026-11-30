@@ -35,7 +35,7 @@ about one write in fifty (it sampled the bus in the strobe's switching transient
 ```
 atf15xx-tool build examples/spi/rtl/spi_master.v \
     examples/spi/atf1508as/spi.v --top spi -c examples/spi/atf1508as/spi.acf -o .scratch/examples/spi-atf1508as
-tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/spi-atf1508as/spi.jed --device ATF1508AS-PLCC84 \
+python3 tools/sim/equiv.py .scratch/examples/spi-atf1508as/spi.jed --device ATF1508AS-PLCC84 \
     --verilog examples/spi/rtl/spi_master.v examples/spi/atf1508as/spi.v --top spi \
     --fit .scratch/examples/spi-atf1508as/spi.fit
 ```

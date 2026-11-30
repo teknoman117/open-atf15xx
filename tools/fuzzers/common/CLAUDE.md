@@ -2,7 +2,8 @@
 
 * **One wine job per prefix at a time.** ATMISP (`atmisp_oracle.py`) opens a wine virtual
   desktop; two runs on one prefix interfere. Check with `pgrep -fa 'wine|ATMISP|fit15|drive.exe'` first.
-  The container has its own prefix, so a container job and a host job may run together.
+  `fit.sh` uses its own prefix (`.scratch/wine`; `.scratch/docker/wine` in the dev image), so a
+  `fit.sh` job and an ATMISP job in `~/.wine32` may run together.
 * **Fitters must not share a directory.** The vendor fitter writes temporary files with fixed
   names into its own directory; concurrent fitters there corrupt about 1 result in 400, silently.
   `fitter_oracle.run_batch(workers=8)` shares one directory: re-run anything surprising with

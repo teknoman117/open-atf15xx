@@ -95,6 +95,14 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-11-30** (branch `retire-wrappers`) — `tools/silicon/check.sh` without Docker: it builds
+  with the host's Yosys (0.69) and proves with the host's Yosys and Verilator. First run: 16 of 19,
+  `voe1` and `fold4` only BOUNDED 0 (the harness did not take newer ABC's answer for latch-free
+  miters, fixed: log 04) and the Verilog-flow check (`vcount`'s clock line, below). Second run:
+  **18 of 19**, all 8 images PROVEN, every bench experiment right, the lender negative control
+  as expected; the one failure again `vcount` (a separate run of `exp_verilog.py` just before:
+  `vblink` 33.3 Hz, `vcount` 0 of 500 wrong).
+
 * **2026-11-30** — **Periodic silicon check of `main` (243cda2)**, at the user's request, now one
   command: `tools/silicon/check.sh` builds every bench design with the current tools (Verilog
   through the Yosys flow, `vblink` with `--fmax 66.6`; `.tt2` through the fitter, `inreg_cascade`

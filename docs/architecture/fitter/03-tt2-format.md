@@ -4,14 +4,14 @@
 `fit1508`: a Berkeley PLA (espresso) file with CUPL-specific `#$` header lines and dotted signal
 suffixes. This chapter is the normative definition of the format as our tools read and write it.
 Its canonical implementation is the crate **`atf15xx-tt2`** (`Tt2::parse`, `Tt2::to_bytes`,
-`Tt2::check`; CLI `atf15xx-tt2`, F3.8). The fitter reads `.tt2` only through that crate.
+`Tt2::check`, F3.8). The fitter reads `.tt2` only through that crate.
 
 Evidence:
 * *oracle-verified* (CUPL as the oracle): the canonical layout (F3.6) reproduces, byte for byte,
   all 5 files CUPL 5.0a wrote for the user's designs (`~/Projects/pld/cpld/*/*.tt2`: `spi`,
   `input`, `rpi-pico-8088`, `motioncontroller`, `system-controller`) and all 190 it wrote for the
   WinCUPL sample designs retargeted to five ATF150x devices (`tools/fuzzers/fitter-samples`;
-  2026-11-29, `atf15xx-tt2 check --canonical`).
+  2026-11-29, with the crate's former `check --canonical` command).
 * *oracle-verified* (vendor fitter as the oracle): the vendor fitters accept files in this layout
   without CUPL's comment lines (every experiment of `tools/fuzzers/`, written by
   `tools/fuzzers/common/tt2gen.py`; the 95 committed vectors in `atf15xx-fit/tests/vectors/` are
@@ -182,7 +182,7 @@ The writer (`Tt2::to_bytes`, `Display`) emits exactly this, with CRLF after ever
 The counts are written from the contents. Labels are written in canonical spelling (upper-case
 suffix), declarations always with their sign. So `write(parse(f)) == f` for every CUPL file, and
 `parse(write(t)) == t` for every `Tt2` value. A file in another layout reads to the same value
-as its canonical form (`atf15xx-tt2 fmt` rewrites it).
+as its canonical form (`Tt2::parse`, then `to_bytes`, rewrites it).
 
 `Tt2::new` starts a file the way CUPL does (`TOOL CUPL`, `TITLE`, `MODULE`, `JEDECFILE`,
 `DEVICE`, `.type f`, an all-`1` `.phase`); `add_property` inserts `PROPERTY` lines before the
@@ -208,14 +208,11 @@ columns in the order of their label text, one output label per function.
 
 ## F3.8 Tools
 
-```
-atf15xx-tt2 check FILE…  [--canonical]   # parse + F3.5 rules; says whether the file is canonical
-atf15xx-tt2 fmt FILE [-o OUT]            # rewrite in the canonical layout
-atf15xx-tt2 info FILE                    # device, properties, each pin/node with its functions
-```
-
-`check` exits 1 if a file has an error (or, with `--canonical`, is not canonical), 2 on an
-unreadable file. `tools/fuzzers/common/tt2gen.py` writes the canonical layout for experiments.
+The crate `atf15xx-tt2` is a library (its command line was retired 2026-11-30): `Tt2::parse`,
+`Tt2::to_bytes` (the canonical layout) and `Tt2::check` (the F3.5 rules), used by the fitter to
+import and export netlists. The test `committed_vectors_are_canonical` keeps every committed
+vector in the canonical layout. `tools/fuzzers/common/tt2gen.py` writes the canonical layout for
+experiments.
 
 ## Minimal example
 

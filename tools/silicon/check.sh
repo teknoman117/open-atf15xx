@@ -6,20 +6,20 @@
 # lender-cell test, its negative control (one fuse flipped: must fail) and the test again, which
 # leaves a correct image on the chip. Prints one line per check and a summary; exit 1 if any failed.
 #   tools/silicon/check.sh            (from anywhere; the bench at /dev/ttyACM0, BENCH_PORT to change)
-# Needs Docker (Yosys, the equivalence checker), OpenOCD and the bench (tools/silicon/README.md).
+# Needs Yosys (0.33 to 0.71) and iverilog or Verilator for the equivalence checks, OpenOCD and the
+# bench (tools/silicon/README.md).
 set -u
 cd "$(dirname "$0")/../.."
 S=.scratch/silicon; mkdir -p $S
 cargo build --release -q || exit 2          # fit, svf, jtag-guard (program.sh), atf15xx-sim
 cargo build -q -p atf15xx-tool || exit 2    # the bench scripts' sample / seq (target/debug)
 # Verilog designs through the Yosys flow (vblink timing-driven: it runs from the 66.6 MHz GCLK1)
-docker/yosys/run.sh bash -c 'cargo build --release -q -p atf15xx-tool || exit 2
-  for n in vblink vcount vcnt40 vxor voe1; do
-    extra=""; [ $n = vblink ] && extra="--fmax 66.6"
-    .scratch/target-yosys/release/atf15xx-tool build tools/silicon/designs/$n.v --top $n \
-      -d ATF1508AS-PLCC84 $extra -o .scratch/silicon/$n --timestamp X > .scratch/silicon/$n.log 2>&1 \
-      || echo "build $n: FAIL (.scratch/silicon/$n.log)"
-  done' || exit 2
+for n in vblink vcount vcnt40 vxor voe1; do
+  extra=(); [ $n = vblink ] && extra=(--fmax 66.6)
+  target/release/atf15xx-tool build tools/silicon/designs/$n.v --top $n \
+    -d ATF1508AS-PLCC84 "${extra[@]}" -o $S/$n --timestamp X > $S/$n.log 2>&1 \
+    || echo "build $n: FAIL ($S/$n.log)"
+done
 # .tt2 designs through the fitter (inreg_cascade packs its input register: input_registers=on)
 for n in inreg_cascade fold3 fold4; do
   mkdir -p $S/$n; set=(); [ $n = inreg_cascade ] && set=(--set input_registers=on)
@@ -33,7 +33,7 @@ note() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((
 for n in vblink vcount vcnt40 vxor voe1 inreg_cascade fold3 fold4; do
   case $n in inreg_cascade|fold3|fold4) src=(--tt2 tools/silicon/designs/$n.tt2);;
                                        *) src=(--verilog tools/silicon/designs/$n.v --top $n);; esac
-  g=$(timeout 600 tools/sim/run.sh python3 tools/sim/equiv.py $S/$n/$n.jed --device P1508C84 "${src[@]}" \
+  g=$(timeout 600 python3 tools/sim/equiv.py $S/$n/$n.jed --device P1508C84 "${src[@]}" \
       --fit $S/$n/$n.fit --budget 120 --work .scratch/sim/silicon_$n 2>&1 | grep -oE 'GUARANTEE: [A-Z]+( [0-9]+)?')
   [ "$g" = "GUARANTEE: PROVEN" ]; note $? "prove $n ($g)"
 done

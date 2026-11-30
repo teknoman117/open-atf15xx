@@ -6,7 +6,8 @@
 #
 # Sources: $PLD_DIR (default ~/Projects/pld/cpld) for the designs with recorded vendor output,
 # .scratch/user2 for the ones the fitter workstream compiled with CUPL + the vendor fitter.
-# Files are copied to .scratch/sim/real/NAME/ because the container only sees the repository.
+# Files are copied to .scratch/sim/real/NAME/, inside the checkout, so that the dev image (which
+# sees only the mounted checkout) can read them too.
 # The --assume constraints exclude input combinations under which the design itself has a
 # combinational loop through its own bidirectional pins (see docs/architecture/sim/03-equivalence.md);
 # they are protocol facts of the boards (an 8088/8051 never asserts ALE with RD, or RD with WR).
@@ -23,7 +24,7 @@ design() {   # LABEL SOURCE-DIR NAME [check_design/equiv options]
         if [ -f "$dir/$name.$ext" ]; then cp "$dir/$name.$ext" "$DST/$label/"; fi
     done
     if [ ! -f "$DST/$label/$name.tt2" ]; then echo "SKIP $label: no $dir/$name.tt2"; return 0; fi
-    tools/sim/run.sh python3 tools/sim/check_design.py "$DST/$label/$name" --work ".scratch/sim/designs/$label" "$@" || true
+    python3 tools/sim/check_design.py "$DST/$label/$name" --work ".scratch/sim/designs/$label" "$@" || true
 }
 
 ONLY="$*"

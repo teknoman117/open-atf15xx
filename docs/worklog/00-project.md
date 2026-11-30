@@ -87,6 +87,35 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
 
 ## Journal
 
+* **2026-11-30** (branch `retire-wrappers`) — Docker wrappers retired, prjbureau over HTTPS,
+  `atf15xx-tt2` a library, crate examples trimmed (user requests: "convert them and retire old
+  wrappers. switch to https for prjbureau. also retire the atf15xx-tt2 cli … consider retiring
+  any … unneeded rust examples inside crates").
+  * The wrappers `docker/run.sh`, `docker/yosys/run.sh`, `docker/prjbureau/run.sh`,
+    `tools/sim/run.sh` and the four images under `docker/` are gone. Scripts call the tools from
+    the `PATH` (the Rust ones through `$CARGO_TARGET_DIR`) and run unchanged on the host or in the
+    dev image: the root `Dockerfile`'s target `dev` (the toolchain plus Rust, Verilator 5.054,
+    iverilog, z3, boolector, prjbureau's Python packages, wine; its state in `.scratch/docker/`,
+    the vendor fitters mounted at `/vendor`). Old → new: `tools/sim/run.sh python3 X` →
+    `python3 X`; `docker/yosys/run.sh cargo run -p atf15xx-tool -- build` →
+    `target/release/atf15xx-tool build`; `docker/prjbureau/run.sh X` → `X` with the host's wine,
+    or `docker run … -v FITTERS:/vendor:ro open-atf150x-dev X`. Script changes: `fit.sh` defaults
+    (`/vendor` or `~/.wine32`'s Fitters; a private prefix `.scratch/wine`); `sdf_corpus.sh`,
+    `check_corpus.sh`, `v2jed.sh` checkout-relative; `verify_tt2.py` honours `CARGO_TARGET_DIR`;
+    `check.sh`, `run_tests.sh` call the tools directly; the harness changes are in log 04.
+    Work-log entries keep the commands of their time.
+  * Checked: the vendor fitter through `fit.sh` on the host (no settings) and in the dev image
+    (`/vendor` mounted) both reproduce a recorded conformance vector (0 differences); dev image:
+    `equiv.py` PROVEN on `tribus`, the harness suite 6 ok (6 skipped, inputs absent);
+    host: `cargo test` 90 passed, the silicon check (results in log 06).
+  * `.gitmodules`: the fork over HTTPS (anonymous clones work, checked with `git ls-remote`);
+    pushes over SSH through the submodule's `pushurl`.
+  * `atf15xx-tt2` is a library: its command line removed (the canonical layout of the committed
+    vectors stays a test, `committed_vectors_are_canonical`); spec F3.8.
+  * Crate examples: `jed_rewrite` removed (`atf15xx-tool config show`, then `config build -d`,
+    reproduces our layout byte for byte), `mcbit_addr` removed (`make_broken.py` reads the PT rows
+    from `atf15xx-sim fuses`); `oe_scan` kept (the only way to reproduce spec F2.3.2's scan).
+
 * **2026-11-30** — README layout (user request: the README shows the single-command flow, not
   the synthesis/fit separation; "just give the atf15xx-tool build version and the programming
   instructions. more detailed usage should go in crate specific readmes"; and "don't place inline

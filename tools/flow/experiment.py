@@ -1,6 +1,6 @@
 """Parameter study of the open flow: the Yosys logic mapping (--map), --max-products and toggle
 recovery, measured as fit success and macrocells used on every test design.
-  tools/sim/run.sh python3 tools/flow/experiment.py [--parts P ...] [--out .scratch/flow/exp]
+  python3 tools/flow/experiment.py [--parts P ...] [--out .scratch/flow/exp]
 Writes <out>/experiment.md. No equivalence checking (corpus.py does that for the defaults).
 """
 import argparse, glob, os, re, subprocess, sys

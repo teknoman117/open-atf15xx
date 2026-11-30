@@ -1,7 +1,7 @@
 # 06 — Time-bounded comparison with Verilator, state injection and guarantee levels
 
 Driver: `tools/sim/vcompare.py` (standalone) or `equiv.py --sim-engine verilator` (as an engine).
-Tool: Verilator **5.054** built from source in `docker/sim/Dockerfile` (tag `v5.054`, commit
+Tool: Verilator **5.054** built from source in the root `Dockerfile`'s target `dev` (tag `v5.054`, commit
 `bbb60a403932a9f695cb6ff001ceb73de6ad9234`, checked at build time).
 
 ## T1 Why

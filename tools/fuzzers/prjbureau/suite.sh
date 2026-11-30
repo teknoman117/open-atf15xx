@@ -1,6 +1,8 @@
 #!/bin/sh
 # Run prjbureau's fuzzers on a worktree, for the given devices only.
-#   docker/prjbureau/run.sh sh tools/fuzzers/prjbureau/suite.sh /work/.worktrees/prjbureau/<branch> ATF1502AS [DEVICE...]
+#   sh tools/fuzzers/prjbureau/suite.sh .worktrees/prjbureau/<branch> ATF1502AS [DEVICE...]
+# Needs wine and prjbureau's Python packages (bitarray): the dev image has them (root Dockerfile,
+# target `dev`), run from the checkout mounted at /work.
 # Environment: FUZZERS (default: all of fuzzers/0*/fuzzer.py, 000-init excepted),
 #              PRJBUREAU_JOBS (parallel fitters for prefetching fuzzers; default 1).
 # The worktree's database.json is rewritten (000-init, then trimmed to DEVICES, then every fuzzer);

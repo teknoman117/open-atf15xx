@@ -193,8 +193,8 @@ place-and-route.") ran these script labels:
 
 ## 6. Rebuilding `abc -sop` on Yosys v0.71 (no patches)
 
-Everything `abc -sop` used except the option itself is still in v0.71. This script was run in
-the pinned image (`docker/yosys/run.sh`, Yosys 0.71 `b4c586fd3`) on an 8-bit loadable counter with
+Everything `abc -sop` used except the option itself is still in v0.71. This script was run with
+the pinned Yosys 0.71 `b4c586fd3` (then the `docker/yosys` image, now the root `Dockerfile`) on an 8-bit loadable counter with
 enable and a terminal-count output:
 
 ```
@@ -260,8 +260,8 @@ LAB, 16 MCs per LAB, D/T/latch macrocell with an XOR, PT clock/reset/OE):
 
 * *Possible:* v0.68 (`38e001a6ff74ca434bf4cc02c053f53619160ab0`, 2026-08-05) is the last release
   with `abc -sop`, `synth_coolrunner2` and `synth_greenpak4`. v0.67 is the last with `flowmap` and
-  `abc -fast`. v0.68 already builds with CMake, so `docker/yosys/Dockerfile` would only need
-  different `YOSYS_TAG`/`YOSYS_COMMIT` arguments. Our flow already supports `--map abc-sop` for it
+  `abc -fast`. v0.68 already builds with CMake, so the root `Dockerfile`'s Yosys stage would
+  only need different `YOSYS_TAG`/`YOSYS_COMMIT` arguments. Our flow already supports `--map abc-sop` for it
   (`atf15xx-yosys/src/flow.rs`).
 * *Cost:* a second image, or a downgrade that loses the 0.69 to 0.71 fixes (e.g. the 0.71
   casez/priority-case OOM fix). Our plugin (`tools/yosys-plugin`) is written against the 0.71 API
@@ -294,7 +294,6 @@ gh api repos/YosysHQ/yosys/issues/6103/comments --jq '.[] | "\(.user.login): \(.
 ```
 
 The §6 scripts were kept in `external/yosys/.scratch-cpld/` (`sop71.ys`, `eq.ys`, `eqc.ys`, `ctr.v`;
-scratch, git-ignored). Run: `docker/yosys/run.sh sh -c 'cd external/yosys/.scratch-cpld && yosys -q
-sop71.ys && yosys eq.ys | grep SUCCESS'`. The full script text is in §6 above. `eq.ys` reads
+scratch, git-ignored). Run, in that directory: `yosys -q sop71.ys && yosys eq.ys | grep SUCCESS`. The full script text is in §6 above. `eq.ys` reads
 `ctr.v` and the written `sop71_out.il` (from `write_rtlil`), techmaps the `$sop` cells, builds
 `miter -equiv -flatten -make_assert gold gate miter`, flattens, and runs the `sat` line quoted in §6.

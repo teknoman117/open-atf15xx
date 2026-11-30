@@ -1,4 +1,5 @@
-"""Shared helpers for tools/sim/ (run inside the open-atf150x-sim container: tools/sim/run.sh)."""
+"""Shared helpers for tools/sim/: the Rust tools, built on demand into $CARGO_TARGET_DIR (default
+target/)."""
 import os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))

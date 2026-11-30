@@ -73,4 +73,5 @@ target/release/fit1508 design.tt2 -device P1508C84 -preassign keep -JTAG on -log
 
 * `cargo test -p atf15xx-fit`: unit tests, `tests/conformance.rs` (95 synthetic designs, fuses and
   checksum identical to the vendor's) and the feature tests (`tests/*.rs`)
-* `cargo run --example jed_rewrite -- FILE.jed...`: rewrite JEDs in our layout (fuses kept)
+* `cargo run --release -p atf15xx-fit --example oe_scan -- FILE.jed... > scan.tsv`: the macrocells
+  with OE code 7 and their PT5 routing (the evidence for spec F2.3.2's reading of OE code 7)

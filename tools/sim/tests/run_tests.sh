@@ -1,10 +1,10 @@
 #!/bin/sh
 # Time-bounded equivalence tests (tools/sim/vcompare.py and equiv.py --sim-engine verilator).
 #
-#   tools/sim/tests/run_tests.sh [BUDGET]        (default 60 s per check; run on the host)
+#   tools/sim/tests/run_tests.sh [BUDGET]        (default 60 s per check)
 #
-# Each check must finish within BUDGET (+15 s slack for container start) and give the expected
-# verdict. Inputs:
+# Needs Yosys and Verilator on the PATH (the host's, or the dev image's: root Dockerfile, target
+# `dev`). Each check must finish within BUDGET (+15 s slack) and give the expected verdict. Inputs:
 #   * tools/sim/tests/counter64.v (64-bit counter), built with the open flow (atf15xx-yosys) into
 #     .scratch/sim/tests/flow/ if missing;
 #   * the user's blink.v (28-bit counter) from $PLD_XILINX (default ~/Projects/pld/cpld/xilinx),
@@ -22,18 +22,21 @@ mkdir -p $T
 X=${PLD_XILINX:-$HOME/Projects/pld/cpld/xilinx}
 [ -f $T/blink.v ] || cp "$X/xc9572xl-blink/blink.v" $T/blink.v
 C=$T/flow/counter64-ATF1508AS-PLCC84; BL=$T/flow/blink-ATF1508AS-PLCC84
-[ -f $C/counter64.jed ] || docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out $T/flow \
+[ -f $C/counter64.jed ] || python3 tools/flow/corpus.py --stage build --out $T/flow \
     --only counter64 --device ATF1508AS-PLCC84 --extra tools/sim/tests/counter64.v=ATF1508AS-PLCC84 >/dev/null
-[ -f $BL/blink.jed ] || docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out $T/flow \
+[ -f $BL/blink.jed ] || python3 tools/flow/corpus.py --stage build --out $T/flow \
     --only blink --device ATF1508AS-PLCC84 --extra $T/blink.v=ATF1508AS-PLCC84 >/dev/null
-[ -f $T/counter64_broken.jed ] || tools/sim/run.sh python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --mc 13 -o $T/counter64_broken.jed
-[ -f $T/blink_broken.jed ] || tools/sim/run.sh python3 tools/sim/tests/make_broken.py $BL/blink.jed --device P1508C84 --mc 63 -o $T/blink_broken.jed
+[ -f $T/counter64_broken.jed ] || python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --mc 13 -o $T/counter64_broken.jed
+[ -f $T/blink_broken.jed ] || python3 tools/sim/tests/make_broken.py $BL/blink.jed --device P1508C84 --mc 63 -o $T/blink_broken.jed
 cp $C/counter64.map.json $T/counter64_broken.map.json; cp $BL/blink.map.json $T/blink_broken.map.json
 bad=0
 check() {   # NAME EXPECT(regex on the GUARANTEE/verdict line) TOOL ARGS...
     name=$1; expect=$2; tool=$3; shift 3
+    # the checks of recorded vendor fits need their inputs (tools/sim/run_designs.sh and the
+    # vendor fit of blink.v, docs/worklog/04-simulator.md): without them, a skip, not a failure
+    if [ ! -f "$1" ]; then printf '%-26s %-5s %4ss  %s\n' "$name" skip 0 "no $1"; return; fi
     s=$(date +%s)
-    out=$(tools/sim/run.sh sh -c "export SIM_NO_BUILD=1; python3 tools/sim/$tool \"\$@\" --budget $B --work $T/w_$name" sh "$@" 2>&1)
+    out=$(SIM_NO_BUILD=1 python3 tools/sim/$tool "$@" --budget $B --work $T/w_$name 2>&1)
     t=$(( $(date +%s) - s ))
     line=$(echo "$out" | grep -E '^GUARANTEE:|^vcompare ' | tail -1)
     if echo "$line" | grep -qE "$expect" && [ $t -le $((B + 15)) ]; then r=ok; else r=WRONG; bad=1; fi

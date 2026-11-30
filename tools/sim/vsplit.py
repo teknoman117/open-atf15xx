@@ -27,11 +27,10 @@ inputs are dropped.
 import argparse, json, os, re, subprocess, sys
 
 
-# The elaborating Yosys: the flow's pinned one (docker/yosys, in the sim image at /opt/yosys-elab),
-# so gold and atf15xx-yosys read Verilog alike (async-reset latches, tri-states); $ATF_ELAB_YOSYS
-# overrides, plain `yosys` otherwise.
-ELAB_YOSYS = os.environ.get('ATF_ELAB_YOSYS') or (
-    '/opt/yosys-elab/bin/yosys' if os.path.exists('/opt/yosys-elab/bin/yosys') else 'yosys')
+# The elaborating Yosys: the one on the PATH, as atf15xx-tool build uses it, so gold and the flow
+# read Verilog alike (async-reset latches, tri-states; the dev image's is the flow's pinned one);
+# $ATF_ELAB_YOSYS overrides.
+ELAB_YOSYS = os.environ.get('ATF_ELAB_YOSYS') or 'yosys'
 
 
 def sanitize(n):

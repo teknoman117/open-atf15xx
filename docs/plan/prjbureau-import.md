@@ -22,7 +22,7 @@ The build fails if the submodule is not checked out (`git submodule update --ini
 
 ## 2. The pinned version
 
-`external/prjbureau` is the user's fork (`git@github.com:teknoman117/prjbureau.git`), pinned at
+`external/prjbureau` is the user's fork (`https://github.com/teknoman117/prjbureau.git`), pinned at
 branch `atf1508as` (`e634784`, recorded in `.gitmodules`): upstream's 1502/1504 data unchanged
 (upstream `8b8a971`), plus the ATF1508AS entry produced by prjbureau's own fuzzers with the
 WinCUPL fitter through TT2 (`tools/fuzzers/prjbureau`; pending upstream). It is the only commit

@@ -7,8 +7,9 @@ See README.md for what this derives and how. Read `../common/CLAUDE.md` first.
 * Needs the fitter-experiment corpus in `.scratch/oracle/{feat,fold}` (`../fitter-macrocell`, `../fitter-foldback`) and,
   optionally, the user's designs in `.scratch/sim/user`. Output: `.scratch/timing/corpus`
   (override with `OUT=`).
-* Runs inside the `open-atf150x-prjbureau` container with its own wine prefix; the vendor fitters
-  are mounted read-only from the user's WinCUPL installation (`VENDOR_DIR`). One fitter at a time.
+* Runs the vendor fitters under wine through `../common/fit.sh` (on the host, or in the dev image
+  with the user's WinCUPL `Fitters` directory mounted read-only at `/vendor`), in a private wine
+  prefix. One fitter at a time.
 * The datasheets are Microchip's documents: keep the PDFs and their text in `.scratch/timing/`,
   never in the repository. `derive_timing.py` reads only their AC-characteristics rows; check its
   parse when a datasheet revision changes (a row with an unexpected number count is skipped, and

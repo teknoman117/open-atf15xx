@@ -1,7 +1,9 @@
 # Our prjbureau branches (pull-request candidates)
 
 [prjbureau](https://github.com/whitequark/prjbureau) (0BSD) is the submodule `external/prjbureau`,
-cloned from the user's fork `git@github.com:teknoman117/prjbureau.git` and pinned at the fork's
+cloned from the user's fork `https://github.com/teknoman117/prjbureau.git` (HTTPS since 2026-11-30, so a
+plain clone works; push over SSH with `git -C external/prjbureau remote set-url --push origin
+git@github.com:teknoman117/prjbureau.git`) and pinned at the fork's
 branch `atf1508as` (which atf15xx-arch's 1508 tables are generated from). In the submodule, `origin` is the fork
 and `upstream` is whitequark's repository (push URL disabled). Every change lives on a topic branch
 based on upstream `main` (stacked only where a change needs another one), so that each can be

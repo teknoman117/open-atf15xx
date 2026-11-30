@@ -11,11 +11,11 @@ where it runs on the bench, the tooling to exercise it.
 | [`motioncontroller/`](motioncontroller/) | ATF1504AS-PLCC44 | the user's `atf1504as-motioncontroller` CUPL design: an 8051-bus peripheral with address latch, input-change and quadrature flags, a 12 MHz → 50 Hz timebase and 8 outputs; pins as `LOC` attributes |
 
 Build any of them with `atf15xx-tool build ...` (each README has the exact line); the outputs
-are `.jed`, `.svf`, `.fit`, `.pin`, `.map.json` and a timing report. `build` runs Yosys: in this
-repository, run the command in the pinned Yosys image, e.g.
+are `.jed`, `.svf`, `.fit`, `.pin`, `.map.json` and a timing report. `build` runs the Yosys on
+the `PATH` (or use the toolchain image, see the top-level README), e.g.
 
 ```
-alias atf15xx-tool='docker/yosys/run.sh cargo run -q --release -p atf15xx-tool --'
+alias atf15xx-tool='cargo run -q --release -p atf15xx-tool --'
 atf15xx-tool build examples/spi/rtl/spi_master.v examples/spi/atf1508as/spi.v --top spi \
     -c examples/spi/atf1508as/spi.acf -o .scratch/examples/spi-atf1508as
 ```

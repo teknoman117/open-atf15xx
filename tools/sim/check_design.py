@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a CUPL design's vendor JED and our fitter's JED against its .tt2 (equiv.py, both ways).
 
-  tools/sim/run.sh python3 tools/sim/check_design.py DIR/NAME [--no-vendor] [--no-ours] [equiv.py options]
+  python3 tools/sim/check_design.py DIR/NAME [--no-vendor] [--no-ours] [equiv.py options]
 
 DIR/NAME.tt2 is the source (or --verilog FILE --top T: the Verilog the .tt2 was made from). If DIR/NAME.jed and DIR/NAME.fit exist (vendor fitter output), the
 vendor JED is checked with the vendor pin placement. Our fitter (fit150x) is then run on

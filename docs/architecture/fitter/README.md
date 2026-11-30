@@ -29,7 +29,7 @@ Implementation:
 * `tools/fuzzers/` — the experiments (one workflow per fact), `tools/fuzzers/common/fitter_oracle.py`,
   `tt2gen.py` (oracle wrapper) and `tools/fuzzers/fitter-conformance/verify_tt2.py` (conformance harness).
 
-Builds run in Docker (`docker/Dockerfile`, `docker/run.sh cargo build --release --workspace`).
+Build: `cargo build --release --workspace` (or the root `Dockerfile`).
 
 ## Prior art and licences
 

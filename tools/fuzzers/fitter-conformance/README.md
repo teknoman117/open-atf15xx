@@ -17,7 +17,7 @@ mismatching fuse.
 ```
 cargo build --release -p atf15xx-fit
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py --bin-dir $PWD/target/release .scratch/oracle/feat .scratch/oracle/ptcol2 .scratch/oracle/pinroles
-docker/prjbureau/run.sh sh tools/fuzzers/fitter-conformance/vendor_oracle.sh .scratch/flow/corpus/<NAME-PART>
+sh tools/fuzzers/fitter-conformance/vendor_oracle.sh .scratch/flow/corpus/<NAME-PART>
 ```
 
 `--bin-dir` must be absolute (the comparison runs in a scratch directory).
@@ -40,9 +40,9 @@ cascade helpers out and took the vendor's own figure, which counts differently. 
 the vendor fitting the same `.tt2`): default builds 12 fewer, 23 the same, none worse (487 vs 518);
 `--optimize density` builds 14 fewer, 21 the same, none more (470 vs 497); all PROVEN.
 ```
-docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out /work/.scratch/flow/density -- --optimize density
-docker/prjbureau/run.sh tools/fuzzers/fitter-conformance/vendor_oracle.sh $(ls -d .scratch/flow/density/*-*)
-tools/sim/run.sh python3 tools/flow/corpus.py --stage check --out /work/.scratch/flow/density
+python3 tools/flow/corpus.py --stage build --out .scratch/flow/density -- --optimize density
+tools/fuzzers/fitter-conformance/vendor_oracle.sh $(ls -d .scratch/flow/density/*-*)
+python3 tools/flow/corpus.py --stage check --out .scratch/flow/density
 python3 tools/fuzzers/fitter-conformance/coverage.py --flow .scratch/flow/density --density
 ```
 

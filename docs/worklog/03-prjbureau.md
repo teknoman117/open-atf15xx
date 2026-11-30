@@ -43,6 +43,12 @@ Reproduce: see `docs/prjbureau/README.md` §2 and §4 (`docker/prjbureau/run.sh 
 
 ## Journal
 
+* **2026-11-30** — The submodule URL is HTTPS (`https://github.com/teknoman117/prjbureau.git`), so
+  a clone of this repository fetches it without GitHub credentials (`git ls-remote` checked);
+  pushes to the fork keep SSH through `pushurl`. The prjbureau image and `docker/prjbureau/run.sh`
+  are retired: the fuzzers run with the host's wine and Python packages, or in the dev image (the
+  root `Dockerfile`'s target `dev`: Python 3 + bitarray, wine 9.0), run from the checkout at `/work`.
+
 * **2026-11-25** — Submodule moved to the user's fork (`git@github.com:teknoman117/prjbureau.git`,
   remote `origin`; whitequark's repository is `upstream`, push disabled) and pinned at `atf1508as`
   (`e634784`); all seven topic branches pushed to the fork and tracked there, worktrees included.

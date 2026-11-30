@@ -23,7 +23,7 @@ F8, `docs/architecture/fitter/08-timing.md`). `atf15xx-sim`'s timing analyser re
 ## Run
 
 ```
-docker/prjbureau/run.sh sh tools/fuzzers/fitter-timing/sdf_corpus.sh       # ~15 min, ~260 fits
+sh tools/fuzzers/fitter-timing/sdf_corpus.sh       # ~15 min, ~260 fits
 cd .scratch/timing     # the datasheet texts: pdftotext -layout <datasheet>.pdf ATF15xxAS.txt
 python3 ../../tools/fuzzers/fitter-timing/derive_timing.py --corpus corpus \
     --datasheet 1502:7,10,25=ATF1502AS.txt --datasheet 1502:15,20=ATF1502ASV.txt \

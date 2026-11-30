@@ -129,7 +129,7 @@ yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf1
 ## Tests and debugging
 
 * `cargo test -p atf15xx-yosys`: unit tests
-* `tools/sim/run.sh python3 tools/flow/corpus.py`: end to end over `tests/designs/*.v` on the
+* `python3 tools/flow/corpus.py`: end to end over `tests/designs/*.v` on the
   ATF1502/1504/1508, each fit proven against its Verilog (see `tools/README.md`)
 * `ATF15XX_FLOW_DEBUG=1`: print the strategies, the per-cell covers and the optimisation decisions
 * `ATF15XX_FLOW_TRACE=CELL`: follow one cell through collapse

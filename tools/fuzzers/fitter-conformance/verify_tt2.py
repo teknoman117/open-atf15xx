@@ -82,8 +82,8 @@ def main():
     ap.add_argument('--json', help='write per-design results here')
     ap.add_argument('--hashes', help='write per-design hashes of our JED (or error) here')
     a = ap.parse_args()
-    bindir = a.bin_dir or next((d for d in (os.path.join(ROOT, '.scratch', 'target-docker', 'release'),
-                                            os.path.join(ROOT, 'target', 'release')) if os.path.exists(d)), None)
+    target = os.environ.get('CARGO_TARGET_DIR') or os.path.join(ROOT, 'target')
+    bindir = a.bin_dir or (os.path.join(target, 'release') if os.path.exists(os.path.join(target, 'release')) else None)
     stats = collections.defaultdict(collections.Counter)
     results = []
     hashes = []

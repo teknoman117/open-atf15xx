@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Co-simulate the Verilog emitted from a JED (iverilog) against the Rust cycle simulator.
 
-  tools/sim/run.sh python3 tools/sim/cosim.py [--device P1504C44] a.jed [b.jed ...]
-  tools/sim/run.sh python3 tools/sim/cosim.py --corpus
+  python3 tools/sim/cosim.py [--device P1504C44] a.jed [b.jed ...]
+  python3 tools/sim/cosim.py --corpus
 
 For every JED: `atf15xx-sim verilog` writes the model as Verilog, a generated testbench applies
 the same stimulus CSV that `atf15xx-sim run --stim` gets (one input change per step by
@@ -170,7 +170,7 @@ def cosim(jed, devname, steps, seed, work, burst=False, vcd=False, engine='iveri
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0],
-                                 epilog='Run inside the sim image: tools/sim/run.sh python3 tools/sim/cosim.py ...')
+                                 epilog='Needs Yosys and iverilog on the PATH (the dev image has both).')
     ap.add_argument('jeds', nargs='*', help='JED files')
     ap.add_argument('--device', help='device (default: from a sibling .args or .fit file)')
     ap.add_argument('--corpus', action='store_true', help='all JEDs in atf15xx-fit/tests/vectors')

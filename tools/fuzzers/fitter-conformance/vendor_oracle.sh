@@ -1,11 +1,12 @@
 #!/bin/sh
 # Oracle comparison: run the *vendor* fitter on the .tt2 that atf15xx-yosys wrote (--emit-tt2) for
 # each corpus run, so its result can be compared with ours (fit / macrocells / equivalence).
-#   docker/prjbureau/run.sh tools/fuzzers/fitter-conformance/vendor_oracle.sh [.scratch/flow/corpus/NAME-PART ...]
+#   tools/fuzzers/fitter-conformance/vendor_oracle.sh [.scratch/flow/corpus/NAME-PART ...]
+# (wine on the host, or the dev image with the fitters mounted at /vendor; see ../common/fit.sh)
 # Uses DIR/NAME.tt2 and DIR/NAME.vendor-cmd (the equivalent vendor command line, written by
 # atf15xx-tool build --emit-tt2 before fitting, also when our fit fails).
 # Writes DIR/vendor/NAME.{tt2,jed,fit} and DIR/vendor/status (exit code of the fitter).
-# The vendor binaries are mounted read-only from the host's WinCUPL install (never in the repo).
+# The vendor binaries come from the host's WinCUPL install (never in the repo).
 set -u
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 DIRS=${*:-$(ls -d "$ROOT"/.scratch/flow/corpus/*-*)}

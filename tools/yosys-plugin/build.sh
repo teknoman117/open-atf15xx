@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the ATF15xx Yosys plugin against the pinned Yosys (run inside docker/yosys/run.sh):
-#   docker/yosys/run.sh tools/yosys-plugin/build.sh    -> tools/yosys-plugin/atf15xx.so
+# Build the ATF15xx Yosys plugin against the installed Yosys (`yosys-config` on the PATH):
+#   tools/yosys-plugin/build.sh    -> tools/yosys-plugin/atf15xx.so
 # The pass and the RTLIL bridge live in atf15xx-yosys behind feature `yosys` (Rust + cxx, spec
 # F9.7); the static library is linked whole so that the pass's static registration object is kept.
 set -e

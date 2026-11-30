@@ -60,5 +60,5 @@
 ## L4 Environment
 
 * Yosys 0.33, ABC (yosys-abc), Icarus Verilog 12.0, Verilator 5.020 from Ubuntu 24.04 in the
-  `open-atf150x-sim` image (`docker/sim/Dockerfile`). SymbiYosys is not used (not packaged);
+  dev image (the root `Dockerfile`, target `dev`). SymbiYosys is not used (not packaged);
   the PDR/BMC/SAT calls are made directly.

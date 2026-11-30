@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Check that a fitted JED implements its source design: formal (Yosys + ABC PDR) and simulation (iverilog).
 
-  tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --tt2 design.tt2 [--fit design.fit]
-  tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --verilog src.v [more.v] --top T --fit design.fit
+  python3 tools/sim/equiv.py JED --device P1504C44 --tt2 design.tt2 [--fit design.fit]
+  python3 tools/sim/equiv.py JED --device P1504C44 --verilog src.v [more.v] --top T --fit design.fit
       (pins from the sources' LOC attributes, --acf design.acf, --fit and/or --pin PORT=N)
-  tools/sim/run.sh python3 tools/sim/equiv.py JED --device P1504C44 --gold-jed other.jed
+  python3 tools/sim/equiv.py JED --device P1504C44 --gold-jed other.jed
 
 The JED becomes "gate" Verilog (`atf15xx-sim verilog`); the source becomes "gold" Verilog with
 the same split pin interface (pN_in / pN_oe / pN_out, see docs/architecture/sim/02-verilog.md):
@@ -212,6 +212,16 @@ def abc_run(work, script, seconds, log):
     return out
 
 
+def miter_latches(work):
+    """The latch count of miter.aig (AIGER header `aig M I L O A`), None if unreadable."""
+    try:
+        with open(os.path.join(work, 'miter.aig'), 'rb') as f:
+            head = f.readline().split()
+        return int(head[3]) if len(head) >= 6 and head[0] in (b'aig', b'aag') else None
+    except (OSError, ValueError):
+        return None
+
+
 def formal(work, init_free, timeout, depth, B=None, engines=('dprove', 'pdr', 'bmc'), reuse=False):
     """Formal engines in order, all inside the budget B:
     1. ABC `dprove`: signal correspondence (scorr: proves register/signal equivalences of the two
@@ -249,6 +259,11 @@ def formal(work, init_free, timeout, depth, B=None, engines=('dprove', 'pdr', 'b
         out = abc_run(work, 'read_aiger miter.aig; strash; dprove -T %d' % max(1, int(t)), t, 'dprove.log')
         if re.search(r'Networks are equivalent', out):
             return 'PROVEN', 'signal correspondence + induction (ABC dprove)', None
+        # a combinational miter (no latches: a design without registers) is decided by SAT:
+        # newer ABC (Yosys 0.69, 0.71) prints UNSATISFIABLE for it, where PDR and BMC refuse
+        # combinational networks
+        if re.search(r'^UNSATISFIABLE', out, re.M) and miter_latches(work) == 0:
+            return 'PROVEN', 'combinational miter unsatisfiable (ABC dprove, SAT)', None
         f = failed(out, 'dprove')
         if f:
             return f
@@ -576,12 +591,14 @@ def main():
     ap.add_argument('--budget', type=float, default=600.0,
                     help='total wall-clock budget for all stages, s (default 600); formal gets at most --timeout and '
                          '70%% of what is left, simulation the rest')
-    ap.add_argument('--sim-engine', choices=['iverilog', 'verilator'], default='iverilog',
+    ap.add_argument('--sim-engine', choices=['iverilog', 'verilator'], default=None,
                     help='simulation engine: iverilog (--steps random steps) or verilator (tools/sim/vcompare.py: '
-                         'cycle budget, clock bursts, state injection)')
+                         'cycle budget, clock bursts, state injection); default iverilog if installed, else verilator')
     import vcompare
     vcompare.add_args(ap)
     a = ap.parse_args()
+    if a.sim_engine is None:
+        a.sim_engine = 'iverilog' if shutil.which('iverilog') else 'verilator'
     normalise_args(a, ap)
     work = a.work or os.path.join(ROOT, '.scratch', 'sim', 'equiv', os.path.splitext(os.path.basename(a.jed))[0])
     os.makedirs(work, exist_ok=True)
