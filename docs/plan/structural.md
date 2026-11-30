@@ -189,6 +189,34 @@ re-cut to ≤ 5 PTs or to fill 10), the 12-way mux, and the compares above 20 bi
 macrocell count it reaches can be checked against the per-design lower bound of E1's integer
 program.
 
+**First version (2026-11-29, branch `e5-mapper`, not merged).** `atf15xx-fit/src/cuts.rs`:
+priority cuts (K = 10, 8 per node) over the imported netlist's buried combinatorial nodes, truth
+tables through the node cone, Minato–Morreale ISOP of the function and its complement, cost =
+macrocells of the smaller (one per 5 PTs, infinite over the cell's product limit), area-flow
+cover from the roots (outputs, registers, nodes read by special functions or netlist foldbacks),
+the covers rebuilt from the cuts; `opt::collapse_limited` still runs after it. A strategy knob
+`cuts` in the search, forced on by `ATF_CUTS=1` (off by default: no result changes). Measured on
+the 15 test designs and the 22-bit compare, `--optimize density`, cuts forced on for every
+strategy vs off:
+
+| design | without | with cuts |
+|---|---|---|
+| 13 of the 15 test designs | n | the same macrocells and fmax |
+| `cmpwide` (20 bits), 1504 TQFP100 | 58 MCs, 25.6 MHz | 59, 29.4 MHz |
+| `cmpreg`, 1504 PLCC44 | 17, 55.6 MHz | 17, 38.5 MHz |
+| 22-bit compare, 1508 TQFP100 | 64, 38.5 MHz | 64, 23.8 MHz |
+| 22-bit compare, 1504 TQFP100 | fails | fails |
+
+On the 22-bit compare (gates) it keeps 20 of 107 nodes and estimates 66 macrocells for the 1504's
+64: the 44 input registers and 2 outputs leave 18, the cover needs 20. With the word-level netlist
+it keeps 27 of 34 (est. 72–74). What the first version lacks, in the order to try: (1) area
+recovery after area flow (exact local area, the standard second and third passes), (2) larger
+cuts at the compare's carry nodes (K = 12–16: the 2- and 3-bit pieces it finds waste half a
+macrocell each), (3) the cost of a cut's leaves to the block's UIM (40 inputs) and of special
+functions it changes, (4) a cover that may duplicate a cheap node into several readers instead of
+keeping it (area flow divides it by its fanout, the cover then keeps it whole), (5) checking the
+covers against E1's lower bound to know how far off they are.
+
 ## Summary
 
 | experiment | result | kept |

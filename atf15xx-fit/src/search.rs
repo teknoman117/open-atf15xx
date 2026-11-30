@@ -200,6 +200,9 @@ struct Strategy {
     /// The fitter's rescue (`Options::rescue`): the scanning goals' second pass over the
     /// strategies that ran out of macrocells or product terms.
     rescue: bool,
+    /// The E5 cut mapper (`cuts::map_cuts`, macrocell cost, area flow) instead of
+    /// `opt::collapse_limited`'s greedy inlining.
+    cuts: bool,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -229,6 +232,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         fold_one_level: false,
         pack_inputs: opts.pack_input_registers,
         rescue: false,
+        cuts: std::env::var_os("ATF_CUTS").is_some(),
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -342,7 +346,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     // every pass starts from
     let toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>> = std::cell::OnceCell::new();
     type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
-    let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool), Prefix>> = Default::default();
+    let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool), Prefix>> = Default::default();
     // different strategies often hand the fitter the same netlist (their knobs change nothing on
     // it): the fit of each distinct netlist (the full netlist and the one option that varies, as
     // the key) is computed once and reused; the fitter is deterministic and all strategies share
@@ -351,10 +355,11 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>> = Default::default();
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
-        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs, rescue } = st;
+        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs, rescue, cuts } =
+            st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
-        let key = (mp, toggles, enables, ties);
+        let key = (mp, toggles, enables, ties, cuts);
         let slot = prefix_cache
             .lock()
             .expect("prefix cache")
@@ -394,7 +399,17 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
                     eprintln!("trace {n} before collapse: data {:?} ce {:?}", cell.data, cell.ce);
                 }
             }
-            opt::collapse_limited(&mut d, mp, ties);
+            if cuts {
+                let r = crate::cuts::map_cuts(&mut d, &crate::cuts::CutOptions { max_products: mp, ..Default::default() });
+                if dbg {
+                    eprintln!("cuts: {r:?}");
+                }
+                log.push(format!("cut mapping: {} of {} nodes kept", r.nodes_after, r.nodes_before));
+                // what the cuts leave, the greedy inlining may still merge
+                opt::collapse_limited(&mut d, mp, ties);
+            } else {
+                opt::collapse_limited(&mut d, mp, ties);
+            }
             lap("collapse");
             if let Ok(n) = std::env::var("ATF15XX_FLOW_TRACE") {
                 if let Some(cell) = d.cell(&n) {

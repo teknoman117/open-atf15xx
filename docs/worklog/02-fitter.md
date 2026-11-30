@@ -107,6 +107,15 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `e5-mapper`, not merged) — **E5 started: a cut mapper with the
+  macrocell cost** (`atf15xx-fit/src/cuts.rs`, plan `docs/plan/structural.md` E5, where the
+  measurement table and the next steps are). Priority cuts (K 10, 8 per node), truth tables,
+  Minato–Morreale ISOP (tests: parity 8/64 products, majority 3, covers exact), cost in
+  macrocells, area-flow cover, covers rebuilt from the cuts; a search knob, forced by
+  `ATF_CUTS=1`, off by default. First result: on the test designs it matches the greedy collapse
+  (13 of 15 the same), costs fmax on two and a macrocell on `cmpwide`, and the 22-bit compare on
+  the 1504 still fails (cover estimated 66 macrocells for 64; 20 logic cells for 18 free).
+
 * **2026-11-29** (branch `errors`) — **Typed fit-failure reasons** (HANDOFF item 5, spec F9.9).
   Survey of the ~40 `Result<_, String>` functions in the library crates: their callers only print
   the error, except the fitter itself, whose retries parsed `FitError.msg`: `contains("foldback
