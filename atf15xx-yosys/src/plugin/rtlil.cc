@@ -19,7 +19,17 @@ namespace atf15xx {
 
 namespace {
 
+// Names: Yosys 0.71 interns them as fragments in the design (`twines()`), older versions as plain
+// IdStrings (ATF15XX_TWINES comes from build.rs, which looks at the headers).
+#ifdef ATF15XX_TWINES
 std::string uname(Design *d, IdString id) { return d->twines().unescaped_str(id); }
+std::string id_str(Design &d, IdString id) { return d.twines().str(id); }
+IdString id_add(Design &d, const std::string &s) { return d.twines().add(s); }
+#else
+std::string uname(Design *, IdString id) { return RTLIL::unescape_id(id); }
+std::string id_str(Design &, IdString id) { return id.str(); }
+IdString id_add(Design &, const std::string &s) { return IdString(s); }
+#endif
 
 Kv kv(Design *d, IdString key, const Const &v) {
     Kv r;
@@ -195,7 +205,7 @@ size_t canonical_names(Design &design) {
         std::vector<Wire *> wires(m->wires().begin(), m->wires().end());
         for (auto w : wires) {
             if (w->has_attribute(ID::src)) w->set_src_attribute(fix(w->get_src_attribute()));
-            std::string name = design.twines().str(w->name);
+            std::string name = id_str(design, w->name);
             if (name[0] == '$' && name.find(dir) != std::string::npos) {
                 m->rename(w, fix(name));
                 n++;
@@ -204,14 +214,14 @@ size_t canonical_names(Design &design) {
         std::vector<Cell *> cells(m->cells().begin(), m->cells().end());
         for (auto c : cells) {
             if (c->has_attribute(ID::src)) c->set_src_attribute(fix(c->get_src_attribute()));
-            std::string name = design.twines().str(c->name);
+            std::string name = id_str(design, c->name);
             if (name[0] == '$' && name.find(dir) != std::string::npos) {
                 m->rename(c, fix(name));
                 n++;
             }
         }
         std::vector<std::pair<std::string, RTLIL::Process *>> procs;
-        for (auto &it : m->processes) procs.push_back({design.twines().str(it.first), it.second});
+        for (auto &it : m->processes) procs.push_back({id_str(design, it.first), it.second});
         for (auto &[name, p] : procs) {
             if (p->has_attribute(ID::src)) p->set_src_attribute(fix(p->get_src_attribute()));
             // the decision tree's case and switch rules carry src attributes too
@@ -245,7 +255,7 @@ size_t annotate(Design &design, rust::Str module, const rust::Vec<Annot> &annots
         for (auto &a : annots) {
             auto it = wires.find(std::string(a.wire));
             if (it == wires.end()) continue;
-            it->second->set_string_attribute(design.twines().add("\\" + std::string(a.key)), std::string(a.value));
+            it->second->set_string_attribute(id_add(design, "\\" + std::string(a.key)), std::string(a.value));
             n++;
         }
     }

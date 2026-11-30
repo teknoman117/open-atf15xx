@@ -196,6 +196,32 @@ is green.
 
 ## Journal
 
+* **2026-11-30** (branch `build-docs`) — **Yosys before 0.71 works again; one `docker build`.**
+  Building with the host's Yosys 0.69 (the user: the build instructions must not presume Docker)
+  failed on every design: the canonical-names round trip (2026-11-29, spec F9.7) wrote
+  `write_rtlil -sort -readable`, and `-readable` only exists since 0.71 (twine names); the
+  regressions all ran on the pinned 0.71, so nothing showed it. Now the CLI asks the Yosys it
+  runs (`help write_rtlil`, once per executable) and passes `-readable` only where it exists;
+  the plugin's C++ bridge, which did not compile against 0.69 (`Design::twines()`), picks the
+  name API detected from the installed headers (`build.rs`: define `ATF15XX_TWINES`, cfg
+  `atf15xx_twines`). With Yosys 0.69 and Verilator 5.052 on the host: `tribus`, `counter64` and
+  `latchsr` build; `tribus` PROVEN and `latchsr` SIMULATED 50 M cycles + 50,150 injections
+  (`equiv.py --sim-engine verilator`; the pinned image proves `latchsr` formally); the plugin
+  builds, passes `-check-json`, and equals the CLI's fuses for `tribus` and for each single
+  mapping. Open: with `-map auto` before 0.71 the plugin can keep another fit than the CLI
+  (`counter64`: 67 macrocells either way, fmax 100 vs 55.6 MHz): Yosys keeps global name state
+  across the mappings of one session (the autoidx counter and the interned names). Dead ends,
+  reverted: re-reading the canonical RTLIL per mapping instead of `design -save/-load` (no
+  change), and also restoring `autoidx` (macrocells then equal, fits still differ). New root
+  `Dockerfile`: one `docker build` makes an image with the pinned Yosys 0.71 (its build stage is
+  `docker/yosys`'s, shared cache: Yosys is cloned and built in the image build, not a submodule),
+  the tools, the plugin installed (`yosys -m atf15xx`) and OpenOCD 0.12 (Ubuntu's); 37 s with the
+  cached Yosys stage; in it, `counter64` through `atf15xx-tool build` and through the plugin give
+  JEDs byte-identical to the pinned flow, and on the bench `docker run --device /dev/bus/usb`
+  reads the IDCODE and programs the ATF1508AS (`vcount`, JTAG guard checked first: erased,
+  programmed and verified in 13.3 s); without `--device` OpenOCD finds no adapter. Regressions (pinned 0.71): the 22 Yosys
+  builds identical to `main`; `cargo test` 90 passed.
+
 * **2026-11-30** (branch `acc-toggle`) — **Accumulators build in seconds** (spec F9.8 item 1).
   `acc32`'s 172 s (the open item of the 2026-11-29 entry below) was not the DNF extraction: on
   the gate netlist, bits q24–q31 each rebuilt the same carry node for 20.6 s until it passed the

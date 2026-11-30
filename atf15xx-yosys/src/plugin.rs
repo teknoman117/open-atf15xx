@@ -214,7 +214,10 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
         std::fs::create_dir_all(&a.out_dir).map_err(|e| format!("{}: {e}", a.out_dir))?;
         let rtl = std::path::Path::new(&a.out_dir).join("rtl.il");
         let rtl = format!("\"{}\"", rtl.display());
-        ffi::run_pass(design.as_mut(), &format!("write_rtlil -sort -readable {rtl}"));
+        // (`-readable` exists since Yosys 0.71, whose names are interned fragments; older versions
+        // write plain names anyway; build.rs sets the cfg from the headers)
+        let readable = if cfg!(atf15xx_twines) { " -readable" } else { "" };
+        ffi::run_pass(design.as_mut(), &format!("write_rtlil -sort{readable} {rtl}"));
         ffi::run_pass(design.as_mut(), "design -reset");
         ffi::run_pass(design.as_mut(), &format!("read_rtlil {rtl}"));
         // the goal (`-optimize`, else the constraints file's) decides the candidate mappings and
@@ -245,7 +248,7 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             ffi::run_pass(design.as_mut(), "design -save atf15xx_rtl");
         }
         let mut modes = modes;
-        let mut o = FlowOptions {
+        let o = FlowOptions {
             part: (!a.part.is_empty()).then(|| a.part.clone()),
             grade: a.grade.clone(),
             fmax: (a.fmax > 0.0).then_some(a.fmax),

@@ -13,10 +13,11 @@ Verilog → Yosys → our fitter → `.jed` → SVF → JTAG, with the vendor to
 ```
 git submodule update --init           # external/prjbureau (atf15xx-arch generates its tables from it)
 cargo build --release
-cargo test --release --workspace      # or: docker/run.sh cargo test --release --workspace
-docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
-tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
-    --verilog design.v --top design --fit out/design.fit --budget 60
+cargo test --release --workspace
+target/release/atf15xx-tool build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+python3 tools/sim/equiv.py out/design.jed --device P1504C44 --verilog design.v --top design \
+    --fit out/design.fit --budget 60 --sim-engine verilator
+docker build -t open-atf150x .        # the tools and plugin with the pinned Yosys 0.71
 ```
 
 ## Black box only
@@ -69,10 +70,16 @@ tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
 
 ## External toolchains
 
-- Yosys, Verilator, iverilog and prjbureau build and run in Docker (`docker/`), never installed on
-  the host. Pin versions and record commits in the Dockerfile and the work log.
-- Entry points: `docker/run.sh` (image `open-atf150x-tools`), `docker/yosys/run.sh` (pinned Yosys),
-  `tools/sim/run.sh` (Verilator, iverilog, Yosys).
+- The host's toolchains build and check everything (the user, 2026-11-30): on this machine
+  Yosys 0.69 and Verilator 5.052 (no iverilog: `equiv.py --sim-engine verilator`). Builds and docs
+  must not presume Docker.
+- Docker is for convenience and automation, with pinned versions (record versions and commits in
+  the Dockerfile and the work log): images are built with `docker build` (the root `Dockerfile`:
+  the toolchain, Yosys 0.71 with the plugin, the tools and OpenOCD; `docker/*/Dockerfile`: the tools, Yosys, simulation
+  and prjbureau images), not through new wrapper scripts. Results recorded so far (regression
+  baselines, corpora) come from the pinned Yosys 0.71: compare with the same version.
+- The existing wrappers (`docker/run.sh`, `docker/yosys/run.sh`, `docker/prjbureau/run.sh`,
+  `tools/sim/run.sh`) remain only for the scripts that call them; add no new ones.
 
 ## Documentation
 

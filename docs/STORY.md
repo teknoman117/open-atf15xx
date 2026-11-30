@@ -1028,3 +1028,13 @@ The quickest way to find out whose fault that was turned out to be the vendor: w
 netlist with the vendor's fitter, programmed it, and it miscounted too, slightly more often than
 ours. The fault was the wire carrying the clock, not the fuses. The whole check is now a single
 script, and it takes four minutes.
+
+Then the user asked for build instructions that do not assume Docker, and the first build with
+the Yosys installed on the machine, 0.69, failed on every design. A day earlier the flow had
+started writing its design out with an option that only the newest Yosys knows, and every check
+since had run on that newest version, inside the image that pins it. Pinning a version keeps
+results reproducible; it also hides exactly this kind of slip. The flow now asks Yosys whether it
+has the option, and the plugin's build reads the installed headers to choose between the old and
+the new way Yosys stores names. The container stayed, as a convenience rather than the only way
+in: one `docker build` makes an image with the pinned Yosys, the tools and the plugin, and in it
+the flow gives the same fuses as before, byte for byte.

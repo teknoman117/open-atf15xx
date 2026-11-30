@@ -196,7 +196,13 @@ sources, so `synth_atf15xx` makes the design path-independent itself, right afte
 2. The design is written out and read back: `write_rtlil -sort -readable` (plain names, sorted;
    the default RTLIL output carries the twine pool with its ids, so reading it back keeps them),
    `design -reset`, `read_rtlil`. Every name is then interned in one order, a function of the
-   design's text alone.
+   design's text alone. Yosys before 0.71 has no twines and no `-readable` (it rejects the
+   option, and writes plain names anyway): the CLI asks the Yosys it runs (`help write_rtlil`),
+   the plugin's build detects the name API from the headers (`build.rs`: `ATF15XX_TWINES` and the
+   cfg `atf15xx_twines`, 2026-11-30). Before 0.71 Yosys also keeps global name state across the
+   mappings of one session, so the plugin's `-map auto` can keep another, equally valid fit than
+   the CLI, whose mappings each run in their own Yosys (`counter64`, Yosys 0.69: 67 macrocells
+   either way, fmax 100 against 55.6 MHz; each mapping alone gives the CLI's fuses).
 The CLI does step 2 too (its names are already path-free), so plugin and CLI stay identical: the
 round trip leaves no trace on a relative read's netlist for `spi`, but changes the fits of 8 of
 23 regression builds (same macrocells and fmax, other placements; all PROVEN or, for the

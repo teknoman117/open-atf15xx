@@ -52,7 +52,8 @@ design.v ──yosys + atf15xx-yosys/data/synth_atf15xx.ys──► netlist.json
 
 No `.tt2` is involved; `--emit-tt2` writes the optimised netlist as one, for the vendor fitter
 (oracle) or `fit150x`. Driver: `atf15xx-tool build design.v --device ATF1504AS-PLCC44 -o out/`
-(crate README). Yosys is pinned to v0.71 in `docker/yosys/` (the script also runs on 0.33).
+(crate README). Any Yosys from 0.33 to 0.71 on the `PATH` runs it (checked with 0.69 and
+0.71, 2026-11-30); the Docker images pin v0.71, the version of the recorded results.
 
 ### F7.4.1 Synthesis script
 

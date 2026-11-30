@@ -29,7 +29,7 @@ pub enum InitPolicy {
 /// How Yosys maps the logic before atf15xx-tool builds the covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum MapMode {
-    /// Fine-grained gates straight from `synth -noabc` (default; works with any Yosys).
+    /// Fine-grained gates straight from `synth -noabc` (works with any Yosys).
     None,
     /// ABC re-synthesis to simple gates (`abc -g ...`).
     AbcGates,
@@ -44,7 +44,9 @@ pub enum MapMode {
     AbcLut8,
     /// Word level (spec F9.9): Yosys stops at its coarse cells, `wordmap` lowers them.
     Words,
-    /// Both `none` (gates) and `words`, fitted, the better fit kept (spec F9.9; default).
+    /// Both `none` (gates) and `words`, fitted, the better fit kept; for `speed` and `density`
+    /// also `abc-lut4` and `abc-lut6`, for `area` those only when neither fits (spec F9.9;
+    /// default).
     Auto,
 }
 
@@ -243,7 +245,8 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
     // so this makes the result a function of the design's text alone; the plugin does the same
     // after making the names path-independent, so both give the same fits
     let rtl = out.join(format!("rtl{tag}.il"));
-    let canon = format!("write_rtlil -sort -readable {0}; design -reset; read_rtlil {0};", shell_word(&rtl));
+    let readable = if rtlil_readable(yosys) { " -readable" } else { "" };
+    let canon = format!("write_rtlil -sort{readable} {0}; design -reset; read_rtlil {0};", shell_word(&rtl));
     let cmd =
         format!("{} {hier} {canon} script {}; stat; write_json -compat-int {}", reads.join(" "), shell_word(&script), shell_word(&json));
     let st = Command::new(yosys)
@@ -253,11 +256,29 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
         .arg("-p")
         .arg(&cmd)
         .status()
-        .map_err(|e| format!("cannot run {yosys}: {e} (run inside docker/yosys/run.sh, or pass --yosys)"))?;
+        .map_err(|e| format!("cannot run {yosys}: {e} (install Yosys 0.33 to 0.71, or pass --yosys)"))?;
     if !st.success() {
         return Err(format!("yosys failed (see {})", out.join("yosys.log").display()));
     }
     Ok(json)
+}
+
+/// Whether `yosys`'s `write_rtlil` takes `-readable` (Yosys 0.71 and later, whose names are
+/// interned fragments and are written as such without it; older versions write plain names
+/// anyway and reject the option). Asked once per executable, from its own help text.
+fn rtlil_readable(yosys: &str) -> bool {
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<std::collections::BTreeMap<String, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some(&r) = seen.lock().unwrap().get(yosys) {
+        return r;
+    }
+    let r = Command::new(yosys)
+        .args(["-p", "help write_rtlil"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("-readable"));
+    seen.lock().unwrap().insert(yosys.to_string(), r);
+    r
 }
 
 fn shell_word(p: &Path) -> String {

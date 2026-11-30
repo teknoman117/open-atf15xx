@@ -62,10 +62,12 @@ design.v ─Yosys─► netlist (ynet) ─importer─► fitter ─► fuse map 
    `open_collector`, `low_power`, `option jtag off`, `option logic_doubling on`, …). File entries
    override attributes; `--pin NAME=PIN` and `--option KEY=VALUE` override both. Spec:
    `docs/architecture/fitter/07-yosys-flow.md` §F7.5.
-2. **Build** (pinned Yosys v0.71, commit `b4c586fd…`, built in Docker):
+2. **Build** (any Yosys 0.33 to 0.71 on the `PATH`; the regression baselines use the pinned
+   v0.71, commit `b4c586fd…`, of the Docker images):
    ```
-   docker build -t open-atf150x-yosys docker/yosys/
-   docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+   cargo build --release
+   target/release/atf15xx-tool build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+   docker build -t open-atf150x .   # or: the whole toolchain (pinned Yosys, plugin, OpenOCD) in one image
    ```
    Inside: Yosys `synth_atf15xx.ys` (proc; tribuf; synth -noabc; dfflegalize to DFF/DFFE/±async
    R/S/latch; write_json) → Rust importer (SOP covers from Yosys gates; clock-enable/toggle
@@ -121,8 +123,9 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 
 ## 5. Environment
 
-* Host: Gentoo Linux. Docker 29.8 (podman also present). Rust 1.99 on the host (everything but the
-  Yosys plugin builds with host cargo). MinGW `i686-w64-mingw32-gcc` for the ATMISP GUI driver.
+* Host: Gentoo Linux. Docker 29.8 (podman also present). Rust 1.99, Yosys 0.69 and Verilator 5.052
+  on the host (2026-11-30: everything, the plugin included, builds and runs with them; no iverilog).
+  The Docker images pin Yosys 0.71 for reproducible runs. MinGW `i686-w64-mingw32-gcc` for the ATMISP GUI driver.
 * Wine prefix `~/.wine32` (32-bit): ATMISP 7.3 in `C:\ATMISP7` (note the upper case), WinCUPL with
   the vendor fitters in `~/.wine32/drive_c/Wincupl/WinCupl/Fitters/`. ATMISP's SVF output needs the
   GUI. `tools/fuzzers/common/drive.c` (installed as `C:\probe\drive.exe`) drives it inside
@@ -141,7 +144,8 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 The rules are in the root **`CLAUDE.md`** (loaded into every Claude Code session): black box
 only with one `tools/fuzzers/<workflow>/` per derived fact; no vendor files in git; prjbureau
 only through `atf15xx-arch`'s build script, fork branches in `.worktrees/`, no `patches/`; spec
-first with evidence levels; Rust with upstream crates; Docker for external toolchains;
+first with evidence levels; Rust with upstream crates; host toolchains first, Docker (pinned,
+`docker build`) for convenience and automation;
 document everything (worklog, STORY, this file); git: work on a branch in a worktree, fast-forward
 merges onto `main` only, no `Co-Authored-By`, push
 only when asked; time-bounded verification reported honestly; bench safety (never program a
