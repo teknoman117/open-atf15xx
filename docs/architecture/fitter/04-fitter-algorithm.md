@@ -186,8 +186,15 @@ non-identical 1508 output (**open**).
   !(fold(p1) & … & fold(pk))`, becomes one foldback literal whose host's PT1 reads k foldbacks:
   k + 1 foldback PTs of the block instead of a buried node (saves its macrocell and UIM input;
   delay 2·tSEXP instead of tUIM + tLAD). Foldback expanders go on free macrocells, or (with
-  `logic_doubling`, or when none is free) on a macrocell with logic whose PT1 product is moved to
-  a free PT.
+  `logic_doubling`, `Options::density`, or when none is free) on a macrocell with logic whose PT1
+  product is moved to a free PT.
+* **Fewest macrocells** (`Options::density`, ours, 2026-11-29; set by the strategy search for the
+  goals that rank by macrocells first, `area` (the default) and `density`, not for `speed`):
+  foldback expanders on logic before free macrocells (above), and with `logic_doubling` allowed
+  every eligible register paired with a host, not only when macrocells run short. The vendor's
+  own fits do both where ours did not: it hosts `counter16`'s foldback on a register's macrocell
+  (16 macrocells, ours 17), and fits `spi` on the ATF1504AS with 8 doubled macrocells (32, ours
+  36; now 30). The `.tt2` path (`fit`) keeps the vendor's order (off).
 * **Logic doubling** (`-strategy logic_doubling on`, the vendor's option name): a buried
   register with a single-product D, a global clock, an optional CE product and AR (global and/or
   one product) shares the macrocell of a combinatorial pin output: D comes from PT2 through the fast

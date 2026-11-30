@@ -35,7 +35,16 @@ runs' `.tt2`, ours all 35 plus 4 more (cmpwide ×2, counter64 ×2). Macrocells, 
 same way for both (2026-11-29, `coverage.py --flow`: those holding a cell or with a PT on): ours
 fewer on 7 runs, the same on 26, more on 2 (`spi` on the ATF1504AS 36 vs 32, `counter16` on the
 ATF1502AS 17 vs 16), 498 vs 518 in total. The first count (never more, 486 vs 520) left our
-cascade helpers out and took the vendor's own figure, which counts differently.
+cascade helpers out and took the vendor's own figure, which counts differently. After
+`Options::density` (the same day; corpora rebuilt in `.scratch/flow/area` and `.scratch/flow/density`,
+the vendor fitting the same `.tt2`): default builds 12 fewer, 23 the same, none worse (487 vs 518);
+`--optimize density` builds 14 fewer, 21 the same, none more (470 vs 497); all PROVEN.
+```
+docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out /work/.scratch/flow/density -- --optimize density
+docker/prjbureau/run.sh tools/fuzzers/fitter-conformance/vendor_oracle.sh $(ls -d .scratch/flow/density/*-*)
+tools/sim/run.sh python3 tools/flow/corpus.py --stage check --out /work/.scratch/flow/density
+python3 tools/fuzzers/fitter-conformance/coverage.py --flow .scratch/flow/density --density
+```
 
 ## Results (2026-11-25)
 

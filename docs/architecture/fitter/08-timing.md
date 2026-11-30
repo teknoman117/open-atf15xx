@@ -264,6 +264,11 @@ piece forms (F9.12) and `flow::better` across mappings):
    free macrocells count (2026-11-29). Before, only the macrocells holding a cell were counted:
    figures in the logs before that date leave the helpers out (the 20-bit `cmpwide` on the
    ATF1504AS: 54 then, 63 of 64 counted this way).
+   **Against the vendor** (the user's rule, 2026-11-29): ours must be equal or better. A fit may
+   use more macrocells than the vendor's only if its fmax is higher; a `density` build must use
+   no more. `tools/fuzzers/fitter-conformance/coverage.py --flow [--density]` checks a Verilog
+   corpus by it: both fits counted the same way from JED and placement, both timed by our timing
+   analysis (`atf15xx-sim timing`, F8.5).
    Measured on the 21 benchmark designs that fit (both mappings each, `fit-json`): density beats
    area on 10 of them (36-bit compare 118 → 98 macrocells, 10-bit compare 27 → 25, `spi` 35 → 34
    at 66.7 instead of 55.6 MHz), in at most 55 s; speed with shuffles beats speed without on the

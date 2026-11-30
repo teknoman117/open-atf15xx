@@ -223,15 +223,18 @@ pub fn patch_jed(text: &str, sets: &[(usize, bool)]) -> Result<String> {
     if let Some(j) = done.iter().position(|d| !d) {
         bail!("fuse {} is in no L field of the file", sets[j].0);
     }
-    let fz = crate::parse_jed(&out)?;
+    let Some(ci) = find_c_field(&out) else { return Ok(out) };
+    let end = out[ci..].find('*').map(|e| ci + e + 1).unwrap();
+    // the fuses of the patched text without its (now stale) checksum: the reader verifies a
+    // `C` field, so parsing the patched text with the old one in it fails
+    let mut unsummed = out.clone();
+    unsummed.replace_range(ci..end, "");
+    let fz = crate::parse_jed(&unsummed)?;
     let mut sum = 0u32;
     for chunk in fz.bits.chunks(8) {
         sum += chunk.iter().enumerate().map(|(k, &b)| u32::from(b) << k).sum::<u32>();
     }
-    let csum = format!("C{:04X}*", sum & 0xffff);
-    let Some(ci) = find_c_field(&out) else { return Ok(out) };
-    let end = out[ci..].find('*').map(|e| ci + e + 1).unwrap();
-    out.replace_range(ci..end, &csum);
+    out.replace_range(ci..end, &format!("C{:04X}*", sum & 0xffff));
     Ok(out)
 }
 
@@ -250,4 +253,27 @@ fn find_c_field(text: &str) -> Option<usize> {
         i = i + j + 1;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `patch_jed` sets the fuses and writes a checksum the reader accepts (2026-11-29: it failed
+    /// on every file once the reader verified checksums, "invalid fuse checksum").
+    #[test]
+    fn patched_jed_reads_back() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../atf15xx-fit/tests/vectors/1502/ft1502_comb_28.jed");
+        let raw = std::fs::read(path).unwrap();
+        let text: String = raw.iter().map(|&b| b as char).collect();
+        let before = crate::parse_jed(&text).unwrap();
+        let (a, v) = parse_setting(atf15xx_arch::Family::F1502, "MC1.Invert=1").unwrap();
+        let flip = !before.bits[a];
+        let (a, v) = if before.bits[a] == v { (a, flip) } else { (a, v) };
+        let patched = patch_jed(&text, &[(a, v)]).unwrap();
+        let after = crate::parse_jed(&patched).unwrap();
+        assert_eq!(after.bits[a], v);
+        let changed: Vec<usize> = (0..before.bits.len()).filter(|&k| before.bits[k] != after.bits[k]).collect();
+        assert_eq!(changed, vec![a]);
+    }
 }

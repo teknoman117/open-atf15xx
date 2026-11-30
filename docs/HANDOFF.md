@@ -233,8 +233,11 @@ LUT candidates and the retry of failed fits (§7).
    the 10,316 designs the vendor fits in the regenerated `.tt2` corpora, ours fits all (one gap,
    an I/O pin of the PQFP160 the device table had as input-only, fixed); on the Verilog corpus ours
    fits every run the vendor fits plus 4; counted the same way for both (2026-11-29, cells and
-   macrocells with a PT on), ours is smaller on 7, larger on 2 (`spi` 1504 36 vs 32, `counter16`
-   1502 17 vs 16), 498 vs 518 macrocells (the first count, "never larger", left our helpers out). Next: the WinCUPL sample designs as an
+   macrocells with a PT on), ours was larger on 2 (`spi` 1504, `counter16` 1502; the first count,
+   "never larger", left our helpers out). **The rule (the user, 2026-11-29): equal or better than
+   the vendor: more macrocells only with a higher fmax; `--optimize density` never more.** After
+   `Options::density` (F4.6a) no run breaks it: default builds 487 vs 518 macrocells, density
+   builds 470 vs 497 (`coverage.py --flow [--density]`, all PROVEN). Next: the WinCUPL sample designs as an
    independent corpus (`tools/fuzzers/fitter-samples`), then E5.
 2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
    remaining lever for density; several days of work; start it on a new branch. Cut enumeration

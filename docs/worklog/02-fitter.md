@@ -107,6 +107,24 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `xor-ext`) — **Never worse than the vendor** (the user's rule, saved in
+  F8.7: more macrocells only with a higher fmax; a `density` build never more). `coverage.py
+  --flow` now times both JEDs (`atf15xx-sim timing`) and flags runs that break the rule
+  (`--density` for density builds). The Verilog corpus broke it once: `counter16` on the 1502,
+  17 vs 16 at 100 MHz (our foldback on a free macrocell; the vendor's on a register's), and a
+  density build of `spi` on the 1504 used 36 vs 32 (we paired no registers; the vendor doubles 8
+  macrocells). New `Options::density` (spec F4.6a), set by the search for `area` (the default) and
+  `density`: foldbacks on logic first, and with `logic_doubling` every eligible register paired.
+  Results, both corpora rebuilt and fitted by the vendor from the same `.tt2`
+  (`.scratch/flow/{area,density}`): default builds ours smaller on 12 runs, same on 23, worse on
+  none, 487 vs 518 macrocells; density builds smaller on 14, same on 21, worse on none, 470 vs
+  497; `spi` 1504 now 30 macrocells at 55.6 MHz (vendor 32 at 43.5). All 39 builds of each corpus
+  PROVEN against their Verilog (`corpus.py --stage check`). The Verilog regression: 8 of 23 builds
+  changed (all fewer or equal macrocells counted the new way), every one PROVEN. Also: a
+  one-product cell of either polarity can be a lender (`!a # b`, the complement of one product,
+  was refused), found by the silicon test (`tools/silicon/bench/exp_lender.py`: 72/72 on the
+  ATF1508AS, log 06).
+
 * **2026-11-29** (branch `xor-ext`) — **Macrocells counted with the cascade helpers.**
   `search::macrocells_used` (the flow's summary, the `area`/`density` ranking) counted only the
   macrocells holding a cell. It now counts those and every macrocell with a product term on

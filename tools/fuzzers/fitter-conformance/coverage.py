@@ -16,9 +16,13 @@ and the macrocells of each, counted the same way for both from the JED and the p
 macrocells that hold a cell or have a product term on (cascade helpers and foldback expanders
 included; `atf15xx_fit::search::macrocells_used`). The vendor's own "Total Logic cells used" is
 not that count (it leaves out foldback-only macrocells and, on the WinCUPL samples, can exceed
-the device's macrocells); it is printed alongside. Needs `atf15xx-tool` (`--bin-dir`).
+the device's macrocells); it is printed alongside. And the fmax of each JED (our timing analysis,
+`atf15xx-sim timing`, spec F8.5, the same model for both). The goal (the user, 2026-11-29): equal
+or better than the vendor; more macrocells only with a higher fmax. So a run is *worse* when ours
+has more macrocells and no higher fmax; `--density` (a corpus built with `--optimize density`):
+worse whenever ours has more macrocells. Needs `atf15xx-tool` and `atf15xx-sim` (`--bin-dir`).
 
-Exit status 1 if any design the vendor fits fails in ours.
+Exit status 1 if any design the vendor fits fails in ours (or, `--flow`, a run is worse).
 """
 import argparse, collections, glob, json, os, re, subprocess, sys
 
@@ -40,8 +44,15 @@ def pt_mcs(tool, jed):
     return {int(re.match(r'\[mc\.(\d+)\]', m).group(1)) for m in re.split(r'\n(?=\[mc\.)', t)[1:] if re.search(r'^pt[1-5] = ', m, re.M)}
 
 
-def flow(root, tool):
-    rows, vfig = [], {}
+def fmax(sim, jed, dev):
+    """fmax in MHz by our timing analysis (None: no register-to-register path)."""
+    t = subprocess.run([sim, 'timing', jed, '-d', dev], capture_output=True, text=True).stdout
+    m = re.search(r'^fmax: ([\d.]+) MHz', t, re.M)
+    return float(m.group(1)) if m else None
+
+
+def flow(root, tool, sim, density=False):
+    rows, vfig, speed = [], {}, {}
     for d in sorted(glob.glob(os.path.join(root, '*-*'))):
         b = os.path.join(d, 'build.json')
         if not os.path.exists(b):
@@ -62,6 +73,9 @@ def flow(root, tool):
             vendor = len(pt_mcs(tool, vjed[0]) | mcs)
             m = re.search(r'Total Logic cells used\s+(\d+)/', fit)
             vfig[os.path.basename(d)] = int(m.group(1)) if m else None
+        if ours is not None and vendor is not None:
+            dev = re.search(r'-device (\S+)', open(glob.glob(os.path.join(d, '*.vendor-cmd'))[0]).read()).group(1)
+            speed[os.path.basename(d)] = (fmax(sim, jed[0], dev), fmax(sim, vjed[0], dev))
         rows.append((os.path.basename(d), ours, vendor))
     both = [(n, o, v) for n, o, v in rows if o is not None and v is not None]
     print('runs %d; vendor fits %d, ours fits %d, both %d' % (len(rows), sum(v is not None for _, _, v in rows),
@@ -69,14 +83,23 @@ def flow(root, tool):
     print('where both fit: ours smaller %d, same %d, larger %d; macrocells ours %d, vendor %d'
           % (sum(o < v for _, o, v in both), sum(o == v for _, o, v in both), sum(o > v for _, o, v in both),
              sum(o for _, o, _ in both), sum(v for _, _, v in both)))
+    def faster(n):
+        fo, fv = speed[n]
+        return fo is not None and (fv is None or fo > fv)
+    worse = [n for n, o, v in both if o > v and (density or not faster(n))]
     for n, o, v in both:
         if o != v:
-            print('  %-36s ours %3d  vendor %3d  (vendor\'s own figure %s)' % (n, o, v, vfig.get(n)))
+            fo, fv = speed[n]
+            f = lambda x: '-' if x is None else '%.1f' % x
+            print('  %-36s ours %3d %6s MHz  vendor %3d %6s MHz  (vendor\'s own figure %s)%s'
+                  % (n, o, f(fo), v, f(fv), vfig.get(n), '  WORSE' if n in worse else ''))
+    print('worse than the vendor (%s): %s' % ('more macrocells' if density else 'more macrocells and not faster',
+                                              ' '.join(worse) or '-'))
     gap = [n for n, o, v in rows if o is None and v is not None]
     print('only ours: %s' % ' '.join(n for n, o, v in rows if o is not None and v is None))
     print('only the vendor (the gap): %s' % (' '.join(gap) or '-'))
     print('neither: %s' % ' '.join(n for n, o, v in rows if o is None and v is None))
-    return 1 if gap else 0
+    return 1 if gap or worse else 0
 
 
 def main():
@@ -84,10 +107,11 @@ def main():
     ap.add_argument('results', nargs='*')
     ap.add_argument('--list', type=int, default=3, help='examples per error kind')
     ap.add_argument('--flow', nargs='?', const='.scratch/flow/corpus', help='Verilog corpus directory')
-    ap.add_argument('--bin-dir', default=os.path.join(ROOT, 'target', 'release'), help='where atf15xx-tool is (--flow)')
+    ap.add_argument('--density', action='store_true', help='--flow: the corpus was built with --optimize density')
+    ap.add_argument('--bin-dir', default=os.path.join(ROOT, 'target', 'release'), help='where atf15xx-tool and atf15xx-sim are')
     a = ap.parse_args()
     if a.flow:
-        return flow(a.flow, os.path.join(a.bin_dir, 'atf15xx-tool'))
+        return flow(a.flow, os.path.join(a.bin_dir, 'atf15xx-tool'), os.path.join(a.bin_dir, 'atf15xx-sim'), a.density)
     rows = [r for f in a.results for r in json.load(open(f))]
     fams = sorted({r['family'] for r in rows})
     gap = 0

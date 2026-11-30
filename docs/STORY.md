@@ -931,3 +931,15 @@ lesson about trusting a pass: the fitter had been ignoring two vendor options, `
 node that delays a signal so a latch built through its own pin cannot glitch, and merging the node
 away produced a fit that dropped its stored value whenever the latch closed. The checker caught
 it, and only because it was asked about every fit, not just the ones that looked new.
+
+A number we had been quoting turned out to be flattering. "Ours never uses more macrocells than
+the vendor" came from a count that left out the macrocells a wide sum borrows from its
+neighbours, while the vendor's own figure includes them. Counted the same way, two runs were
+worse. One was a foldback we parked on an empty macrocell where the vendor tucked it into a
+register's spare product term; the other a design that allowed logic doubling where we paired
+nothing because nothing had run short. Both are what a density-minded fitter should do anyway,
+and with them every run is now equal or better. The same afternoon the new lender cells went onto
+the real chip: a design built to run out of macrocells, eight of its nodes living in borrowed
+macrocells, 72 input patterns driven over boundary scan, every output right; flip one fuse of one
+lender and exactly the output that reads it goes wrong. The chip agreed with the model, and the
+experiment found two bugs of ours on the way, neither of them in the silicon.

@@ -121,6 +121,15 @@ pub struct Options {
     /// search turns it on for the scanning goals, where an extra fit can only help (a quick
     /// search stops at its first fit, which this can make an earlier, larger one).
     pub rescue: bool,
+    /// Fewest macrocells (spec F4.6a; the strategy search sets it for `--optimize area`, the
+    /// default, and `density`, which rank fits by macrocells first):
+    /// foldback expanders go on a free PT of a macrocell with logic before a free macrocell, and
+    /// with `logic_doubling` every eligible register is paired with a host, not only when
+    /// macrocells run short. Off by default: the vendor's order (free macrocells first unless
+    /// logic doubling is on; pairs only when short). The vendor's own fits do both: `counter16`'s
+    /// foldback on a register's macrocell (16 macrocells, ours 17 before), `spi` on the ATF1504AS
+    /// with 8 doubled macrocells (32, ours 36 before).
+    pub density: bool,
     /// Combinatorial nodes the design asks to keep (`soft_buffer NAME…`, the `.tt2` property
     /// `SOFT_BUFFER = …`): never collapsed into their readers, each in its own macrocell.
     /// Designers use them as delay ("follow") nodes that keep latches built from logic free of
@@ -165,6 +174,7 @@ impl Default for Options {
             created: None,
             deadline: None,
             rescue: false,
+            density: false,
             keep_nodes: vec![],
             fold_nodes: vec![],
             spread_outputs: false,

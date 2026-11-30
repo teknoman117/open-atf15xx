@@ -499,6 +499,9 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         sopts.special_foldback = special_foldback;
         sopts.pack_input_registers = pack_inputs;
         sopts.rescue = rescue;
+        // the goals that rank by macrocells first (area, the default, and density): the fewest
+        // macrocells in each fit too (Options::density); speed keeps the vendor's order
+        sopts.density |= targets.goal != Goal::Speed;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
         let name = d.name.clone();

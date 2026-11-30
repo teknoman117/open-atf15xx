@@ -366,8 +366,9 @@ impl<'a> PlaceState<'a> {
         let nmc = self.nmc;
         let helpers: usize = self.demand.iter().map(|&d| helpers_for(d)).sum();
         let mut need = (design.cells.len() + helpers + extra_pairs).saturating_sub(nmc);
-        if self.opts.logic_doubling && need > 0 {
-            need = usize::MAX; // dense design with doubling allowed: pair every eligible register
+        if self.opts.logic_doubling && (need > 0 || self.opts.density) {
+            // dense design (or the density goal) with doubling allowed: pair every eligible register
+            need = usize::MAX;
         }
         if need > 0 && (self.opts.logic_doubling || extra_pairs > 0) {
             let mut hosts_used: BTreeSet<usize> = BTreeSet::new();

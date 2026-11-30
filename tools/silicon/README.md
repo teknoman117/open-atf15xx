@@ -35,6 +35,8 @@ original notes also works, but `-irlen 10` matches the device. Log: `docs/worklo
 count/pulse on D2–D5, D8, D9, A5, a Timer1 clock on D9 and exact bursts (examples bring their own
 Uno firmware where they need more, e.g. the SPI slave in `examples/spi/uno`). Wiring and results:
 `docs/worklog/06-silicon.md`. Experiments: `probe_blink.py`, `exp_state_prio.py`, `exp_verilog.py`,
+`exp_lender.py` (a fitter feature end to end: fit, prove, program, drive over EXTEST, with a
+negative control),
 `truth.py` (exhaustive combinational test). Opening the serial port resets the Uno (all lines float
 for ~1.5 s): open the bench and drive the CPLD inputs *before* programming.
 

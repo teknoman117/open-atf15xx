@@ -46,7 +46,7 @@ pub(super) fn host_foldbacks(
                     }
                     let taken = |m: usize, fold_mc: &BTreeMap<(String, usize), u16>| fold_mc.values().any(|&x| x as usize == m);
                     // with logic doubling (dense designs) keep free macrocells free: host on logic first
-                    let mut m = if opts.logic_doubling {
+                    let mut m = if opts.logic_doubling || opts.density {
                         None
                     } else {
                         (b * 16 + 1..=b * 16 + 16)

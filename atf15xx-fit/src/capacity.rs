@@ -55,8 +55,9 @@ pub fn lender_cell_ok(c: &Cell, demand: usize) -> bool {
         && c.ap.is_none()
         && c.ar.is_none()
         && c.oe.is_none()
-        && c.data.0.len() == 1
+        // (one product in the polarity the planner picks: `demand` counts the cheaper one)
         && !c.data.is_one()
+        && !c.data.0.is_empty()
 }
 
 /// Intermediate cubes spent on a complement that only decides between the two polarities.

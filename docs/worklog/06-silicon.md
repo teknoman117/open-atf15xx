@@ -65,6 +65,7 @@ signals ≤ ~20 kHz (user note).
 | foldback, exhaustive | 64/64 (5 inputs, two orders) | `bench/truth.py fold.svf fold.jed …` |
 | floating dedicated inputs | P2 + P84 floating: 1/5 runs miss the 10⁶ toggle; driven: 5/5 | inline script (journal) |
 | verify negative control | verify against the vendor's fit of the same design (3,289 fuses differ) **fails**, so the verify really compares | same with the vendor JED |
+| lender cells from our fitter (2026-11-29; 8 one-product nodes on cascade helpers' macrocells, 4 with `Invert`; 116 cells + 20 helpers on 128 macrocells), inputs driven and 36 outputs read over EXTEST | 72/72 vectors right; negative control (`--patch N73.Invert=0`): exactly the output reading N73 wrong, 6/72 | `bench/exp_lender.py` |
 
 ## Evidence levels
 
@@ -91,6 +92,21 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-11-29** — Silicon check of the fitter's new lender cells (spec F4.3), at the user's
+  request to check on real silicon now and then, driving designs with the debugging harness and
+  boundary scan. `bench/exp_lender.py` generates a combinational design that runs out of
+  macrocells (20 parity outputs with a cascade helper each, 80 kept one-product nodes, 16 OR
+  outputs), fits it with our fitter (8 lender cells), proves it (`equiv.py --tt2`: PROVEN),
+  programs it through `program.sh` and drives the 8 inputs over EXTEST (`atf15xx-tool seq`),
+  reading all 36 outputs: 72/72 vectors right. Negative control: the same image with one
+  lender's `Invert` fuse flipped makes exactly its reader `O14` wrong (6 of 72). The Uno was
+  running the SPI-slave firmware from `examples/spi/uno`, which drives some CPLD pins; it now
+  runs the bench firmware again (`make -C tools/silicon/bench flash`). It is at `/dev/ttyACM0`.
+  Found on the way: `atf15xx-sim mc --set` failed on every file ("invalid fuse checksum") since
+  the JEDEC reader verifies checksums: `patch_jed` re-read the patched text with the old
+  checksum in it. Fixed (the checksum is computed from the text without its `C` field), test
+  `info::tests::patched_jed_reads_back`; the bench's fuse-patch experiments work again.
 
 - **2026-11-25**: SPI example on the bench (`examples/spi`, ATF1508AS-PLCC84, 66.6 MHz): the JTAG
   session drives the bus, the Uno is the SPI slave (the example's own firmware,
