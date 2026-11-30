@@ -247,8 +247,11 @@ LUT candidates and the retry of failed fits (§7).
    most of "mapping–placement loop" (F9.7 item 3; the retry of E4b covers the placement side;
    left: choosing what to re-map on a `Routing` / `Capacity` failure, with cost queries such as
    block fan-in and PT demand, F9.9 item 2).
-3. **XOR extension**: use a cascade lender's own PT2 output (`x = PT2 ⊕ Invert`, F2.8) as a
-   packing gain. Small.
+3. ~~**XOR extension**~~ **done 2026-11-29** (branch `xor-ext`, F4.3 "Lender cells"): a cascade
+   helper's macrocell also holds a one-product cell (`x = PT2 ⊕ Invert`, F2.8 row 6, silicon),
+   used only when no macrocell or pin is left; test `atf15xx-fit/tests/lender.rs`. Left: using it
+   as a preference in `--optimize density` (it would change fits that succeed today), and
+   counting the cascade helpers in the reported macrocells (below).
 4. **Canonical cell order** for the plugin: results there still depend on the path a source was
    read by (Yosys orders cells by path-carrying names, F9.7); the CLI avoids it by reading
    relative paths. Housekeeping.

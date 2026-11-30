@@ -107,6 +107,25 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `xor-ext`) — **Lender cells** (HANDOFF item 3, spec F4.3): a cascade
+  helper's macrocell also holds a cell that needs one product and no special PT; its product
+  goes to PT2 (`Pt2Mux` = 1), the helper's PTs 1, 3, 4, 5 to the cascade (`CasMux` = 1), and the
+  macrocell outputs `x = PT2 ⊕ Invert` (F2.8 row 6, silicon since 2026-11-24). Used only where a
+  fit would otherwise fail: a buried cell with no macrocell left, an output with no pin left (and
+  the `.tt2` retry after "no free output pin" places outputs with chains first). Generated test
+  designs on the ATF1502AS (`.scratch/lend/gen.py`, `geno.py`): 10 six-product outputs + N
+  one-product buried registers fail from N = 16 on before ("no free macrocell for node R12"),
+  fit up to N = 22 now (all 32 macrocells; 10 lenders), PROVEN (`equiv.py --tt2 --budget 60`,
+  N = 16, 20, 22); 8 six-product outputs + 14 one-product registered outputs failed with "no free
+  output pin", fit now (a lender output on a helper's pin), PROVEN. Regression: 106 local `.tt2`
+  byte-identical, 23 Verilog builds identical, 10,470 corpus/sample designs same status, tests
+  pass (new: `atf15xx-fit/tests/lender.rs`). Not a lever for the 22-bit compare on the 1504: its
+  cells fail before placement (sums over 30 PTs), which is E5's work. Found on the way: our
+  reported "macrocells used" (`search::macrocells_used`) counts only macrocells that hold a cell,
+  while the vendor's "Total Logic cells used" counts the cascade helpers too (all 56
+  cascade-corpus designs: the vendor's count = the macrocells with PTs powered); so the flow's
+  "ours smaller than the vendor" comparisons undercount ours where chains exist (next commit).
+
 * **2026-11-29** (branch `coverage`) — **The WinCUPL sample designs: 153 of 154 vendor-fitted
   cases fit** (`tools/fuzzers/fitter-samples`, 42 samples × 5 devices; was 102). Fixes, each
   found by a sample: (1) `.tt2` suffixes `.P` (CUPL's synchronous preset, implemented as D ∨ P)

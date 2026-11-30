@@ -88,6 +88,8 @@ struct PlaceState<'a> {
     reserved_mcs: BTreeSet<u16>,
     /// Macrocells holding a PT-free input register (filled by pack_input_registers).
     share: BTreeSet<u16>,
+    /// Cascade helper macrocells that also hold a lender cell (`lender_slot`).
+    lenders: BTreeSet<u16>,
     /// Logic doubling: register cell -> host output cell.
     host_of: BTreeMap<usize, usize>,
     /// Block assignment of the floating buried cells (partitioning placer only).
@@ -127,6 +129,7 @@ impl<'a> PlaceState<'a> {
             demand: vec![0; design.cells.len()],
             reserved_mcs: BTreeSet::new(),
             share: BTreeSet::new(),
+            lenders: BTreeSet::new(),
             host_of: BTreeMap::new(),
             assigned: BTreeMap::new(),
             fast_in: BTreeSet::new(),
@@ -284,8 +287,13 @@ impl<'a> PlaceState<'a> {
     fn place_floating_outputs(&mut self, design: &Design) -> Result<(), FitError> {
         let mut order: Vec<&Cell> = design.cells.iter().filter(|c| c.is_output).collect();
         if self.opts.spread_outputs {
-            // widest first: they decide the blocks' fan-in
-            order.sort_by_key(|c| std::cmp::Reverse(c.inputs().len()));
+            // the longest cascade chains first (their helpers' macrocells can then hold the
+            // one-product outputs as lender cells), then the widest: they decide the blocks' fan-in
+            let demand = &self.demand;
+            order.sort_by_key(|c| {
+                let d = demand[design.cell_index(&c.name).unwrap()];
+                (std::cmp::Reverse(helpers_for(d)), std::cmp::Reverse(c.inputs().len()))
+            });
         }
         for c in order {
             if c.is_output && !self.place_of.contains_key(&c.name) {
@@ -318,9 +326,21 @@ impl<'a> PlaceState<'a> {
                         .map(|(std::cmp::Reverse(m), p)| (m, p))
                         .find(|&(m, p)| free(m, p))
                 });
-                let Some((mc, pin)) = slot else { return err(FitErrorKind::Capacity, format!("no free output pin for {}", c.name)) };
+                // no free pin left: a one-product output can still take the pin of a cascade
+                // helper's macrocell (a lender cell, spec F4.3)
+                let slot = slot.map(|s| (s, false)).or_else(|| {
+                    let cell_mcs = self.cell_mcs(design);
+                    self.lender_slot(design, c, &cell_mcs).and_then(|m| self.dev.mc_pin(m).map(|p| ((m, p), true)))
+                });
+                let Some(((mc, pin), lend)) = slot else {
+                    return err(FitErrorKind::Capacity, format!("no free output pin for {}", c.name));
+                };
                 self.taken_pins.insert(pin);
-                reserve_helpers(mc, d, &mut self.reserved_mcs);
+                if lend {
+                    self.lenders.insert(mc);
+                } else {
+                    reserve_helpers(mc, d, &mut self.reserved_mcs);
+                }
                 self.place_of.insert(c.name.clone(), Place::Pin { pin, mc });
             }
         }
@@ -689,11 +709,94 @@ impl<'a> PlaceState<'a> {
                     );
                 }
             }
-            let Some(mc) = pick else { return err(FitErrorKind::Capacity, format!("no free macrocell for node {}", c.name)) };
-            reserve_helpers(mc, d, &mut self.reserved_mcs);
+            // no free macrocell left: a one-product cell can still share a cascade helper's
+            // macrocell (a lender cell, spec F4.3)
+            let pick = pick.map(|m| (m, false)).or_else(|| self.lender_slot(design, c, &cell_mcs).map(|m| (m, true)));
+            let Some((mc, lend)) = pick else {
+                return err(FitErrorKind::Capacity, format!("no free macrocell for node {}", c.name));
+            };
+            if lend {
+                self.lenders.insert(mc);
+            } else {
+                reserve_helpers(mc, d, &mut self.reserved_mcs);
+            }
             self.place_of.insert(c.name.clone(), Place::Node { mc });
         }
         Ok(())
+    }
+
+    /// A cascade helper macrocell that can also hold buried cell `c` as a lender cell (spec F4.3):
+    /// `c` needs one product and no special PT (`lender_cell_ok`), and the chain the helper
+    /// belongs to has a product term to spare for each lender cell on it (each takes its helper's
+    /// PT2). The block with the fewest UIM inputs with `c` added, within the fan-in limit.
+    fn lender_slot(&self, design: &Design, c: &Cell, cell_mcs: &BTreeSet<u16>) -> Option<u16> {
+        let i = design.cell_index(&c.name)?;
+        if !lender_cell_ok(c, self.demand[i]) || self.host_of.contains_key(&i) {
+            return None;
+        }
+        // a clock must come from a global network (no PT is left for one)
+        if let Some(k) = &c.clk {
+            let dev = self.dev;
+            let global = match k.single_literal() {
+                Some((Signal::Pad(n), _)) => match self.place_of.get(n) {
+                    Some(Place::Dedicated { pin, .. }) | Some(Place::Pin { pin, .. }) => {
+                        [dev.gclk1, dev.gclk2_oe2, dev.gclk3].contains(pin)
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !global {
+                return None;
+            }
+        }
+        // the cell at the top of each chain, its demand and its helpers
+        let mut tops: Vec<(u16, usize)> = vec![];
+        for (j, o) in design.cells.iter().enumerate() {
+            if let Some(Place::Pin { mc, .. } | Place::Node { mc }) = self.place_of.get(&o.name) {
+                if helpers_for(self.demand[j]) > 0 && !self.host_of.contains_key(&j) {
+                    tops.push((*mc, self.demand[j]));
+                }
+            }
+        }
+        let fan = BlockFanin::new(design, c);
+        let mut best: Option<(usize, u16)> = None;
+        for &(t, d) in &tops {
+            let k = helpers_for(d) as u16;
+            let chain: Vec<u16> = (1..=k).filter(|&j| t > j && (t - j - 1) / 16 == (t - 1) / 16).map(|j| t - j).collect();
+            let lent = chain.iter().filter(|m| self.lenders.contains(m)).count();
+            if (k as usize + 1) * PTS_PER_MC < d + lent + 1 {
+                continue;
+            }
+            let b = (t - 1) / 16;
+            if self.avoid.contains(&(c.name.clone(), b)) {
+                continue;
+            }
+            let n = fan.count(&self.place_of, b);
+            if n > self.fanin_limit {
+                continue;
+            }
+            // an output needs the macrocell's pin, free and bonded
+            let pin_ok = |m: u16| {
+                !c.is_output
+                    || self.dev.mc_pin(m).is_some_and(|p| !self.reserved_pins.contains(&p) && !self.taken_pins.contains(&p))
+                        && !self.uses[m as usize].pad_used
+            };
+            for &m in &chain {
+                if self.reserved_mcs.contains(&m)
+                    && !self.lenders.contains(&m)
+                    && !cell_mcs.contains(&m)
+                    && !self.share.contains(&m)
+                    && pin_ok(m)
+                {
+                    if best.map_or(true, |(bn, _)| n < bn) {
+                        best = Some((n, m));
+                    }
+                    break;
+                }
+            }
+        }
+        best.map(|x| x.1)
     }
 
     /// UIM-aware positions (failure path only): which muxes can select a buried cell's feedback
@@ -708,6 +811,7 @@ impl<'a> PlaceState<'a> {
                 matches!(self.place_of.get(&c.name), Some(Place::Node { .. }))
                     && !self.host_of.contains_key(i)
                     && !self.fast_in.contains(&c.name)
+                    && !self.lenders.contains(&mc_of(&self.place_of, &c.name))
                     && self.demand[*i] <= PTS_PER_MC
                     && c.node.map_or(true, |n| n == 0)
             })
@@ -732,7 +836,7 @@ impl<'a> PlaceState<'a> {
             }
             self.uses[mc as usize].cell = Some(i);
         }
-        Ok(Placed { uses: self.uses, place_of: self.place_of, host_of: self.host_of, fast_in: self.fast_in })
+        Ok(Placed { uses: self.uses, lenders: self.lenders, place_of: self.place_of, host_of: self.host_of, fast_in: self.fast_in })
     }
 }
 

@@ -98,6 +98,24 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
   shrink it). Result: 36 of the 44 cascade designs we fit are fuse-identical (the other 8: 20- and
   25-term sums, UIM selections differ); all 44 PROVEN equivalent to their `.tt2`.
 
+  **Lender cells** (ours, 2026-11-29; `PtPlan::lender`, `capacity::lender_cell_ok`). A helper
+  still has an output of its own: with `CasMux` = 1 and `Pt2Mux` = 1 its PT2 goes to the XOR and
+  the macrocell outputs `x = PT2 ⊕ Invert`, while PTs 1, 3, 4, 5 go to the cascade (F2.8 row 6,
+  *silicon*, `tools/silicon/bench/exp_xor_cascade.py`; the vendor never writes this combination). So a cell
+  that needs one product and no special PT (no clock enable, preset, reset or PT output enable; a
+  clock only from a global network; not a T flip-flop, whose XOR input reads Q) can share a
+  helper's macrocell, register and pin included, when the chain has a product term to spare
+  (each lender takes its helper's PT2: the chain then has `5·h − lenders` helper PTs, and the
+  planner skips PT2 of those helpers when it lays the chain out). Placement uses this only when
+  nothing else is left: a buried cell when no macrocell is free (`PlaceState::lender_slot`, the
+  block with the fewest UIM inputs), an output when no pin is free; and the `.tt2` path's
+  failure-only retry after "no free output pin" places the outputs with the longest chains first,
+  so that their helpers' pins are there for the one-product outputs. Fits that succeed without it
+  are unchanged (byte-identical: the 106 local `.tt2` designs and 23 Verilog builds; same
+  status: the 10,470 corpus and sample designs; 2026-11-29). Encoding: the helper's PT mux bits as for any helper, then `Pt2Mux` = 1, `Invert`
+  from the cell, and OE select 000 for a buried cell (PT5 is in the cascaded sum, F2.8 rule 13).
+  Test: `atf15xx-fit/tests/lender.rs` (30 cells and 10 helpers on 32 macrocells, simulated).
+
 ## F4.4 Global nets [O]
 
 * A clock that is a single literal of an input on the GCLK1 pin, GCLK2/OE2 pin or GCLK3 I/O pin

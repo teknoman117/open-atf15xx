@@ -80,11 +80,21 @@ pub(super) fn assemble(
             }
             if let Some(t) = u.helper_for {
                 // input register + cascade helper in one macrocell: the register takes D from the
-                // pad (D/Q fast path), the PTs all go to the sum, the sum to the cascade
+                // pad (D/Q fast path), the PTs all go to the sum, the sum to the cascade. A lender
+                // cell (spec F4.3) instead keeps PT2 for the XOR: x = PT2 ⊕ Invert (F2.8 row 6)
                 set(McBit::CasMux, true);
                 set(McBit::PtPowerOff, false);
                 for k in 1..=5 {
                     set(pt_mux_bit(k), false);
+                }
+                if pl.lender {
+                    set(McBit::Pt2Mux, true);
+                    // OE off: PT5 is in the cascaded sum, so not the PT5 line (F2.8 rule 13)
+                    if pl.oe == OeUse::Off {
+                        for b in [McBit::OeMux0, McBit::OeMux1, McBit::OeMux2] {
+                            set(b, false);
+                        }
+                    }
                 }
                 for (k, p) in helper_pts_at(&plans[uses[t as usize].cell.unwrap()], t, m as u16) {
                     write_pt(&mut cfg, m, k, p, b_of(m), &col_of, fold_mc, &source_of)?;

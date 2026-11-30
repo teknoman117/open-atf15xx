@@ -42,6 +42,23 @@ pub fn helper_slot(k: usize) -> (usize, usize) {
     ((k - 1) / PTS_PER_MC + 1, (k - 1) % PTS_PER_MC + 1)
 }
 
+/// Can cell `c`, with product-term demand `demand` ([`pt_demand`]), share the macrocell of a
+/// cascade helper (a *lender cell*, spec F4.3)? A lender outputs `x = PT2 ⊕ Invert` while its
+/// other PTs go to the cascade (F2.8 row 6, silicon), so the cell may need one product and no
+/// special PT: no clock enable, preset, reset or output enable (an output is always on), a clock
+/// (if any) from a global network (the caller checks the pin), and no T flip-flop (its XOR input
+/// reads Q).
+pub fn lender_cell_ok(c: &Cell, demand: usize) -> bool {
+    demand == 1
+        && c.storage != crate::netlist::Storage::Tff
+        && c.ce.is_none()
+        && c.ap.is_none()
+        && c.ar.is_none()
+        && c.oe.is_none()
+        && c.data.0.len() == 1
+        && !c.data.is_one()
+}
+
 /// Intermediate cubes spent on a complement that only decides between the two polarities.
 pub const COMPLEMENT_CHOICE_CUBES: usize = 1 << 14;
 

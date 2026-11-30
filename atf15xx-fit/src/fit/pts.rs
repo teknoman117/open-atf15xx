@@ -12,7 +12,7 @@ pub(super) fn plan_pts(
     placed: &mut Placed,
     nets: &mut Nets,
 ) -> Result<(Vec<PtPlan>, FoldTable), FitError> {
-    let Placed { uses, place_of, host_of, fast_in, .. } = placed;
+    let Placed { uses, place_of, host_of, fast_in, lenders } = placed;
     let Nets { gclk_net, gclr_inv, goe } = nets;
     let mut p = Planner {
         dev,
@@ -22,6 +22,7 @@ pub(super) fn plan_pts(
         gclk_net,
         gclr_inv,
         goe,
+        lenders,
         // the foldback products, by name: those introduced at netlist level
         // (Design::nodes_to_foldbacks), then every one the planning below creates
         folds: design.folds.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -30,7 +31,11 @@ pub(super) fn plan_pts(
     for (i, c) in design.cells.iter().enumerate() {
         let fast = fast_in.contains(&c.name);
         let hosting = host_of.values().any(|&y| y == i);
-        plans.push(p.plan_cell(c, fast, hosting)?);
+        let mut pl = p.plan_cell(c, fast, hosting)?;
+        if lenders.contains(&mc_of(place_of, &c.name)) {
+            make_lender(c, &mut pl)?;
+        }
+        plans.push(pl);
     }
     double_logic(design, host_of, &mut plans)?;
     reserve_cascade_helpers(design, place_of, uses, &plans)?;
@@ -47,7 +52,35 @@ struct Planner<'a> {
     gclk_net: &'a [Option<(u8, bool)>; 3],
     gclr_inv: &'a mut Option<bool>,
     goe: &'a mut BTreeMap<u8, (Source, bool)>,
+    /// Helper macrocells holding a lender cell: their PT2 is not the chain's.
+    lenders: &'a BTreeSet<u16>,
     folds: FoldTable,
+}
+
+/// A lender cell's plan (spec F4.3): its one product from the sum into PT2, which goes to the
+/// XOR (`x = PT2 ⊕ Invert`); the macrocell's other PTs are the cascade's.
+fn make_lender(c: &Cell, pl: &mut PtPlan) -> Result<(), FitError> {
+    let ok = pl.pts.len() == 1
+        && pl.in_sum.len() == 1
+        && pl.helper_pts.is_empty()
+        && !pl.xor
+        && !pl.fast_in
+        && pl.hosted.is_none()
+        && pl.constant.is_none()
+        && matches!(pl.clk, ClkUse::None | ClkUse::Global(_))
+        && !pl.ce_pt
+        && !pl.ar_pt
+        && !pl.ar_global
+        && !pl.ap_pt
+        && matches!(pl.oe, OeUse::Off | OeUse::Always);
+    if !ok {
+        return err(FitErrorKind::Cascade, format!("{}: cannot share a cascade helper's macrocell (needs more than PT2)", c.name));
+    }
+    let p = std::mem::take(&mut pl.pts).into_values().next().expect("one product");
+    pl.in_sum.clear();
+    pl.pts.insert(2, p);
+    pl.lender = true;
+    Ok(())
 }
 
 /// A cover as product lists.
@@ -279,18 +312,30 @@ impl Planner<'_> {
         // a cascade chain, laid out as the vendor does (`tools/fuzzers/fitter-cascade`): the
         // products in the order 1, 2, ..., n-1, 0 fill h helpers completely, the deepest (MC-h)
         // first, and the cell's own PTs take the rest
-        let h = (n - free.len()).div_ceil(PTS_PER_MC);
+        // a helper holding a lender cell keeps its PT2 (spec F4.3): 4 PTs for the chain
+        let mc = mc_of(self.place_of, &c.name);
+        let slots = |j: usize| -> Vec<usize> {
+            let lender = mc.checked_sub(j as u16).is_some_and(|m| self.lenders.contains(&m));
+            (1..=PTS_PER_MC).filter(|&k| !(lender && k == 2)).collect()
+        };
+        let mut h = 0;
+        let mut cap = 0;
+        while free.len() + cap < n {
+            h += 1;
+            cap += slots(h).len();
+        }
         if h > MAX_CHAIN_MCS - 1 || !self.opts.cascade {
             return err(FitErrorKind::Capacity, format!("{}: {} product terms do not fit", c.name, n));
         }
+        // the helpers' slots, deepest helper first: (helper counted from the cell, MC-1; slot)
+        let chain: Vec<(usize, usize)> = (1..=h).rev().flat_map(|j| slots(j).into_iter().map(move |k| (j, k))).collect();
         let mut seq = pl.sum.clone();
         seq.rotate_left(1);
-        let in_helpers = (h * PTS_PER_MC).min(n);
+        let in_helpers = cap.min(n);
         for (q, p) in seq.into_iter().enumerate() {
             if q < in_helpers {
-                // helper (counted from the cell, MC-1) and slot of the q-th product
-                let helper = h - q / PTS_PER_MC;
-                pl.helper_pts.insert((helper - 1) * PTS_PER_MC + q % PTS_PER_MC + 1, p);
+                let (helper, slot) = chain[q];
+                pl.helper_pts.insert((helper - 1) * PTS_PER_MC + slot, p);
             } else {
                 let i = q - in_helpers;
                 pl.pts.insert(free[i], p);
@@ -438,7 +483,8 @@ fn reserve_cascade_helpers(
         }
         let mc = mc_of(place_of, &c.name);
         // a PT-free input register (D from the pad) leaves its macrocell's PTs and sum free
-        let shareable = |j: usize| plans[j].fast_in && plans[j].pts.is_empty() && !plans[j].fold_host;
+        // a lender cell (spec F4.3) leaves all PTs but PT2 free, which the chain then skips
+        let shareable = |j: usize| (plans[j].fast_in && plans[j].pts.is_empty() || plans[j].lender) && !plans[j].fold_host;
         let n_helpers = helper_slot(*plans[i].helper_pts.keys().max().expect("helper PTs")).0 as u16;
         for h in 1..=n_helpers {
             let m = mc.wrapping_sub(h);

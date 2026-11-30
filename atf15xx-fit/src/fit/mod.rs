@@ -286,6 +286,10 @@ struct PtPlan {
     fast_in: bool,
     /// XOR mode: PT2 (this product) goes to the XOR, `x = sum ⊕ pt2` (`Pt2Mux` = `Invert` = 1).
     xor: bool,
+    /// The cell shares a cascade helper's macrocell (spec F4.3, "lender cells"): its one product
+    /// is PT2 to the XOR (`Pt2Mux` = 1), the sum of PTs 1, 3, 4, 5 goes to the cascade
+    /// (`CasMux` = 1), and the macrocell outputs `x = PT2 ⊕ Invert` (F2.8 row 6, silicon).
+    lender: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -321,6 +325,7 @@ fn doubling_register_ok(c: &Cell) -> bool {
 /// A PT slot (2..=5) to which a cell's PT1 product can move, freeing PT1 for a foldback expander.
 fn fold_movable(pl: &PtPlan) -> Option<usize> {
     if pl.fold_host
+        || pl.lender
         || pl.hosted.is_some()
         || !pl.helper_pts.is_empty()
         || pl.pts.get(&1).map_or(false, |p| p.iter().any(|(s, _)| matches!(s, Signal::Fold(_))))
@@ -415,6 +420,9 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
             // `pwm8x4`: lowest-block-first put 48 distinct inputs into block A; the vendor's blocks
             // need at most 28); only a failing fit is retried
             Err(e) if !opts.spread_outputs && e.kind() == FitErrorKind::Routing => opts.spread_outputs = true,
+            // out of output pins: the same order, the outputs with cascade chains first, so that
+            // their helpers' pins can take one-product outputs (lender cells, spec F4.3)
+            Err(e) if !opts.spread_outputs && e.is_capacity() && e.msg.contains("no free output pin") => opts.spread_outputs = true,
             Err(e) if is_too_wide(&e) => {
                 let name = e.msg.split(':').next().unwrap_or_default().to_string();
                 if design.split_wide_sum(&name, PTS_PER_MC).is_none() {
@@ -445,7 +453,9 @@ const REPAIR_TIGHT: usize = 44;
 const REPAIR_TIGHT_STALE: usize = 8;
 
 pub use crate::capacity::MAX_CHAIN_PTS;
-use crate::capacity::{factored_len, helper_slot, helpers_for, pt_demand, COMPLEMENT_CHOICE_CUBES, MAX_CHAIN_MCS, PTS_PER_MC};
+use crate::capacity::{
+    factored_len, helper_slot, helpers_for, lender_cell_ok, pt_demand, COMPLEMENT_CHOICE_CUBES, MAX_CHAIN_MCS, PTS_PER_MC,
+};
 
 /// Cells whose product terms would need more signals than a block's UIM delivers can never fit:
 /// report them instead of trying (and instead of complementing huge functions).
@@ -720,6 +730,8 @@ type FoldTable = BTreeMap<String, Vec<(Signal, bool)>>;
 /// What placement decided: every cell's and input's place, and the macrocell uses.
 struct Placed {
     uses: Vec<McUse>,
+    /// Cascade helper macrocells that also hold a lender cell (`PtPlan::lender`).
+    lenders: BTreeSet<u16>,
     place_of: BTreeMap<String, Place>,
     host_of: BTreeMap<usize, usize>,
     fast_in: BTreeSet<String>,
