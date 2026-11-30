@@ -33,12 +33,16 @@ Git: `main` (one release commit for 0.1.0, tag `v0.1.0`, plus later commits), re
 github.com/teknoman117/open-atf15xx (public; push only when the user asks); the pre-0.1.0 history
 is the local branch `pre`, never pushed.
 
-**Branch state (2026-11-29):**
-* `main` is pushed to `origin/main` (2026-11-29; push only when the user asks). Since the
-  previous push: faster placement
-  attempts, `--optimize density`, polarity bound, toggle analysis once per search
-  (ce45e13..59b6a2b), then the structural-methods exploration (91a4322..7433422,
-  `docs/plan/structural.md` E1–E5, findings in §7) and the handoff updates.
+**Branch state (2026-11-30):**
+* `main` is pushed to `origin/main` (2026-11-30; push only when the user asks). This push
+  (2d312d3..74f94b5, 27 commits): the ATMISP chapters moved, `atf15xx-tt2`, the configuration
+  model (C1–C3), wide cascades and sums, the motioncontroller port, coverage of every
+  vendor-fitted corpus design and the WinCUPL samples, lender cells, the vendor-comparable
+  macrocell count, one command line (`atf15xx-yosys`, `atf15xx-tool build`), plugin parity, typed
+  fit errors, E5 (the cut mapper; the 22-bit compare on the ATF1504AS), the BDD budget and its
+  speed-up, the write-back, the pin search, and the periodic silicon check
+  (`tools/silicon/check.sh`). The previous push (2026-11-29) ended at 2d312d3 (placement speed,
+  `--optimize density`, the structural-methods exploration E1–E5).
 * The exploration was merged from branch `explore/structural` (fast-forward, 2026-11-29; the
   branch is kept locally, never pushed). Regression-clean against the commit before it: the
   12,624 vendor designs, the 39 corpus designs, the examples, the benchmark JEDs and the 146 host
