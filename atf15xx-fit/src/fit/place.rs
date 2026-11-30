@@ -334,6 +334,9 @@ impl<'a> PlaceState<'a> {
                 } else {
                     (0..self.dev.family.blocks() as u16).collect()
                 };
+                // the UIM repair's blocks this output may not take (unless it would have none)
+                let (kept, avoided): (Vec<u16>, Vec<u16>) = blocks.into_iter().partition(|&b| !self.avoid.contains(&(c.name.clone(), b)));
+                let blocks: Vec<u16> = kept.into_iter().chain(avoided).collect();
                 let slot = blocks.iter().find_map(|&b| {
                     self.dev
                         .io_pins()
@@ -679,6 +682,7 @@ impl<'a> PlaceState<'a> {
                 }
             }
         }
+        let mut floats: Vec<(String, u16, u16)> = vec![];
         for name in order.iter().chain(design.input_order.iter()) {
             if self.place_of.contains_key(name) {
                 continue;
@@ -742,8 +746,353 @@ impl<'a> PlaceState<'a> {
             self.taken_pins.insert(pin);
             self.uses[mc as usize].pad_used = true;
             self.place_of.insert(name.clone(), Place::Pin { pin, mc });
+            floats.push((name.clone(), mc, pin));
         }
+        self.repin_inputs(design, &floats);
         Ok(())
+    }
+
+    /// UIM repair of the pins (spec F4.5 "pin search"): an input pad reaches 2 of a block's 40
+    /// UIM multiplexers on the ATF1502 and ATF1504 (4 on the ATF1508), the same ones in every
+    /// block, and a dedicated input pin 3 (5), so whether a block's input pads can be matched onto
+    /// its multiplexers depends on the pins taken together, and the one-at-a-time orders of
+    /// [`Self::place_floating_outputs`] and [`Self::place_floating_inputs`] can leave a block
+    /// unmatchable although another assignment routes. Only then, a seeded local search
+    /// (simulated annealing, a fixed number of moves) moves a floating input to a free I/O or
+    /// dedicated input pin, swaps two floating inputs, or swaps a floating output with an input
+    /// (or a free pin) of another block, which changes the inputs the blocks read; it minimises
+    /// the input pads left unmatched summed over the blocks, and keeps the best assignment
+    /// found. Fits whose pads match are not changed.
+    fn repin_inputs(&mut self, design: &Design, floats: &[(String, u16, u16)]) {
+        use rand::{Rng, SeedableRng};
+        let dev = self.dev;
+        let f = dev.family;
+        let nblk = f.blocks();
+        let blk = |m: u16| ((m - 1) / 16) as usize;
+        // a slot: the UIM source, the pin, and the macrocell (0 for a dedicated input pin)
+        type Slot = (Source, u16, u16);
+        let ded_source = |d: Dedicated| match d {
+            Dedicated::Gclk1 => Source::Gclk1,
+            Dedicated::Gclr => Source::Gclr,
+            Dedicated::Oe1 => Source::Oe1,
+            Dedicated::Gclk2Oe2 => Source::Oe2,
+        };
+        let mut mux_of: BTreeMap<Source, Vec<usize>> = BTreeMap::new();
+        for m in 0..40 {
+            for s in f.uim_choices(m) {
+                if !matches!(s, Source::Gnd | Source::None | Source::Fb(_)) {
+                    mux_of.entry(*s).or_default().push(m);
+                }
+            }
+        }
+        // the inputs that placed cells read: a fixed source, or a floating input's slot
+        let float_ix: BTreeMap<&str, usize> = floats.iter().enumerate().map(|(i, x)| (x.0.as_str(), i)).collect();
+        let mut inps: Vec<&str> = vec![];
+        let mut fixed_src: Vec<Option<Source>> = vec![];
+        let mut inp_ix: BTreeMap<&str, usize> = BTreeMap::new();
+        // the placed cells: block, macrocell and the inputs they read
+        let mut cells: Vec<(usize, u16, Vec<usize>)> = vec![];
+        let mut cell_of: Vec<usize> = vec![];
+        for (ci, c) in design.cells.iter().enumerate() {
+            let Some(Place::Pin { mc, .. } | Place::Node { mc }) = self.place_of.get(&c.name) else { continue };
+            let mut ins = vec![];
+            for s in c.inputs() {
+                let Signal::Pad(n) = s else { continue };
+                let Some((k, _)) = design.inputs.get_key_value(&n) else { continue };
+                let src = if float_ix.contains_key(k.as_str()) {
+                    None
+                } else {
+                    match self.place_of.get(k) {
+                        Some(Place::Pin { mc, .. }) => Some(Source::Pad(*mc)),
+                        Some(Place::Dedicated { func, .. }) => Some(ded_source(*func)),
+                        _ => continue,
+                    }
+                };
+                let i = *inp_ix.entry(k.as_str()).or_insert_with(|| {
+                    inps.push(k.as_str());
+                    fixed_src.push(src);
+                    inps.len() - 1
+                });
+                if !ins.contains(&i) {
+                    ins.push(i);
+                }
+            }
+            if !ins.is_empty() {
+                cells.push((blk(*mc), *mc, ins));
+                cell_of.push(ci);
+            }
+        }
+        // slot[k]: floating input k's slot
+        let start: Vec<Slot> = floats.iter().map(|x| (Source::Pad(x.1), x.2, x.1)).collect();
+        let mut slot = start.clone();
+        let float_of: Vec<Option<usize>> = inps.iter().map(|n| float_ix.get(n).copied()).collect();
+        let src_of = |i: usize, slot: &[Slot]| fixed_src[i].unwrap_or_else(|| slot[float_of[i].unwrap()].0);
+        let mut cnt: Vec<Vec<u16>> = vec![vec![0; inps.len()]; nblk];
+        for (b, _, ins) in &cells {
+            for &i in ins {
+                cnt[*b][i] += 1;
+            }
+        }
+        let unmatched = |b: usize, slot: &[Slot], cnt: &[Vec<u16>]| -> usize {
+            let srcs: Vec<Source> = (0..inps.len()).filter(|&i| cnt[b][i] > 0).map(|i| src_of(i, slot)).collect();
+            let mut owner = [usize::MAX; 40];
+            fn augment(
+                i: usize,
+                srcs: &[Source],
+                mux_of: &BTreeMap<Source, Vec<usize>>,
+                owner: &mut [usize; 40],
+                seen: &mut [bool; 40],
+            ) -> bool {
+                for &m in mux_of.get(&srcs[i]).map_or(&[][..], |v| v.as_slice()) {
+                    if !seen[m] {
+                        seen[m] = true;
+                        if owner[m] == usize::MAX || augment(owner[m], srcs, mux_of, owner, seen) {
+                            owner[m] = i;
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            (0..srcs.len()).filter(|&i| !augment(i, &srcs, &mux_of, &mut owner, &mut [false; 40])).count()
+        };
+        let mut cost: Vec<usize> = (0..nblk).map(|b| unmatched(b, &slot, &cnt)).collect();
+        if cost.iter().all(|&c| c == 0) {
+            return;
+        }
+        // the moving inputs: floating, read by a placed cell, not planned below a shared cascade
+        // helper
+        let movers: Vec<usize> = (0..inps.len()).filter(|&i| float_of[i].is_some() && !self.helper_inputs.contains(inps[i])).collect();
+        // the moving outputs: floating, on a pin of their own (not a lender, not hosting a doubled
+        // register, no pin feedback, read by no cell, no shared helper)
+        let read_back: BTreeSet<&str> = design
+            .cells
+            .iter()
+            .flat_map(|c| c.inputs())
+            .filter_map(|s| match s {
+                Signal::Fb(n, _) | Signal::Pad(n) => design.cell_index(&n).map(|i| design.cells[i].name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let hosts: BTreeSet<usize> = self.host_of.values().copied().collect();
+        let mut at_mc: BTreeMap<u16, usize> = BTreeMap::new();
+        for c in &design.cells {
+            if let Some(Place::Pin { mc, .. } | Place::Node { mc }) = self.place_of.get(&c.name) {
+                *at_mc.entry(*mc).or_default() += 1;
+            }
+        }
+        let out_movers: Vec<usize> = (0..cells.len())
+            .filter(|&k| {
+                let ci = cell_of[k];
+                let c = &design.cells[ci];
+                let mc = cells[k].1;
+                let h = helpers_for(self.demand[ci]) as u16;
+                c.is_output
+                    && c.pin.is_none()
+                    && matches!(self.place_of.get(&c.name), Some(Place::Pin { .. }))
+                    && !self.lenders.contains(&mc)
+                    && !hosts.contains(&ci)
+                    && !self.uses[mc as usize].pad_used
+                    && !read_back.contains(c.name.as_str())
+                    && (1..=h).all(|j| !self.share.contains(&(mc - j)))
+                    && at_mc.get(&mc) == Some(&1)
+            })
+            .collect();
+        let cell_mcs = self.cell_mcs(design);
+        let mut pool: Vec<Slot> = dev
+            .io_pins()
+            .filter(|&(p, m)| {
+                !self.reserved_pins.contains(&p)
+                    && !self.taken_pins.contains(&p)
+                    && !self.uses[m as usize].pad_used
+                    && !cell_mcs.contains(&m)
+                    && !self.helper_pins.contains(&p)
+            })
+            .map(|(p, m)| (Source::Pad(m), p, m))
+            .collect();
+        pool.extend(
+            self.free_dedicated
+                .iter()
+                .filter(|(p, _)| !self.taken_pins.contains(p) && !self.reserved_pins.contains(p))
+                .map(|&(p, d)| (ded_source(d), p, 0)),
+        );
+        pool.sort();
+        // where an output may go: macrocell `m` and its helpers below it in `m`'s block, none a
+        // cell's macrocell (the moving outputs' where they are now) or reserved (the output's own
+        // helpers excepted)
+        let still: BTreeSet<u16> = {
+            let moving: BTreeSet<u16> = out_movers.iter().map(|&k| cells[k].1).collect();
+            cell_mcs.difference(&moving).copied().collect()
+        };
+        let fits_at = |m: u16, h: u16, own: &[u16], reserved: &BTreeSet<u16>, others: &BTreeSet<u16>| {
+            m != 0
+                && !self.lenders.contains(&m)
+                && !others.contains(&m)
+                && !(reserved.contains(&m) && !own.contains(&m))
+                && (1..=h).all(|j| {
+                    m > j
+                        && blk(m - j) == blk(m)
+                        && !others.contains(&(m - j))
+                        && !(reserved.contains(&(m - j)) && !own.contains(&(m - j)))
+                        && !self.share.contains(&(m - j))
+                })
+        };
+        let mut reserved = self.reserved_mcs.clone();
+        // outputs' (macrocell, pin), changed by output moves
+        let mut out_at: BTreeMap<usize, (u16, u16)> = out_movers
+            .iter()
+            .map(|&k| {
+                let Some(Place::Pin { mc, pin }) = self.place_of.get(&design.cells[cell_of[k]].name) else {
+                    unreachable!("filtered above")
+                };
+                (k, (*mc, *pin))
+            })
+            .collect();
+        let blocks_reading = |i: usize, cnt: &[Vec<u16>]| (0..nblk).filter(|&b| cnt[b][i] > 0).collect::<Vec<_>>();
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x0153);
+        let mut best = cost.iter().sum::<usize>();
+        let mut best_state = (slot.clone(), out_at.clone(), reserved.clone());
+        // at most MOVES moves, and none after STALE moves without a new best
+        const MOVES: usize = 20_000;
+        const STALE: usize = 4_000;
+        let mut since_best = 0;
+        for step in 0..MOVES {
+            if cost.iter().all(|&c| c == 0) || since_best >= STALE {
+                break;
+            }
+            since_best += 1;
+            let bad: Vec<usize> = (0..nblk).filter(|&b| cost[b] > 0).collect();
+            let b = bad[rng.random_range(0..bad.len())];
+            let outs_here: Vec<usize> = out_movers.iter().copied().filter(|k| cells[*k].0 == b).collect();
+            let ins_here: Vec<usize> = movers.iter().copied().filter(|&i| cnt[b][i] > 0).collect();
+            let saved = (slot.clone(), pool.clone(), out_at.clone(), reserved.clone(), cnt.clone());
+            let mut touched: BTreeSet<usize> = BTreeSet::new();
+            let mut moved_out: Option<(usize, usize)> = None;
+            if !outs_here.is_empty() && (ins_here.is_empty() || rng.random_bool(0.25)) {
+                // an output of block `b` to another block: onto a floating input's pin (which
+                // takes the output's) or a free I/O pin
+                let k = outs_here[rng.random_range(0..outs_here.len())];
+                let (mc, pin) = out_at[&k];
+                let h = helpers_for(self.demand[cell_of[k]]) as u16;
+                let own: Vec<u16> = (1..=h).map(|j| mc - j).collect();
+                let n_in = movers.len();
+                let pick = rng.random_range(0..n_in + pool.len());
+                let (tm, tp) = if pick < n_in {
+                    let s = slot[float_of[movers[pick]].unwrap()];
+                    (s.2, s.1)
+                } else {
+                    let s = pool[pick - n_in];
+                    (s.2, s.1)
+                };
+                let others: BTreeSet<u16> =
+                    still.iter().copied().chain(out_at.iter().filter(|(o, _)| **o != k).map(|(_, at)| at.0)).collect();
+                if tm == 0 || blk(tm) == b || !fits_at(tm, h, &own, &reserved, &others) {
+                    continue;
+                }
+                for m in &own {
+                    reserved.remove(m);
+                }
+                reserve_helpers(tm, self.demand[cell_of[k]], &mut reserved);
+                if pick < n_in {
+                    let i = movers[pick];
+                    slot[float_of[i].unwrap()] = (Source::Pad(mc), pin, mc);
+                    touched.extend(blocks_reading(i, &cnt));
+                } else {
+                    pool[pick - n_in] = (Source::Pad(mc), pin, mc);
+                }
+                out_at.insert(k, (tm, tp));
+                let nb = blk(tm);
+                for &i in &cells[k].2 {
+                    cnt[b][i] -= 1;
+                    cnt[nb][i] += 1;
+                }
+                touched.insert(b);
+                touched.insert(nb);
+                moved_out = Some((k, nb));
+            } else {
+                if ins_here.is_empty() {
+                    break;
+                }
+                // an input that block `b` reads to a free slot, or swapped with another input
+                let i = ins_here[rng.random_range(0..ins_here.len())];
+                let fi = float_of[i].unwrap();
+                if !pool.is_empty() && (movers.len() < 2 || rng.random_bool(0.5)) {
+                    let k = rng.random_range(0..pool.len());
+                    std::mem::swap(&mut slot[fi], &mut pool[k]);
+                } else {
+                    let j = movers[rng.random_range(0..movers.len())];
+                    if j == i {
+                        continue;
+                    }
+                    slot.swap(fi, float_of[j].unwrap());
+                    touched.extend(blocks_reading(j, &cnt));
+                }
+                touched.extend(blocks_reading(i, &cnt));
+            }
+            let new: Vec<(usize, usize)> = touched.iter().map(|&b| (b, unmatched(b, &slot, &cnt))).collect();
+            let delta = new.iter().map(|&(b, c)| c as f64 - cost[b] as f64).sum::<f64>();
+            let temp = 2.0 * (0.02f64 / 2.0).powf(step as f64 / MOVES as f64);
+            if delta <= 0.0 || rng.random_bool((-delta / temp).exp().min(1.0)) {
+                for (b, c) in new {
+                    cost[b] = c;
+                }
+                if let Some((k, nb)) = moved_out {
+                    cells[k].0 = nb;
+                }
+                let total: usize = cost.iter().sum();
+                if total < best {
+                    best = total;
+                    best_state = (slot.clone(), out_at.clone(), reserved.clone());
+                    since_best = 0;
+                }
+            } else {
+                (slot, pool, out_at, reserved, cnt) = saved;
+            }
+        }
+        if std::env::var_os("ATF_FIT_DEBUG").is_some() {
+            let mut cnt0: Vec<Vec<u16>> = vec![vec![0; inps.len()]; nblk];
+            for (_, mc, ins) in &cells {
+                for &i in ins {
+                    cnt0[blk(*mc)][i] += 1;
+                }
+            }
+            eprintln!(
+                "repin: {} floating inputs ({} moving), {} moving outputs, {} free slots: unmatched {:?} -> best {best}",
+                floats.len(),
+                movers.len(),
+                out_movers.len(),
+                pool.len(),
+                (0..nblk).map(|b| unmatched(b, &start, &cnt0)).collect::<Vec<_>>()
+            );
+        }
+        let (best_slot, best_out, best_reserved) = best_state;
+        if best_slot == start && best_out.iter().all(|(k, at)| at.0 == cells[*k].1) {
+            return;
+        }
+        for x in floats {
+            self.taken_pins.remove(&x.2);
+            self.uses[x.1 as usize].pad_used = false;
+        }
+        for (k, &(mc, pin)) in &best_out {
+            let name = &design.cells[cell_of[*k]].name;
+            let Some(&Place::Pin { pin: old, .. }) = self.place_of.get(name) else { unreachable!("an output on a pin") };
+            self.taken_pins.remove(&old);
+            self.taken_pins.insert(pin);
+            self.place_of.insert(name.clone(), Place::Pin { pin, mc });
+        }
+        self.reserved_mcs = best_reserved;
+        for (x, &(src, pin, mc)) in floats.iter().zip(&best_slot) {
+            self.taken_pins.insert(pin);
+            if mc == 0 {
+                let func = dev.dedicated(pin).expect("a dedicated input pin");
+                self.free_dedicated.retain(|(p, _)| *p != pin);
+                self.place_of.insert(x.0.clone(), Place::Dedicated { pin, func });
+            } else {
+                debug_assert_eq!(src, Source::Pad(mc));
+                self.uses[mc as usize].pad_used = true;
+                self.place_of.insert(x.0.clone(), Place::Pin { pin, mc });
+            }
+        }
     }
 
     /// Floating buried cells, phase 2: macrocells whose pad is an input, then any free one.

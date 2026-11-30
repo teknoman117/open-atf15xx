@@ -2,6 +2,14 @@
 
 ## Status
 
+**2026-11-30 (pin search)** — UIM routing failures that a new routing-stress family provokes
+(`structures.py --only rnd`) were placement problems: on the ATF1502/1504 an input pad reaches
+only 2 of a block's 40 UIM multiplexers, so the input pins decide the matching together. A seeded
+local search over the floating inputs' pins, the free dedicated input pins and the floating
+outputs' blocks (spec F4.5 rule 5 "pin search"), plus floating outputs as the UIM repair's last
+movable nodes, fits all 4 stress builds per goal that failed on the ATF1504AS (2 of them the
+vendor fails too); equal to the vendor's macrocells everywhere it fits; regression-clean (journal).
+
 **2026-11-25 (own JED layout)** — The fitter writes JEDs in our own layout (`jed::write`, spec
 F5.0); `write_vendor` (byte-exact vendor layout and NOTE text) is gone. Conformance with the
 vendor fitter is now fuse identity (same fuses, security fuse, correct checksum); the 95 vectors
@@ -106,6 +114,46 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-11-30** (branch `map-place`) — **The pin search** (HANDOFF item 2/6, spec F4.5 rule 5
+  "pin search" and the UIM repair after F4.5's list, F9.7 item 3 status). Looking for routing
+  failures to drive the mapping–placement loop, none was left in the corpus or the E5 benchmark,
+  so `tools/flow/structures.py` got a routing-stress family `rnd` (P inputs, K outputs, each an
+  OR of NP products of NL pseudo-random literals). With `main`, 4 builds of the 26 failed on the
+  ATF1504AS-TQFP100 (`rnd40x20p5l5`, `rnd40x20p6l4`, `rnd44x16p6l4`, `rnd48x12p6l4`, all
+  "UIM routing failed"), of which the vendor fits 2 (32 and 24 macrocells). Cause, from the
+  `uim_table`s: a pad reaches exactly 2 of a block's 40 multiplexers on the 1502/1504 (4 on the
+  1508), a dedicated input 3 (5), a feedback 2–3 on the 1502, 3 on the 1504, 4–5 on the 1508, the
+  same ones in every block; so a block
+  reading 37 pads needs the right pins *together*, and the one-input-at-a-time rule (F4.5 rule 5,
+  2026-11-29) gets stuck. The vendor's `rnd48x12p6l4` fit puts 4 inputs on the dedicated input
+  pins 87–90 and leaves 4 I/O macrocells unused. Steps, each measured on the 4 stress netlists
+  (`fit` of the emitted `.tt2`):
+  1. Swaps of floating inputs' pins only (no free I/O pin left): unmatched pads 17 → 3, never 0,
+     whatever the move budget (20 000 / 100 000 / 400 000). Dead end.
+  2. Plus the free dedicated input pins as slots: `rnd48x12p6l4` fits (PROVEN).
+  3. Plus floating outputs moved to another block (swapped with an input's pin or a free pin,
+     helpers checked): all 4 fit, 0.12–0.33 s each (`main` fails in 0.2–0.4 s).
+  4. Floating outputs also as the last movable nodes of the UIM repair: `counter64` on the
+     ATF1508AS-TQFP100 (outputs floating) fits after 8 failed attempts instead of 20, in 65
+     macrocells instead of 67 (same 100 MHz), PROVEN.
+  Dead end: a repair that, with no node left to move, banned an unmatched input pad's pin for the
+  next attempt (an `avoid` entry per input pin) found nothing in 96 attempts and made failing
+  fits take 19–29 s; removed. Hopeless blocks (> 40 inputs) skip the search, and it stops 4 000
+  moves after its last improvement: failing fits now take 0.6–0.9 s. The UIM error's `need` is a
+  field of `Reason::Uim` (the repair parsed it from the message).
+  Results: stress set (`structures.py --only rnd`, 13 designs, 22 builds per goal, built with
+  `--emit-tt2`, the vendor on the same `.tt2`): density and area, all 22 fit (`main`, density: 18), the
+  vendor 18; where both fit, macrocells equal on all 18 (counted as `coverage.py --flow` counts,
+  `.scratch/rndcount.py`), none worse; all 44 builds PROVEN against their Verilog (`.scratch/rndprove.sh`).
+  Regressions against `main`: `cargo test` 88 passed; the 106 `.tt2` fits identical (JED, pin,
+  map, fit report); the Yosys regression 21 of 22 identical, `counter64` above; the E5 benchmark
+  61 + 61 builds (density, area) identical.
+  Reproduce: `python3 tools/flow/structures.py .scratch/rnd --only rnd`; per design and part,
+  `atf15xx-tool build X.v --top X -d PART --optimize density -o OUT --no-svf --emit-tt2`; the
+  vendor with `docker/prjbureau/run.sh tools/fuzzers/fitter-conformance/vendor_oracle.sh OUT...`;
+  proofs with `tools/sim/equiv.py OUT/X.jed --device PART --verilog X.v --top X --fit OUT/X.fit
+  --budget 120`.
 
 * **2026-11-29** (branch `e5-mapper`) — **E5: the 22-bit compare fits the ATF1504AS** (62 of 64
   macrocells, 23.8 MHz, PROVEN), the open target of HANDOFF item 2; spec F4.2a (the cut mapper),

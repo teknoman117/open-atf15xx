@@ -256,7 +256,12 @@ LUT candidates and the retry of failed fits (§7).
    (`docs/plan/partitioning.md` §5: wide adders / accumulators, wide `$pmux` / mux trees) and
    most of "mapping–placement loop" (F9.7 item 3; the retry of E4b covers the placement side;
    left: choosing what to re-map on a `Routing` / `Capacity` failure, with cost queries such as
-   block fan-in and PT demand, F9.9 item 2).
+   block fan-in and PT demand, F9.9 item 2). **2026-11-30** (branch `map-place`): the routing
+   failures that a new stress family (`structures.py --only rnd`) provokes were all placement
+   problems, now solved by the **pin search** (F4.5 rule 5: input pins, dedicated inputs and
+   floating outputs moved together) and floating outputs as the UIM repair's last movable nodes;
+   no design is known whose routing failure needs a different mapping, so re-mapping on
+   `Routing` has no target yet.
 3. ~~**XOR extension**~~ **done 2026-11-29** (branch `xor-ext`, F4.3 "Lender cells"): a cascade
    helper's macrocell also holds a one-product cell (`x = PT2 ⊕ Invert`, F2.8 row 6, silicon),
    used only when no macrocell or pin is left; test `atf15xx-fit/tests/lender.rs`. Left: using it

@@ -124,9 +124,24 @@ pub(super) fn route_uim(
                 .collect();
             feeders.sort();
             movable.extend(feeders);
+            // last, the block's floating outputs (another pin puts them in another block), those
+            // with the most inputs no other cell of the block reads first
+            let here: Vec<usize> = ((b * 16 + 1)..=(b * 16 + 16)).flat_map(|m| [uses[m].cell, uses[m].hosted]).flatten().collect();
+            let mut outs: Vec<(std::cmp::Reverse<usize>, String)> = here
+                .iter()
+                .map(|&i| &design.cells[i])
+                .filter(|c| c.is_output && c.pin.is_none())
+                .map(|c| {
+                    let others: BTreeSet<Signal> =
+                        here.iter().map(|&j| &design.cells[j]).filter(|o| o.name != c.name).flat_map(|o| o.inputs()).collect();
+                    (std::cmp::Reverse(c.inputs().into_iter().filter(|s| !others.contains(s)).count()), c.name.clone())
+                })
+                .collect();
+            outs.sort();
+            movable.extend(outs.into_iter().map(|x| (0, x.1)));
             FitError::with(
                 FitErrorKind::Routing,
-                Reason::Uim { block: b, movable: movable.iter().map(|x| x.1.clone()).collect() },
+                Reason::Uim { block: b, need: need.len(), movable: movable.iter().map(|x| x.1.clone()).collect() },
                 format!(
                     "UIM routing failed for block {} ({} distinct inputs) [movable: {}]",
                     atf15xx_arch::block_letter(b),

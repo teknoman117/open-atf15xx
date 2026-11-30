@@ -218,9 +218,11 @@ pub enum Reason {
     TooManySignals(String),
     /// That cell's cascade chain runs into a macrocell that is not free.
     CascadeBlocked(String),
-    /// A block's UIM inputs could not be routed; the floating nodes that may move out of it.
+    /// A block's UIM inputs could not be routed: how many distinct inputs it needs, and the
+    /// floating nodes that may move out of it.
     Uim {
         block: usize,
+        need: usize,
         movable: Vec<String>,
     },
     Other,
@@ -689,13 +691,7 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                     return Ok(r);
                 }
                 Err(e) if matches!(e.reason, Reason::Uim { .. }) && repairs < 96 => {
-                    let need = e
-                        .msg
-                        .split(" (")
-                        .nth(1)
-                        .and_then(|x| x.split(' ').next())
-                        .and_then(|x| x.parse::<usize>().ok())
-                        .unwrap_or(usize::MAX);
+                    let Reason::Uim { need, .. } = e.reason else { unreachable!("matched above") };
                     first_need.get_or_insert(need);
                     if need < best_need {
                         best_need = need;
@@ -720,7 +716,7 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                         continue;
                     }
                     // move one floating node out of the congested block and try again
-                    let Reason::Uim { block, movable } = &e.reason else { unreachable!("matched above") };
+                    let Reason::Uim { block, movable, .. } = &e.reason else { unreachable!("matched above") };
                     let b = *block as u16;
                     // never push a cell out of every block but one (it would have nowhere left
                     // when that block fills up)

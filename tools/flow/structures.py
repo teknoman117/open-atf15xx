@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Parametric benchmark designs for mapping and density work (docs/plan/structural.md E5):
 registered compares, muxes, adders, accumulators, loadable counters, parity trees and decoders
-of several widths, each as NAME.v (top module NAME) with NAME.parts (the parts to try).
+of several widths, and combinational routing stress (`rnd`), each as NAME.v (top module NAME) with
+NAME.parts (the parts to try).
 
   python3 tools/flow/structures.py OUT_DIR [--only cmp mux ...]
 
-Every design registers its inputs and outputs (one clock `clk`), so the logic between is what the
-mapping decides, and the fit has a register-to-register fmax. The parts are the smallest of
+Every design but `rnd` registers its inputs and outputs (one clock `clk`), so the logic between is
+what the mapping decides, and the fit has a register-to-register fmax. `rnd` designs are sums of
+pseudo-random products over many inputs (fixed seeds), so that the blocks run short of UIM inputs
+and the input pins decide whether they route (spec F4.5 "pin search"). The parts are the smallest of
 ATF1502AS-PLCC44 / ATF1504AS-TQFP100 / ATF1508AS-TQFP100 whose I/O pins hold the ports, and the
 next larger one.
 """
-import argparse, os
+import argparse, os, random
 
 # usable I/O pins with JTAG on, and the dedicated inputs (one of them the clock)
 PARTS = [('ATF1502AS-PLCC44', 28 + 3), ('ATF1504AS-TQFP100', 64 - 4 + 3), ('ATF1508AS-TQFP100', 80 - 4 + 3)]
@@ -104,6 +107,27 @@ endmodule
 '''
 
 
+def rnd(spec):
+    """Routing stress: P inputs, K combinational outputs, each an OR of NP products of NL literals
+    of inputs chosen pseudo-randomly (fixed seed; NP, NL default 3): blocks run short of their 40
+    UIM inputs."""
+    p, k, n_p, n_l = (tuple(spec) + (3, 3))[:4]
+    g = random.Random(p * 1000 + k + n_p * 7 + n_l)
+    terms = []
+    for j in range(k):
+        prods = []
+        for _ in range(n_p):
+            lits = g.sample(range(p), n_l)
+            prods.append(' & '.join(('' if g.random() < 0.5 else '~') + f'x[{i}]' for i in lits))
+        terms.append(f'  assign y[{j}] = ' + ' | '.join(f'({q})' for q in prods) + ';')
+    body = '\n'.join(terms)
+    name = f'rnd{p}x{k}' if (n_p, n_l) == (3, 3) else f'rnd{p}x{k}p{n_p}l{n_l}'
+    return p + k, f'''module {name}(input [{p-1}:0] x, output [{k-1}:0] y);
+{body}
+endmodule
+'''
+
+
 FAMILIES = {
     'cmp': (cmp, [6, 8, 10, 12, 16, 20, 22, 24]),
     'mux': (mux, [8, 12, 16, 24, 32]),
@@ -112,6 +136,8 @@ FAMILIES = {
     'cnt': (cnt, [8, 16, 24]),
     'par': (par, [8, 16, 24, 32]),
     'dec': (dec, [3, 4, 5]),
+    'rnd': (rnd, [(16, 12), (20, 10), (36, 20), (40, 20), (44, 16), (56, 20), (60, 16),
+                  (40, 20, 6, 4), (44, 16, 6, 4), (48, 12, 6, 4), (40, 20, 5, 5), (56, 20, 6, 4), (60, 16, 6, 5)]),
 }
 
 
@@ -130,7 +156,7 @@ def main():
             parts = parts_for(ports)
             if not parts:
                 continue
-            name = f'{fam}{w}'
+            name = text.split('module ', 1)[1].split('(', 1)[0]
             open(os.path.join(a.out, name + '.v'), 'w').write(text)
             open(os.path.join(a.out, name + '.parts'), 'w').write('\n'.join(parts) + '\n')
             n += 1

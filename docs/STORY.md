@@ -972,3 +972,30 @@ cascade can borrow them. So the placer now puts each wide cell directly above th
 registers. After four more small fixes (one of them a fan-in check that counted a wire the fast
 path bypasses), the compare fits in 62 of 64 macrocells, proven equal to its Verilog, and on a
 new set of 61 benchmark builds the default goal improved 31 of them and made none worse.
+
+## Chapter 31: Two wires per pin (2026-11-30)
+
+The fitter had always handed back fuses and a report; now it also hands back the design. Every
+build writes the fitted chip as Verilog with the design's own ports (the same model the
+equivalence checks and the silicon runs rely on, wrapped so that each port bit finds its pin),
+and the Yosys plugin can swap the design for it, so `stat` and `sim` see what was actually
+fitted. Checking that wrapper against every JED of the corpus found one honest surprise: the
+latch tests disagreed in one simulator and agreed in the other for fifty million cycles, which
+was a question about the order of events inside a simulator rather than a difference of logic.
+
+Then the loop between mapping and placement, which needed a failing design to drive it, and
+there was none: nothing in the corpus or the new benchmark failed on routing any more. So we
+wrote designs to fail: sums of random products over forty-odd inputs, a dozen outputs, nothing
+for a mapper to simplify. Four of them failed on the ATF1504, and the vendor fitted two of
+those. The tables explained why. Each of a block's 40 input multiplexers can pick from a short
+list, and an input pin's pad is on exactly two of the lists, the same two in every block. A
+block reading 37 pads needs pins whose pairs of multiplexers do not pile up, which no
+one-pin-at-a-time rule can promise; it is the same puzzle as two-choice hashing. A search over
+the pins got within three pads and no closer, however long it ran. The vendor's fit showed what
+was missing: it had put four inputs on the dedicated input pins, which reach three multiplexers
+and cost no I/O pin, and left four ordinary pins unused. With those in the search one design
+fitted. Letting the search also carry outputs from block to block, cascade helpers and all,
+fitted the other three, in a fraction of a second, with exactly the vendor's macrocell count on
+the two it fits. None of the failures had needed a different mapping, only different pins. The
+first fix tried, banning the offending pins one attempt at a time, found nothing in ninety-six
+attempts. Elsewhere the new rule changed one regression design and saved two macrocells there.

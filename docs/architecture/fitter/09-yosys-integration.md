@@ -119,7 +119,13 @@ Benefits, roughly by value:
 3. **Mapping–placement iteration in one process**: when a block overflows (UIM matching, foldback
    hosts), the fitter can ask for a different mapping (keep a node, duplicate it per block, use a
    foldback signal) and retry in milliseconds, without re-running Yosys. This is the loop the
-   SELFPROGRAMBOARD Verilog port needs.
+   SELFPROGRAMBOARD Verilog port needs. **Status 2026-11-30:** the mapping side runs inside the
+   fit (the plugin and the CLI share it): the strategy search re-maps after capacity failures
+   (the cut mapper's capacity strategies, F4.2a; `fallback_modes`), and the placement side of a
+   UIM overflow is the pin search and the UIM repair (F4.5 rule 5 and the repair after F4.5's
+   list), which fitted every routing failure of the stress family `structures.py --only rnd`
+   (log 02). Not done, for want of a design that needs it: choosing a different mapping for a
+   block whose routing still fails (duplicate a node per block, F9.4 item 3).
 4. **Yosys's own engines on demand**: SAT/`equiv_*` to prove a local rewrite correct before using
    it, ABC (`cover -x` for XOR-of-products, `abc9` with box delays for timing-driven restructuring),
    `opt`/`share` after our rewrites.

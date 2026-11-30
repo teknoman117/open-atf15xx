@@ -189,6 +189,33 @@ at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see
    the plain rule puts the 32 pads on MC1–7, 9–15, 17–31, 33–35, of which at most 31 can be
    matched; with the rule 26, 28 and 30 terms fit (floating, and 30 terms with Y on pin 46) and are
    PROVEN equivalent to their `.tt2` (log 02).
+   **Pin search (ours, 2026-11-30, `PlaceState::repin_inputs`):** the rule decides one input at
+   a time and can still leave a block's input pads unmatchable when another assignment of the
+   pins routes. A pad reaches 2 of a block's 40 muxes on the ATF1502 and ATF1504 (4 on the
+   ATF1508) and a dedicated input pin 3 (5), the same muxes in every block (counted from the
+   `uim_table`s, F2.4), so the pins decide the matching together. Only when, after the rule, the
+   input sources that the placed cells of some block read cannot be matched, and no block reads
+   more than 40 of them, a seeded local search changes the pins: simulated annealing
+   (ChaCha8, seed 0x153; at most 20 000 moves, stopping 4 000 moves after the last improvement;
+   temperature 2 → 0.02 geometrically), each move picked for a block with unmatched sources:
+   * a floating input that the block reads to a free I/O pin (rule 5's free pins, less the pins
+     planned for shared helpers, rule 7) or to a free **dedicated input pin** (as the vendor's
+     fits do: `rnd48x12p6l4` on the ATF1504AS-TQFP100 has 4 of its inputs on pins 87–90 and 4
+     I/O macrocells unused), or swapped with another floating input (not one planned for a
+     shared helper);
+   * a floating output of the block (no pin constraint, its own macrocell: not a lender, not
+     hosting a doubled register, no pin feedback, its value read by no cell, no shared helper)
+     onto the pin of a floating input, or a free I/O pin, **of another block**; the macrocell
+     must be no cell's, no lender, not reserved, and its cascade helpers below it in that block
+     free and unreserved (they may lie under an input pin: an input's pad and a helper's PTs share
+     a macrocell, as in the vendor's fits); the input takes the output's pin. This changes the
+     inputs the two blocks read.
+   The cost is the number of sources a maximum matching leaves unmatched, summed over the blocks;
+   a move is kept if it does not raise the cost, or with probability e^(−Δ/T). The lowest-cost
+   assignment found is kept (also when it is not 0: the repair below continues from it). Fits
+   whose input pads match are unchanged. Results (log 02): the 4 routing-stress designs of
+   `tools/flow/structures.py --only rnd` that failed on the ATF1504AS-TQFP100 fit, as small as
+   the vendor's where it fits them (32 and 24 macrocells) and 2 that the vendor fails, PROVEN.
 6. Cascade helpers (MC−1…) are reserved before floating placement.
 7. **Shared helpers (ours, 2026-11-29, `Options::share_helpers`; the cut mapper's strategies,
    F4.2a, and a retry without foldback factoring when foldbacks find no macrocell):** a PT-free
@@ -201,7 +228,13 @@ at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see
    inputs elsewhere while there is room, and their registers are packed there. Such a register
    adds no UIM input to its block, so the packing's fan-in check does not apply to it.
 
-If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20).
+If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
+repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`
+entry: that node may not take that block): first the block's buried nodes with the most inputs,
+then buried nodes elsewhere that feed it, and last (ours, 2026-11-30) the block's floating
+outputs, those with the most inputs that no other cell of the block reads first; a floating
+output then takes a pin in the first block of its order that it does not avoid (all avoided: the
+order as before).
 
 ## F4.5a Clock networks
 
