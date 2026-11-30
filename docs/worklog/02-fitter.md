@@ -107,6 +107,17 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `errors`) — **Typed fit-failure reasons** (HANDOFF item 5, spec F9.9).
+  Survey of the ~40 `Result<_, String>` functions in the library crates: their callers only print
+  the error, except the fitter itself, whose retries parsed `FitError.msg`: `contains("foldback
+  expander")`, `"no free macrocell"`, `"no free output pin"`, `"more than a cascade chain"`,
+  `"distinct signals"`, the cell name before the first `:`, and the block letter and the
+  comma-separated movable list out of `"UIM routing failed for block X … [movable: …]"`. Now
+  `FitError::reason: Reason` carries those (set at the 10 raise sites), the retries match it, and
+  the messages are unchanged. Test `reasons_name_what_failed` (a design out of output pins, one out
+  of macrocells). Regression: 106 local `.tt2` and 23 Verilog builds byte-identical to `main`,
+  corpora and samples same status (below), 85 tests pass.
+
 * **2026-11-29** (branch `xor-ext`) — **Never worse than the vendor** (the user's rule, saved in
   F8.7: more macrocells only with a higher fmax; a `density` build never more). `coverage.py
   --flow` now times both JEDs (`atf15xx-sim timing`) and flags runs that break the rule

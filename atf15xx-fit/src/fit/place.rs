@@ -228,8 +228,9 @@ impl<'a> PlaceState<'a> {
         // (crate::capacity): placement uses the same estimate, so a larger demand can never be
         // placed (spec F4.3)
         if let Some((i, &n)) = self.demand.iter().enumerate().max_by_key(|(_, &n)| n).filter(|(_, &n)| n > MAX_CHAIN_PTS) {
-            return err(
+            return err_r(
                 FitErrorKind::Capacity,
+                Reason::ChainTooLong(design.cells[i].name.clone()),
                 format!(
                     "{}: needs {n} product terms, more than a cascade chain in one block holds ({MAX_CHAIN_PTS})",
                     design.cells[i].name
@@ -333,7 +334,11 @@ impl<'a> PlaceState<'a> {
                     self.lender_slot(design, c, &cell_mcs).and_then(|m| self.dev.mc_pin(m).map(|p| ((m, p), true)))
                 });
                 let Some(((mc, pin), lend)) = slot else {
-                    return err(FitErrorKind::Capacity, format!("no free output pin for {}", c.name));
+                    return err_r(
+                        FitErrorKind::Capacity,
+                        Reason::NoOutputPin(c.name.clone()),
+                        format!("no free output pin for {}", c.name),
+                    );
                 };
                 self.taken_pins.insert(pin);
                 if lend {
@@ -714,7 +719,11 @@ impl<'a> PlaceState<'a> {
             // macrocell (a lender cell, spec F4.3)
             let pick = pick.map(|m| (m, false)).or_else(|| self.lender_slot(design, c, &cell_mcs).map(|m| (m, true)));
             let Some((mc, lend)) = pick else {
-                return err(FitErrorKind::Capacity, format!("no free macrocell for node {}", c.name));
+                return err_r(
+                    FitErrorKind::Capacity,
+                    Reason::NoMacrocellForNode(c.name.clone()),
+                    format!("no free macrocell for node {}", c.name),
+                );
             };
             if lend {
                 self.lenders.insert(mc);

@@ -261,9 +261,13 @@ LUT candidates and the retry of failed fits (§7).
    the plugin strips the sources' directory from Yosys's names and both plugin and CLI re-read
    the design with sorted plain names; plugin results no longer depend on the read path, and
    plugin = CLI on all 39 corpus builds.
-5. **Crate hygiene** (plan §5): `Result<_, String>` in the library crates (typed errors where a
-   caller needs to tell failures apart), and an upstream fix for `jedec` 0.1.0's default-only
-   files (worked around in `atf15xx_arch::jedec::read_bytes`). Housekeeping.
+5. **Crate hygiene** (plan §5): ~~typed errors where a caller needs to tell failures apart~~
+   **done 2026-11-29** (branch `errors`, F9.9): the only callers that did, the fitter's own
+   retries, parsed `FitError` message text; they match `FitError::reason` now. The other
+   `Result<_, String>` functions (about 40, mostly in `atf15xx-yosys`) are only printed by their
+   callers and stay strings. Left: an upstream fix for `jedec` 0.1.0's default-only files (worked
+   around in `atf15xx_arch::jedec::read_bytes`), which needs the user's go-ahead (upstream
+   contact).
 6. **Coarse-level mapping** through the plugin (F9.3 B + C).
 
 Blocked, not for an agent to start alone:

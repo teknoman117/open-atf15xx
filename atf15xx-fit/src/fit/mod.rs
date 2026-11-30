@@ -187,8 +187,56 @@ impl Default for Options {
 pub struct FitError {
     /// What the failure is about, set where it is raised (spec F9.11).
     pub kind: FitErrorKind,
+    /// Which failure exactly, with what it is about, for the fitter's retries (they match on
+    /// this, never on the message text).
+    pub reason: Reason,
     /// The message for the user.
     pub msg: String,
+}
+
+/// The failures the fitter's retries tell apart (spec F4.3, F9.11), with the cell or block they
+/// are about; [`Reason::Other`] for the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// A buried node found no free macrocell.
+    NoMacrocellForNode(String),
+    /// The cells cannot fit the device's macrocells at all (the fail-fast bound).
+    TooManyCells,
+    /// No free macrocell for a foldback expander that cell reads.
+    NoFoldbackHost(String),
+    /// No free output pin for that cell.
+    NoOutputPin(String),
+    /// That cell needs more product terms than the longest cascade chain holds.
+    ChainTooLong(String),
+    /// That cell's functions read more signals than a block's UIM delivers.
+    TooManySignals(String),
+    /// That cell's cascade chain runs into a macrocell that is not free.
+    CascadeBlocked(String),
+    /// A block's UIM inputs could not be routed; the floating nodes that may move out of it.
+    Uim {
+        block: usize,
+        movable: Vec<String>,
+    },
+    Other,
+}
+
+impl Reason {
+    /// A "no free macrocell" failure of any kind (a node, a foldback host, the whole device).
+    pub fn no_macrocell(&self) -> bool {
+        matches!(self, Reason::NoMacrocellForNode(_) | Reason::TooManyCells | Reason::NoFoldbackHost(_))
+    }
+    /// The cell a failure is about, if it is about one.
+    pub fn cell(&self) -> Option<&str> {
+        match self {
+            Reason::NoMacrocellForNode(c)
+            | Reason::NoFoldbackHost(c)
+            | Reason::NoOutputPin(c)
+            | Reason::ChainTooLong(c)
+            | Reason::TooManySignals(c)
+            | Reason::CascadeBlocked(c) => Some(c),
+            _ => None,
+        }
+    }
 }
 
 /// What a fit failure is about (spec F9.11): lets callers prune their search instead of
@@ -213,17 +261,21 @@ impl FitError {
     /// A buried node found no macrocell (`no free macrocell for node ...`), while the device as
     /// a whole has enough: the placement order may be at fault (the rescue's wide-first pass).
     pub fn rescuable_by_order(&self) -> bool {
-        self.is_capacity() && self.msg.starts_with("no free macrocell for node")
+        matches!(self.reason, Reason::NoMacrocellForNode(_))
     }
 
     /// A failure the fitter's rescue (`Options::rescue`) addresses: a node without a macrocell,
     /// or a cell over the longest cascade chain.
     pub fn rescuable(&self) -> bool {
-        self.rescuable_by_order() || (self.is_capacity() && self.msg.contains("more than a cascade chain"))
+        self.rescuable_by_order() || matches!(self.reason, Reason::ChainTooLong(_))
     }
 
     pub fn new(kind: FitErrorKind, msg: impl Into<String>) -> FitError {
-        FitError { kind, msg: msg.into() }
+        FitError { kind, reason: Reason::Other, msg: msg.into() }
+    }
+    /// An error the retries tell apart (see [`Reason`]).
+    pub fn with(kind: FitErrorKind, reason: Reason, msg: impl Into<String>) -> FitError {
+        FitError { kind, reason, msg: msg.into() }
     }
     pub fn kind(&self) -> FitErrorKind {
         self.kind
@@ -237,6 +289,10 @@ impl FitError {
 
 fn err<T>(kind: FitErrorKind, m: impl Into<String>) -> Result<T, FitError> {
     Err(FitError::new(kind, m))
+}
+
+fn err_r<T>(kind: FitErrorKind, reason: Reason, m: impl Into<String>) -> Result<T, FitError> {
+    Err(FitError::with(kind, reason, m))
 }
 
 /// Where a signal ended up.
@@ -413,11 +469,11 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
             // foldback factoring saved product terms but left no macrocell for an expander: the
             // sums then go to cascade chains instead, as the vendor fits such designs (WinCUPL
             // sample `lookup`: 9 cascades, no foldbacks); only a failing fit is retried
-            Err(e) if opts.foldback && e.is_capacity() && e.msg.contains("foldback expander") => opts.foldback = false,
+            Err(e) if opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(_)) => opts.foldback = false,
             // still no macrocell for a foldback: the FOLD nodes as macrocell nodes (the same chain
             // of delays, in macrocells instead of foldback PTs; WinCUPL sample `pwm8x4` on the
             // ATF1504AS-TQFP100)
-            Err(e) if !fold_as_nodes && !opts.fold_nodes.is_empty() && e.is_capacity() && e.msg.contains("foldback expander") => {
+            Err(e) if !fold_as_nodes && !opts.fold_nodes.is_empty() && matches!(e.reason, Reason::NoFoldbackHost(_)) => {
                 fold_as_nodes = true;
                 design = prepare(true)?;
             }
@@ -425,16 +481,16 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
             // with a buried register in one macrocell anyway (WinCUPL sample `led32ser` on the
             // ATF1502AS: 64 cells in 32 macrocells with no `logic_doubling` option); only a failing
             // fit is retried
-            Err(e) if !opts.logic_doubling && e.is_capacity() && e.msg.contains("no free macrocell") => opts.logic_doubling = true,
+            Err(e) if !opts.logic_doubling && e.reason.no_macrocell() => opts.logic_doubling = true,
             // UIM routing failed: floating outputs spread over the blocks by fan-in (WinCUPL sample
             // `pwm8x4`: lowest-block-first put 48 distinct inputs into block A; the vendor's blocks
             // need at most 28); only a failing fit is retried
             Err(e) if !opts.spread_outputs && e.kind() == FitErrorKind::Routing => opts.spread_outputs = true,
             // out of output pins: the same order, the outputs with cascade chains first, so that
             // their helpers' pins can take one-product outputs (lender cells, spec F4.3)
-            Err(e) if !opts.spread_outputs && e.is_capacity() && e.msg.contains("no free output pin") => opts.spread_outputs = true,
+            Err(e) if !opts.spread_outputs && matches!(e.reason, Reason::NoOutputPin(_)) => opts.spread_outputs = true,
             Err(e) if is_too_wide(&e) => {
-                let name = e.msg.split(':').next().unwrap_or_default().to_string();
+                let name = e.reason.cell().unwrap_or_default().to_string();
                 if design.split_wide_sum(&name, PTS_PER_MC).is_none() {
                     return Err(e);
                 }
@@ -448,8 +504,7 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
 /// A cell that can never fit as one cell: more inputs than a block's UIM delivers, or more product
 /// terms than the longest cascade chain.
 fn is_too_wide(e: &FitError) -> bool {
-    (e.kind() == FitErrorKind::Netlist && e.msg.contains("distinct signals"))
-        || (e.is_capacity() && e.msg.contains("more than a cascade chain"))
+    matches!(e.reason, Reason::TooManySignals(_) | Reason::ChainTooLong(_))
 }
 
 /// Distinct UIM inputs a block can route to its product terms (all families).
@@ -473,7 +528,7 @@ pub fn check_support(design: &Design) -> Result<(), FitError> {
     for c in &design.cells {
         let n = c.inputs().iter().filter(|s| !matches!(s, Signal::Fold(_))).count();
         if n > UIM_INPUTS_PER_BLOCK {
-            return Err(FitError::new(FitErrorKind::Netlist, format!(
+            return Err(FitError::with(FitErrorKind::Netlist, Reason::TooManySignals(c.name.clone()), format!(
                 "{}: its functions depend on {n} distinct signals, but a macrocell's product terms see at most the {UIM_INPUTS_PER_BLOCK} UIM inputs of its block (split the logic into buried nodes)",
                 c.name
             )));
@@ -515,8 +570,9 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
         let hosts = design.cells.iter().filter(|c| c.is_output && c.storage == Storage::Comb).count();
         let need = design.cells.len().saturating_sub(regs.min(hosts));
         if need > nmc {
-            return err(
+            return err_r(
                 FitErrorKind::Capacity,
+                Reason::TooManyCells,
                 format!(
                     "no free macrocell: {} cells need at least {need} macrocells (at most {} pairs can share one), the device has {nmc}",
                     design.cells.len(),
@@ -609,7 +665,7 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                     log_repairs(true, repairs, max_stale, first_need, best_need);
                     return Ok(r);
                 }
-                Err(e) if e.kind() == FitErrorKind::Routing && e.msg.contains("[movable: ") && repairs < 96 => {
+                Err(e) if matches!(e.reason, Reason::Uim { .. }) && repairs < 96 => {
                     let need = e
                         .msg
                         .split(" (")
@@ -641,17 +697,16 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                         continue;
                     }
                     // move one floating node out of the congested block and try again
-                    let blk = e.msg.split("block ").nth(1).and_then(|x| x.chars().next()).unwrap();
-                    let b = (blk as u8 - b'A') as u16;
-                    let list = e.msg.split("[movable: ").nth(1).unwrap().trim_end_matches(']');
+                    let Reason::Uim { block, movable } = &e.reason else { unreachable!("matched above") };
+                    let b = *block as u16;
                     // never push a cell out of every block but one (it would have nowhere left
                     // when that block fills up)
                     let nblk = (dev.family.macrocells() / 16) as usize;
                     let avoided = |n: &str| avoid.iter().filter(|(m, _)| m == n).count();
                     if let Some(n) =
-                        list.split(',').find(|n| !n.is_empty() && !avoid.contains(&(n.to_string(), b)) && avoided(n) + 3 <= nblk)
+                        movable.iter().find(|n| !n.is_empty() && !avoid.contains(&(n.to_string(), b)) && avoided(n) + 3 <= nblk).cloned()
                     {
-                        avoid.insert((n.to_string(), b));
+                        avoid.insert((n, b));
                         repairs += 1;
                         last = Some(e);
                         retry = true;
@@ -660,14 +715,14 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                     last = Some(e);
                 }
                 Err(e) if e.kind() == FitErrorKind::Cascade => {
-                    cascade_victim = e.msg.split(':').next().map(String::from);
+                    cascade_victim = e.reason.cell().map(String::from);
                     last = Some(e);
                     break;
                 }
                 // the rescue: a cell over the longest chain gives the rest of its sum to a node
                 // (the next round splits that node again if it is still too long)
-                Err(e) if opts.rescue && e.is_capacity() && e.msg.contains("more than a cascade chain") => {
-                    let n = e.msg.split(':').next().unwrap_or_default().to_string();
+                Err(e) if opts.rescue && matches!(e.reason, Reason::ChainTooLong(_)) => {
+                    let n = e.reason.cell().unwrap_or_default().to_string();
                     last = Some(e);
                     if design.split_sum_keeping(&n, crate::capacity::MAX_CHAIN_PTS - 1).is_some() {
                         retry = true;

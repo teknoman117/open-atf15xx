@@ -74,7 +74,11 @@ fn make_lender(c: &Cell, pl: &mut PtPlan) -> Result<(), FitError> {
         && !pl.ap_pt
         && matches!(pl.oe, OeUse::Off | OeUse::Always);
     if !ok {
-        return err(FitErrorKind::Cascade, format!("{}: cannot share a cascade helper's macrocell (needs more than PT2)", c.name));
+        return err_r(
+            FitErrorKind::Cascade,
+            Reason::CascadeBlocked(c.name.clone()),
+            format!("{}: cannot share a cascade helper's macrocell (needs more than PT2)", c.name),
+        );
     }
     let p = std::mem::take(&mut pl.pts).into_values().next().expect("one product");
     pl.in_sum.clear();
@@ -493,7 +497,11 @@ fn reserve_cascade_helpers(
                 || uses[m as usize].cell.map_or(false, |j| !shareable(j))
                 || uses[m as usize].helper_for.is_some()
             {
-                return err(FitErrorKind::Cascade, format!("{}: needs cascade from MC{} which is not free", c.name, m));
+                return err_r(
+                    FitErrorKind::Cascade,
+                    Reason::CascadeBlocked(c.name.clone()),
+                    format!("{}: needs cascade from MC{} which is not free", c.name, m),
+                );
             }
             uses[m as usize].helper_for = Some(mc);
         }

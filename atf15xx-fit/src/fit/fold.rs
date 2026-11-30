@@ -105,7 +105,11 @@ pub(super) fn host_foldbacks(
                         }
                     }
                     let Some(m) = m else {
-                        return err(FitErrorKind::Capacity, format!("{}: no free macrocell for a foldback expander", c.name));
+                        return err_r(
+                            FitErrorKind::Capacity,
+                            Reason::NoFoldbackHost(c.name.clone()),
+                            format!("{}: no free macrocell for a foldback expander", c.name),
+                        );
                     };
                     fold_mc.insert((k.clone(), b), m as u16);
                 }

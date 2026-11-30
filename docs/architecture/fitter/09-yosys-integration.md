@@ -331,7 +331,13 @@ the container.
 worthwhile, in this order: (1) typed fit errors instead of the string matching the strategy
 loop used (**done 2026-11-26**: `FitError { kind, msg }`, the kind set where the error is raised:
 `Capacity`, `InputPins`, `Routing`, `Cascade`, `Netlist`, `Other`; `is_capacity()` covers the first
-two; the flow queues its capacity strategies on `Capacity`; corpus and examples byte-identical); (2) cost queries for mapping decisions (block
+two; the flow queues its capacity strategies on `Capacity`; corpus and examples byte-identical;
+since 2026-11-29 also `FitError::reason`, a `Reason` with what the failure is about, which the
+fitter's own retries match instead of the message text they used to parse: `NoMacrocellForNode(cell)`,
+`TooManyCells` (the fail-fast bound), `NoFoldbackHost(cell)`, `NoOutputPin(cell)`,
+`ChainTooLong(cell)`, `TooManySignals(cell)`, `CascadeBlocked(cell)`, `Uim { block, movable }` (the
+UIM repair loop's block and the nodes it may move), `Other`; messages unchanged, test
+`atf15xx-fit/tests/errors.rs`); (2) cost queries for mapping decisions (block
 fan-in of a candidate cell set: `uim_unmatched`; PT demand of a cover: `pt_demand`) exposed from
 `atf15xx-fit`, once a mapper wants placement-aware choices. `atf15xx-fit` is already a library
 crate, so this is an API, not a new crate.

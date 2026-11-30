@@ -124,8 +124,9 @@ pub(super) fn route_uim(
                 .collect();
             feeders.sort();
             movable.extend(feeders);
-            FitError::new(
+            FitError::with(
                 FitErrorKind::Routing,
+                Reason::Uim { block: b, movable: movable.iter().map(|x| x.1.clone()).collect() },
                 format!(
                     "UIM routing failed for block {} ({} distinct inputs) [movable: {}]",
                     atf15xx_arch::block_letter(b),
