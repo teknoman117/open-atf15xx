@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_dff_g3_6
 #$ JEDECFILE  ft1508_dff_g3_6
 #$ DEVICE  f1508tqfp100
-#$ PINS  5 A+ B+ C+ K+:85 Y+:6 
+#$ PINS   5 A+ B+ C+ K+:85 Y+:6 
 .i 4
 .o 2
 .type f

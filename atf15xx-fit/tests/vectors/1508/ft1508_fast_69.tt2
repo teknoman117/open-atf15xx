@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_fast_69
 #$ JEDECFILE  ft1508_fast_69
 #$ DEVICE  f1508tqfp100
-#$ PINS  4 A+ B+ C+ Y+:69 
+#$ PINS   4 A+ B+ C+ Y+:69 
 .i 3
 .o 1
 .type f

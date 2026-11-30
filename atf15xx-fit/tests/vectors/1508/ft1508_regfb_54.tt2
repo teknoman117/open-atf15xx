@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_regfb_54
 #$ JEDECFILE  ft1508_regfb_54
 #$ DEVICE  f1508tqfp100
-#$ PINS  6 A+ B+ C+ K+:87 Z+ Y+:54 
+#$ PINS   6 A+ B+ C+ K+:87 Z+ Y+:54 
 .i 5
 .o 3
 .type f

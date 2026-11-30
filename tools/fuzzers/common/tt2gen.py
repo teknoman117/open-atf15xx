@@ -16,9 +16,10 @@ def write_tt2(path, name, device, pins, nodes, inputs, outputs, terms, props=())
              '#$ MODULE  ' + name, '#$ JEDECFILE  ' + name, '#$ DEVICE  ' + device]
     for p in props:
         lines.append('#$ PROPERTY ATMEL ' + p)
-    lines.append('#$ PINS  %d %s ' % (len(pins), ' '.join('%s+%s' % (n, (':%d' % p) if p else '') for n, p in pins)))
+    # CUPL's layout: the counts right-aligned, PINS in 3 columns, NODES in 2 (spec F3.6)
+    lines.append('#$ PINS %3d %s ' % (len(pins), ' '.join('%s+%s' % (n, (':%d' % p) if p else '') for n, p in pins)))
     if nodes:
-        lines.append('#$ NODES %d %s ' % (len(nodes), ' '.join(n + '+' for n in nodes)))
+        lines.append('#$ NODES %2d %s ' % (len(nodes), ' '.join(n + '+' for n in nodes)))
     lines += ['.i %d' % len(inputs), '.o %d' % len(outputs), '.type f', '.ilb  ' + ' '.join(inputs) + ' ',
               '.ob   ' + ' '.join(outputs) + ' ', '.phase ' + '1' * len(outputs), '.p %d' % len(terms)]
     for cube, outs in terms:

@@ -100,6 +100,12 @@ pub enum Suffix {
     Q,
     /// `.PIN` (input): the pad of an output.
     Pin,
+    /// `.dfb`, `.tfb`, `.lfb` (input): CUPL's "registered / T registered / latched feedback path
+    /// selection", the storage element's output; on the ATF15xx the same as `.Q`. CUPL writes
+    /// them in lower case.
+    Dfb,
+    Tfb,
+    Lfb,
     /// `.D` (output): D flip-flop input.
     D,
     /// `.REG` (output): D flip-flop input (CUPL's spelling for a registered output).
@@ -122,6 +128,8 @@ pub enum Suffix {
     Ap,
     /// `.OE` (output): output enable.
     Oe,
+    /// `.P` (output): synchronous preset (CUPL's `.SP`): at the clock edge the register becomes 1.
+    P,
     /// Any other suffix, as written (not understood by the fitters).
     Other(String),
 }
@@ -137,6 +145,8 @@ pub enum Role {
     Reset,
     Preset,
     OutputEnable,
+    /// `.P`: synchronous preset.
+    SyncPreset,
 }
 
 /// The storage a data label asks for.
@@ -219,6 +229,9 @@ impl Suffix {
         match s.to_ascii_uppercase().as_str() {
             "Q" => Suffix::Q,
             "PIN" => Suffix::Pin,
+            "DFB" => Suffix::Dfb,
+            "TFB" => Suffix::Tfb,
+            "LFB" => Suffix::Lfb,
             "D" => Suffix::D,
             "REG" => Suffix::Reg,
             "T" => Suffix::T,
@@ -230,6 +243,7 @@ impl Suffix {
             "AR" => Suffix::Ar,
             "AP" => Suffix::Ap,
             "OE" => Suffix::Oe,
+            "P" => Suffix::P,
             _ => Suffix::Other(s.to_string()),
         }
     }
@@ -238,6 +252,9 @@ impl Suffix {
         match self {
             Suffix::Q => "Q",
             Suffix::Pin => "PIN",
+            Suffix::Dfb => "dfb",
+            Suffix::Tfb => "tfb",
+            Suffix::Lfb => "lfb",
             Suffix::D => "D",
             Suffix::Reg => "REG",
             Suffix::T => "T",
@@ -249,6 +266,7 @@ impl Suffix {
             Suffix::Ar => "AR",
             Suffix::Ap => "AP",
             Suffix::Oe => "OE",
+            Suffix::P => "P",
             Suffix::Other(s) => s,
         }
     }
@@ -286,7 +304,8 @@ impl Label {
             Some(Suffix::Ar) => Role::Reset,
             Some(Suffix::Ap) => Role::Preset,
             Some(Suffix::Oe) => Role::OutputEnable,
-            Some(Suffix::Q | Suffix::Pin | Suffix::Other(_)) => return None,
+            Some(Suffix::P) => Role::SyncPreset,
+            Some(Suffix::Q | Suffix::Pin | Suffix::Dfb | Suffix::Tfb | Suffix::Lfb | Suffix::Other(_)) => return None,
         })
     }
 }
@@ -528,8 +547,9 @@ impl fmt::Display for Header {
             Header::JedecFile(s) => write!(f, "#$ JEDECFILE  {s}"),
             Header::Device(s) => write!(f, "#$ DEVICE  {s}"),
             Header::Property(s) => write!(f, "#$ PROPERTY {s}"),
-            Header::Pins(v) => write!(f, "#$ PINS  {} {}", v.len(), list(v)),
-            Header::Nodes(v) => write!(f, "#$ NODES {} {}", v.len(), list(v)),
+            // CUPL right-aligns the counts: PINS in 3 columns, NODES in 2 (`#$ PINS   8`, `#$ PINS  54`)
+            Header::Pins(v) => write!(f, "#$ PINS {:>3} {}", v.len(), list(v)),
+            Header::Nodes(v) => write!(f, "#$ NODES {:>2} {}", v.len(), list(v)),
             Header::Comment(s) => write!(f, "#{s}"),
             Header::Other { key, value } => write!(f, "#$ {key} {value}"),
         }
@@ -797,6 +817,12 @@ impl Tt2 {
             if st == Storage::Comb && rs.iter().any(|r| !matches!(r, Role::Data(_) | Role::OutputEnable)) {
                 err(format!("{name} is combinatorial but has a clock, enable, reset or preset"));
             }
+            if has(Role::SyncPreset) && matches!(st, Storage::Tff | Storage::Latch) {
+                let idx = self.outputs.iter().position(|l| l.name == *name && l.role() == Some(Role::SyncPreset)).unwrap();
+                if !self.cover(idx).is_empty() {
+                    err(format!("{name}: a synchronous preset (.P) is supported on D flip-flops only"));
+                }
+            }
             if st == Storage::Latch && (has(Role::Clock) || has(Role::ClockEnable)) {
                 err(format!("{name} is a latch but has .C/.CE (a latch takes .LE)"));
             }
@@ -825,7 +851,7 @@ impl Tt2 {
                         err(format!("input {l}: node {n} has no logic"));
                     }
                 }
-                Some(Suffix::Q) => match data.get(n) {
+                Some(Suffix::Q | Suffix::Dfb | Suffix::Tfb | Suffix::Lfb) => match data.get(n) {
                     Some(Storage::Dff | Storage::Tff | Storage::Latch) => {}
                     _ => err(format!("input {l}: {n} has no register")),
                 },
@@ -853,7 +879,7 @@ impl Tt2 {
 mod tests {
     use super::*;
 
-    const CUPL_LIKE: &str = "#$ TOOL CUPL\r\n# Berkeley PLA format generated using CUPL(WM) 5.0a\r\n#\r\n#$ TITLE  t\r\n#$ PROPERTY ATMEL JTAG = OFF\r\n#$ MODULE  t\r\n#$ JEDECFILE  t\r\n#$ DEVICE  f1504plcc44\r\n#$ PINS  3 A+:4 B+ Y-:12 \r\n#$ NODES 1 N+ \r\n.i 3\r\n.o 4\r\n.type f\r\n.ilb  A B N.Q \r\n.ob   Y- N.D N.C N.AR \r\n.phase 1111\r\n.p 3\r\n11- 1000\r\n0-1 0100\r\n--- 0010\r\n.e\r\n";
+    const CUPL_LIKE: &str = "#$ TOOL CUPL\r\n# Berkeley PLA format generated using CUPL(WM) 5.0a\r\n#\r\n#$ TITLE  t\r\n#$ PROPERTY ATMEL JTAG = OFF\r\n#$ MODULE  t\r\n#$ JEDECFILE  t\r\n#$ DEVICE  f1504plcc44\r\n#$ PINS   3 A+:4 B+ Y-:12 \r\n#$ NODES  1 N+ \r\n.i 3\r\n.o 4\r\n.type f\r\n.ilb  A B N.Q \r\n.ob   Y- N.D N.C N.AR \r\n.phase 1111\r\n.p 3\r\n11- 1000\r\n0-1 0100\r\n--- 0010\r\n.e\r\n";
 
     #[test]
     fn round_trip_is_byte_identical() {
@@ -871,7 +897,7 @@ mod tests {
 
     #[test]
     fn lf_and_lenient_spacing_read_the_same() {
-        let lf = CUPL_LIKE.replace("\r\n", "\n").replace(".ilb  ", ".ilb ").replace("#$ PINS  3", "#$ PINS 3");
+        let lf = CUPL_LIKE.replace("\r\n", "\n").replace(".ilb  ", ".ilb ").replace("#$ PINS   3", "#$ PINS 3");
         assert_eq!(Tt2::parse(&lf).unwrap(), Tt2::parse(CUPL_LIKE).unwrap());
     }
 
@@ -881,7 +907,7 @@ mod tests {
         assert_eq!(Tt2::parse(&bad).unwrap_err().to_string(), "line 19: bad cube character");
         let bad = CUPL_LIKE.replace(".p 3", ".p 4");
         assert_eq!(Tt2::parse(&bad).unwrap_err().to_string(), "line 17: .p 4 but 3 cubes");
-        let bad = CUPL_LIKE.replace("PINS  3", "PINS  4");
+        let bad = CUPL_LIKE.replace("PINS   3", "PINS   4");
         assert_eq!(Tt2::parse(&bad).unwrap_err().line, 9);
         let bad = CUPL_LIKE.replace(".e\r\n", "");
         assert!(Tt2::parse(&bad).unwrap_err().message.contains("missing .e"));
@@ -917,7 +943,7 @@ mod tests {
         let n = t.add_output(Label::parse("N"));
         t.add_product(&[], &[n]);
         let s = t.to_string();
-        assert!(s.contains("#$ PROPERTY ATMEL pin_keep OFF\r\n#$ PINS  2 A+:4 Y+ \r\n#$ NODES 1 N+ \r\n"), "{s}");
+        assert!(s.contains("#$ PROPERTY ATMEL pin_keep OFF\r\n#$ PINS   2 A+:4 Y+ \r\n#$ NODES  1 N+ \r\n"), "{s}");
         assert_eq!(Tt2::parse(&s).unwrap(), t);
     }
 }

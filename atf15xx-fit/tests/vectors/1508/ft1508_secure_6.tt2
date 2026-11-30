@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_secure_6
 #$ JEDECFILE  ft1508_secure_6
 #$ DEVICE  f1508tqfp100
-#$ PINS  4 A+ B+ C+ Y+:6 
+#$ PINS   4 A+ B+ C+ Y+:6 
 .i 3
 .o 1
 .type f

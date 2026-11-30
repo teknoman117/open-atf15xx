@@ -917,3 +917,17 @@ the synthesis flow had the same tri-state bug, and any Verilog design whose bus 
 latch lost its output enables. And one equation in the CUPL source turned out to have been
 compiled by CUPL into something else (a quadrature direction of the opposite sign); the port
 follows what the board actually does, and says so.
+
+The real test came from designs we had not written. WinCUPL ships forty-odd sample designs,
+mostly for PALs and GALs; retargeted to the three CPLDs they gave 154 cases the vendor fits, and
+ours failed a third of them. Almost none of the failures were about fitting. CUPL writes a
+synchronous preset as `.P`, a suffix our reader had never seen; the vendor's fitter had not seen
+it either, and quietly turned every one into an extra output pin while dropping the preset. A
+register-feedback suffix became a floating input pin the same way. The rest were the sort of
+thing only real designs exercise: a latch built from a gate that reads itself, a long sum that
+wanted cascades rather than foldbacks, outputs that needed spreading over the blocks. And one
+lesson about trusting a pass: the fitter had been ignoring two vendor options, `FOLD` and
+`SOFT_BUFFER`, as harmless hints. They are not hints. Designers use them to keep a "follow"
+node that delays a signal so a latch built through its own pin cannot glitch, and merging the node
+away produced a fit that dropped its stored value whenever the latch closed. The checker caught
+it, and only because it was asked about every fit, not just the ones that looked new.

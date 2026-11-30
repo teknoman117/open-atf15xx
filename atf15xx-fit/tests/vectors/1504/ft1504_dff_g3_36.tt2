@@ -4,7 +4,7 @@
 #$ MODULE  ft1504_dff_g3_36
 #$ JEDECFILE  ft1504_dff_g3_36
 #$ DEVICE  f1504tqfp100
-#$ PINS  5 A+ B+ C+ K+:85 Y+:36 
+#$ PINS   5 A+ B+ C+ K+:85 Y+:36 
 .i 4
 .o 2
 .type f

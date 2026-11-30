@@ -4,7 +4,7 @@
 #$ MODULE  ft1504_nojtag_36
 #$ JEDECFILE  ft1504_nojtag_36
 #$ DEVICE  f1504tqfp100
-#$ PINS  4 A+ B+ C+ Y+:36 
+#$ PINS   4 A+ B+ C+ Y+:36 
 .i 3
 .o 1
 .type f

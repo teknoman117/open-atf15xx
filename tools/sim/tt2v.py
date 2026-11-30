@@ -114,7 +114,7 @@ def convert(tt2_text, place, open_collector=(), module='gold'):
         if w in declared:
             continue
         declared.add(w)
-        if suf == 'Q' or (n in cells and kind(n) and suf == ''):
+        if suf.upper() in ('Q', 'DFB', 'TFB', 'LFB') or (n in cells and kind(n) and suf == ''):
             src = 'q_' + vname(n)
         elif suf == 'PIN' or n not in cells:
             src = ('pad_' + vname(n)) if n in outs else ('p%d_in' % placed[n] if n in placed else "1'b0")
@@ -131,6 +131,11 @@ def convert(tt2_text, place, open_collector=(), module='gold'):
             ce = fn(c, 'CE')
             ar = fn(c, 'AR')
             ap = fn(c, 'AP')
+            # `.P` (CUPL's `.SP`, spec F3.4): synchronous preset, the register loads 1 at the edge
+            if (c, 'P') in f and cover(f[(c, 'P')][0]):
+                if k != 'D' and k != 'REG':
+                    raise SystemExit('tt2v: %s: a synchronous preset (.P) is supported on D flip-flops only' % c)
+                d = '(%s) | (%s)' % (d, ' | '.join(cover(f[(c, 'P')][0])))
             body.append('  wire d_%s = %s;' % (cv, d))
             body.append('  wire clk_%s = %s;' % (cv, clk))
             prio = []

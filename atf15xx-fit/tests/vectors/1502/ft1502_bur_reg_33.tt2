@@ -4,8 +4,8 @@
 #$ MODULE  ft1502_bur_reg_33
 #$ JEDECFILE  ft1502_bur_reg_33
 #$ DEVICE  f1502plcc44
-#$ PINS  5 A+ B+ C+ K+:43 Y+:33 
-#$ NODES 1 N+ 
+#$ PINS   5 A+ B+ C+ K+:43 Y+:33 
+#$ NODES  1 N+ 
 .i 5
 .o 3
 .type f

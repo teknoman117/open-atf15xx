@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_dff_gclrn_6
 #$ JEDECFILE  ft1508_dff_gclrn_6
 #$ DEVICE  f1508tqfp100
-#$ PINS  6 A+ B+ C+ K+:87 R+:89 Y+:6 
+#$ PINS   6 A+ B+ C+ K+:87 R+:89 Y+:6 
 .i 5
 .o 3
 .type f

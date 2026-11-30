@@ -64,6 +64,29 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
   its `.tt2`, in fewer macrocells than the vendor (35 terms: 47 vs 51, 36 vs 43 PTs; 40 terms:
   51 vs 57). The vendor's own construction (no cascade link, 38 PTs for 31 terms) is not
   reproduced. The Verilog flow's search does the same through its rescue (`split_sum_keeping`).
+  **Retries of the `.tt2` path** (ours, 2026-11-29, `fit`). Each runs only after a fit failed
+  with its error, so a design that fits as given fits exactly as before; they accumulate:
+  1. *no free macrocell for a foldback expander* → foldback factoring off (sums go to cascades;
+     WinCUPL sample `lookup`, the vendor: 9 cascades, no foldbacks);
+  2. *no free macrocell* with logic doubling off → logic doubling on (the vendor pairs cells on
+     its own when it runs out);
+  3. *UIM routing failed* → floating outputs placed widest first, each into the block whose
+     distinct UIM inputs stay fewest (`Options::spread_outputs`; sample `pwm8x4`);
+  4. *over 40 inputs* or *over a 30-term chain* → the cell's sum built from 5-term nodes (above).
+  **Nodes the design names** (`.tt2` properties / `-strategy`): `SOFT_BUFFER = N` keeps node N
+  as its own macrocell; `FOLD = N…` / `global_fold N…` builds N as a foldback expander when its
+  complement is one product (`Design::node_to_foldback`), else keeps it as a macrocell node, as the
+  vendor does ("N is placed at foldback expander node 3nn" / "N is not a foldback";
+  *oracle-verified* on the samples `led32ser`, `pwm8x4`, `atf8255n`, `latchsyn`). Designers use such
+  nodes as delays that keep latches built from logic free of hazards: collapsing
+  `PinLFollowN = !ALE` in `latchsyn` let its pin latches drop their value when ALE fell (found by
+  simulation); so these are honoured always, not only on a failure. FOLD nodes are converted
+  readers first: a FOLD node reading another (`fbWrPwmC = !WrPwmCN`, `pwm8x4`) becomes a foldback
+  of it before it is converted, so the chain stays a chain of foldbacks as the vendor builds it
+  (converting the read node first inlined its product into the reader and dropped the delay:
+  simulation then failed). When the foldbacks find no macrocell, a retry builds the FOLD nodes as
+  macrocell nodes instead (the same chain; `pwm8x4` on the ATF1504AS-TQFP100). A combinatorial node that reads
+  itself (an SR latch from logic, `roll = START # roll & !DONE`) is never collapsed either.
   **Layout of a chain** (*oracle-verified*, same corpus, 2026-11-27): the products in the order
   1, 2, …, n−1, 0 fill the h = ⌈(n − free) / 5⌉ helpers completely, the deepest (MC−h) first,
   then the cell's own free PTs in PT order (n = 8: MC−1 holds products 1–5, the cell 6, 7, 0).

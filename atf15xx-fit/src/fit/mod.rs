@@ -121,6 +121,19 @@ pub struct Options {
     /// search turns it on for the scanning goals, where an extra fit can only help (a quick
     /// search stops at its first fit, which this can make an earlier, larger one).
     pub rescue: bool,
+    /// Combinatorial nodes the design asks to keep (`soft_buffer NAME…`, the `.tt2` property
+    /// `SOFT_BUFFER = …`): never collapsed into their readers, each in its own macrocell.
+    /// Designers use them as delay ("follow") nodes that keep latches built from logic free of
+    /// hazards (WinCUPL sample `latchsyn`); collapsing them changes behaviour.
+    pub keep_nodes: Vec<String>,
+    /// Combinatorial nodes to build as foldback expanders (`-strategy global_fold NAME…`, the
+    /// `.tt2` property `FOLD = …`), as the vendor does: not collapsed, and a foldback where the
+    /// node's complement is one product (`Design::node_to_foldback`), else a macrocell node.
+    pub fold_nodes: Vec<String>,
+    /// Floating outputs are placed widest first, each into the block where the distinct UIM
+    /// inputs stay fewest, instead of the vendor's lowest-block-first order. Off by default (it
+    /// changes placements); the `.tt2` path turns it on only after a fit failed on UIM routing.
+    pub spread_outputs: bool,
 }
 
 impl Default for Options {
@@ -152,6 +165,9 @@ impl Default for Options {
             created: None,
             deadline: None,
             rescue: false,
+            keep_nodes: vec![],
+            fold_nodes: vec![],
+            spread_outputs: false,
         }
     }
 }
@@ -341,16 +357,64 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
     if dev.family != family {
         return err(FitErrorKind::Other, format!("device {} is not an ATF{}AS", dev.name, family.number()));
     }
-    let mut design = Design::from_pla(pla).map_err(|m| FitError::new(FitErrorKind::Other, m))?;
-    design.collapse_comb_nodes();
-    design.absorb_output_registers();
-    design.legalize_special_functions_with(opts.special_foldback);
+    // the netlist as the vendor reads a `.tt2`; `keep`: the nodes the design names for keeping
+    // (global_fold / FOLD) stay nodes (a buried node with a node number is never collapsed,
+    // `Design::collapse_comb_nodes`), which leaves the function the same
+    // `fold_as_nodes`: FOLD nodes as macrocell nodes instead of foldbacks (a retry, below)
+    let prepare = |fold_as_nodes: bool| -> Result<Design, FitError> {
+        let mut design = Design::from_pla(pla).map_err(|m| FitError::new(FitErrorKind::Other, m))?;
+        for n in opts.keep_nodes.iter().chain(&opts.fold_nodes) {
+            if let Some(c) = design.cells.iter_mut().find(|c| c.name == *n && !c.is_output && c.node.is_none()) {
+                c.node = Some(0);
+            }
+        }
+        design.collapse_comb_nodes();
+        design.absorb_output_registers();
+        design.legalize_special_functions_with(opts.special_foldback);
+        // readers first: a FOLD node that reads another (`fbWrPwmC = !WrPwmCN` in the WinCUPL
+        // sample `pwm8x4`) becomes a foldback of that node before the node itself is converted,
+        // so the chain stays a chain of foldbacks, as the vendor builds it. Converting the read
+        // node first would inline its product into the reader and drop the delay the designer
+        // built the chain for (a latch then loses its value)
+        let mut todo: Vec<String> = if fold_as_nodes { vec![] } else { opts.fold_nodes.clone() };
+        while !todo.is_empty() {
+            let reads =
+                |a: &str, b: &str| design.cell(a).is_some_and(|c| c.inputs().iter().any(|s| matches!(s, Signal::Fb(n, _) if n == b)));
+            let pick = (0..todo.len()).find(|&i| !todo.iter().any(|r| *r != todo[i] && reads(r, &todo[i]))).unwrap_or(0);
+            let n = todo.remove(pick);
+            design.node_to_foldback(&n);
+        }
+        Ok(design)
+    };
+    let mut design = prepare(false)?;
+    let mut fold_as_nodes = false;
     // a sum too wide for one macrocell's block (over 40 inputs) or too long for a cascade chain
     // (over 30 product terms) can never fit as one cell: build it from buried nodes of one
     // macrocell each, ORed by the cell, as the vendor does (spec F4.3, `tools/fuzzers/fitter-cascade`).
     // Only on those two errors, so every design that fits as given is fitted as before.
+    let mut opts = opts.clone();
     for _ in 0..64 {
-        match fit_design(dev, design.clone(), opts) {
+        match fit_design(dev, design.clone(), &opts) {
+            // foldback factoring saved product terms but left no macrocell for an expander: the
+            // sums then go to cascade chains instead, as the vendor fits such designs (WinCUPL
+            // sample `lookup`: 9 cascades, no foldbacks); only a failing fit is retried
+            Err(e) if opts.foldback && e.is_capacity() && e.msg.contains("foldback expander") => opts.foldback = false,
+            // still no macrocell for a foldback: the FOLD nodes as macrocell nodes (the same chain
+            // of delays, in macrocells instead of foldback PTs; WinCUPL sample `pwm8x4` on the
+            // ATF1504AS-TQFP100)
+            Err(e) if !fold_as_nodes && !opts.fold_nodes.is_empty() && e.is_capacity() && e.msg.contains("foldback expander") => {
+                fold_as_nodes = true;
+                design = prepare(true)?;
+            }
+            // out of macrocells with logic doubling off: the vendor then pairs a combinational pin
+            // with a buried register in one macrocell anyway (WinCUPL sample `led32ser` on the
+            // ATF1502AS: 64 cells in 32 macrocells with no `logic_doubling` option); only a failing
+            // fit is retried
+            Err(e) if !opts.logic_doubling && e.is_capacity() && e.msg.contains("no free macrocell") => opts.logic_doubling = true,
+            // UIM routing failed: floating outputs spread over the blocks by fan-in (WinCUPL sample
+            // `pwm8x4`: lowest-block-first put 48 distinct inputs into block A; the vendor's blocks
+            // need at most 28); only a failing fit is retried
+            Err(e) if !opts.spread_outputs && e.kind() == FitErrorKind::Routing => opts.spread_outputs = true,
             Err(e) if is_too_wide(&e) => {
                 let name = e.msg.split(':').next().unwrap_or_default().to_string();
                 if design.split_wide_sum(&name, PTS_PER_MC).is_none() {
@@ -360,7 +424,7 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
             r => return r,
         }
     }
-    fit_design(dev, design, opts)
+    fit_design(dev, design, &opts)
 }
 
 /// A cell that can never fit as one cell: more inputs than a block's UIM delivers, or more product

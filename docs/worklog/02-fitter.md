@@ -107,6 +107,30 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `coverage`) — **The WinCUPL sample designs: 153 of 154 vendor-fitted
+  cases fit** (`tools/fuzzers/fitter-samples`, 42 samples × 5 devices; was 102). Fixes, each
+  found by a sample: (1) `.tt2` suffixes `.P` (CUPL's synchronous preset, implemented as D ∨ P)
+  and `.dfb`/`.tfb`/`.lfb` (register feedback = `.Q`); the vendor mis-fits both as extra pins
+  (vendor defect 4, F3.4). (2) A node that reads itself is never collapsed (roulette). (3)
+  `FOLD`/`global_fold` nodes become foldback expanders where their complement is one product
+  (`Design::node_to_foldback`), `SOFT_BUFFER` nodes stay macrocell nodes (F4.3); found because
+  collapsing latchsyn's follow node `PinLFollowN` made its pin latches lose their value when ALE
+  fell (a static hazard, caught by simulation). These change fits of designs that use the options;
+  they were the hazardous ones. (4) Failure-only retries in `fit`: foldbacks off (lookup), logic
+  doubling on, floating outputs spread by fan-in (pwm8x4). (5) CUPL right-aligns the PINS/NODES
+  counts; the canonical writer does too (all 190 sample `.tt2` and the user's 5 byte-identical;
+  the 95 committed vectors and `tt2gen.py` rewritten to that layout). The remaining case,
+  led32ser on the 1502, the vendor fits only through defect 1 (its JED fails equivalence); ours
+  refuses it. Proofs (`check_design.py --no-vendor --budget 60`): 131 of 153 PROVEN; the
+  loop-latch designs (latchsyn, led32ser, pwm8x4, roulette, atf8255n on the 1508 under the bus
+  assumption) fail formally for the vendor and for us alike and pass simulation; atf8255n on the
+  1504 oscillates in simulation for both; ex375 BOUNDED 14–15. Found on the way (6) the FOLD
+  conversion order: converting a read FOLD node before its reader inlined it and dropped the delay
+  chain (pwm8x4 failed simulation, the vendor's JED passed); now readers first, with a
+  macrocell-node fallback when the foldbacks find no macrocell.
+  Regression: the 10,316 corpus designs unchanged (0 status changes), the 106 local `.tt2`
+  byte-identical, 82 tests pass.
+
 * **2026-11-29** (branch `coverage`) — **Coverage measured: ours fits every vendor-fitted design
   of every corpus.** The `.scratch/` corpora were regenerated (the fuzzers now create their own
   output directories; `fuse-regions` can take its tables from atf15xx-arch with

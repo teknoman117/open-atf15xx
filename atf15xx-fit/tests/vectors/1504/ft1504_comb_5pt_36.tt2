@@ -4,7 +4,7 @@
 #$ MODULE  ft1504_comb_5pt_36
 #$ JEDECFILE  ft1504_comb_5pt_36
 #$ DEVICE  f1504tqfp100
-#$ PINS  6 A+ B+ C+ D+ E5+ Y+:36 
+#$ PINS   6 A+ B+ C+ D+ E5+ Y+:36 
 .i 5
 .o 1
 .type f

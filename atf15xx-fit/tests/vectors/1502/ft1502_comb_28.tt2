@@ -4,7 +4,7 @@
 #$ MODULE  ft1502_comb_28
 #$ JEDECFILE  ft1502_comb_28
 #$ DEVICE  f1502plcc44
-#$ PINS  4 A+ B+ C+ Y+:28 
+#$ PINS   4 A+ B+ C+ Y+:28 
 .i 3
 .o 1
 .type f

@@ -154,13 +154,17 @@ stage explicit paths (never `git add -A`).
 
 ## 7. Findings to keep in mind
 
-* **Vendor fitter defects** (our fitter avoids all three):
+* **Vendor fitter defects** (our fitter avoids all four):
   1. register feedback of an output that has an OE is routed via the pin, so the logic breaks while
-     the OE is off;
+     the OE is off (it is also how the vendor "fits" the WinCUPL sample `led32ser` on the ATF1502AS,
+     whose JED fails equivalence against its `.tt2` while the OE is off; ours refuses that design);
   2. the `-open_collector` list is silently truncated after 43 entries. **The user's
      `shift-register` board has OUT44–OUT63 push-pull, not open collector.**
   3. the pass-2 CASCADE refit (after "Placement fail") sets the wrong `Invert` polarity (seen on the
      user's `blink.v` on 1508).
+  4. unknown `.tt2` suffixes become new signals: `Y.P` (CUPL's synchronous preset) a new output
+     pin `Y_P`, the preset itself never applied; `Y.dfb` (register feedback) a new floating input
+     pin `Y_dfb` (F3.4; WinCUPL samples `control`, `ex375`, `cnt10`, …).
 * **ATMISP defects** are reproduced by default (`--strict` corrects the safe ones), §9.4.
 * **PT numbering:** ATMISP's own Load-output "PT n MC m" labels are reversed for half the macrocells;
   prjbureau's/vendor numbering is the functional one.

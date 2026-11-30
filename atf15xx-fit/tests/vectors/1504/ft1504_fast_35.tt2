@@ -4,7 +4,7 @@
 #$ MODULE  ft1504_fast_35
 #$ JEDECFILE  ft1504_fast_35
 #$ DEVICE  f1504tqfp100
-#$ PINS  4 A+ B+ C+ Y+:35 
+#$ PINS   4 A+ B+ C+ Y+:35 
 .i 3
 .o 1
 .type f

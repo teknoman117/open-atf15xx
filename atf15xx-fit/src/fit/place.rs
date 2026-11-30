@@ -282,24 +282,42 @@ impl<'a> PlaceState<'a> {
 
     /// Floating outputs: lowest block first, highest macrocell of the block first (vendor order).
     fn place_floating_outputs(&mut self, design: &Design) -> Result<(), FitError> {
-        for c in &design.cells {
+        let mut order: Vec<&Cell> = design.cells.iter().filter(|c| c.is_output).collect();
+        if self.opts.spread_outputs {
+            // widest first: they decide the blocks' fan-in
+            order.sort_by_key(|c| std::cmp::Reverse(c.inputs().len()));
+        }
+        for c in order {
             if c.is_output && !self.place_of.contains_key(&c.name) {
                 let d = self.demand[design.cell_index(&c.name).unwrap()];
                 let occ = occupied_mcs(&self.place_of);
-                let slot = self
-                    .dev
-                    .io_pins()
-                    .map(|(p, m)| ((m - 1) / 16, std::cmp::Reverse(m), p))
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .map(|(_, std::cmp::Reverse(m), p)| (m, p))
-                    .find(|&(m, p)| {
-                        !self.reserved_pins.contains(&p)
-                            && !self.taken_pins.contains(&p)
-                            && !self.mc_taken(m)
-                            && !self.reserved_mcs.contains(&m)
-                            && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
-                    });
+                let free = |m: u16, p: u16| {
+                    !self.reserved_pins.contains(&p)
+                        && !self.taken_pins.contains(&p)
+                        && !self.mc_taken(m)
+                        && !self.reserved_mcs.contains(&m)
+                        && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
+                };
+                // block order: the vendor's lowest block first, or (spread_outputs) the block
+                // whose distinct UIM inputs stay fewest with this output added
+                let blocks: Vec<u16> = if self.opts.spread_outputs {
+                    let mut b: Vec<(usize, u16)> =
+                        (0..self.dev.family.blocks() as u16).map(|b| (fanin_count(design, &self.place_of, b, c), b)).collect();
+                    b.sort();
+                    b.into_iter().map(|(_, b)| b).collect()
+                } else {
+                    (0..self.dev.family.blocks() as u16).collect()
+                };
+                let slot = blocks.iter().find_map(|&b| {
+                    self.dev
+                        .io_pins()
+                        .filter(|&(_, m)| (m - 1) / 16 == b)
+                        .map(|(p, m)| (std::cmp::Reverse(m), p))
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .map(|(std::cmp::Reverse(m), p)| (m, p))
+                        .find(|&(m, p)| free(m, p))
+                });
                 let Some((mc, pin)) = slot else { return err(FitErrorKind::Capacity, format!("no free output pin for {}", c.name)) };
                 self.taken_pins.insert(pin);
                 reserve_helpers(mc, d, &mut self.reserved_mcs);

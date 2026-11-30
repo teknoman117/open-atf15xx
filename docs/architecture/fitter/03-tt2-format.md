@@ -9,8 +9,9 @@ Its canonical implementation is the crate **`atf15xx-tt2`** (`Tt2::parse`, `Tt2:
 Evidence:
 * *oracle-verified* (CUPL as the oracle): the canonical layout (F3.6) reproduces, byte for byte,
   all 5 files CUPL 5.0a wrote for the user's designs (`~/Projects/pld/cpld/*/*.tt2`: `spi`,
-  `input`, `rpi-pico-8088`, `motioncontroller`, `system-controller`; 2026-11-29,
-  `atf15xx-tt2 check`).
+  `input`, `rpi-pico-8088`, `motioncontroller`, `system-controller`) and all 190 it wrote for the
+  WinCUPL sample designs retargeted to five ATF150x devices (`tools/fuzzers/fitter-samples`;
+  2026-11-29, `atf15xx-tt2 check --canonical`).
 * *oracle-verified* (vendor fitter as the oracle): the vendor fitters accept files in this layout
   without CUPL's comment lines (every experiment of `tools/fuzzers/`, written by
   `tools/fuzzers/common/tt2gen.py`; the 95 committed vectors in `atf15xx-fit/tests/vectors/` are
@@ -49,8 +50,8 @@ cube      := inbits WS outbits EOL         -- F3.3
 | `TOOL` | `#$ TOOL CUPL` | producer |
 | `TITLE`, `MODULE`, `JEDECFILE` | `#$ TITLE  name` | design name (CUPL truncates MODULE and JEDECFILE to 8 characters) |
 | `DEVICE` | `#$ DEVICE  f1504plcc44` | CUPL device name `f<family><package>` (`plcc44`, `tqfp44`, `plcc68`, `plcc84`, `qfp100`, `tqfp100`, `qfp160`); the fitter's `-device` (`P1504C44` …) overrides it |
-| `PROPERTY` | `#$ PROPERTY ATMEL <option> <value…>` | a fitter option, same vocabulary as `-strategy` (e.g. `JTAG = OFF`, `pin_keep OFF`, `security on`, `preassign keep`); the fitter applies them in file order, before its command line |
-| `PINS` | `#$ PINS  <n> decl…` | pin signals; `n` MUST equal the number of declarations |
+| `PROPERTY` | `#$ PROPERTY ATMEL <option> <value…>` | a fitter option, same vocabulary as `-strategy` (e.g. `JTAG = OFF`, `pin_keep OFF`, `security on`, `preassign keep`, `FOLD = A, B`, `SOFT_BUFFER = N`: nodes to build as foldbacks / keep, F4.3); the fitter applies them in file order, before its command line |
+| `PINS` | `#$ PINS <n> decl…` | pin signals; `n` MUST equal the number of declarations |
 | `NODES` | `#$ NODES <n> decl…` | buried nodes; `n` MUST equal the number of declarations |
 | other | `#$ KEY value` | kept verbatim, not interpreted |
 
@@ -104,6 +105,7 @@ Inputs (`.ilb`):
 | `X` (X a node or output) | combinatorial feedback of X | `Xfb` (the vendor routes the pad instead when X is an always-enabled output) |
 | `X.Q` | register output of X | `Xfb` (or the pad, as above) |
 | `X.PIN` | pad of output X | `Xp` |
+| `X.dfb`, `X.tfb`, `X.lfb` | CUPL's "(T) registered / latched feedback path selection" (*labelled*, CUPLREF.HLP topic names): the storage element's output, on the ATF15xx the same as `X.Q`; CUPL writes them in lower case (*oracle-verified*: `ex375`'s `.DFB` source gives `.dfb`) | `Xfb` |
 
 Outputs (`.ob`):
 
@@ -119,6 +121,14 @@ Outputs (`.ob`):
 | `Y.AR` | reset | asynchronous reset |
 | `Y.AP` | preset | asynchronous preset |
 | `Y.OE` | output enable | |
+| `Y.P` | synchronous preset | CUPL's `.SP` ("Synchronous Preset of Flip Flop", *labelled*: CUPLREF.HLP), written `.P` (*oracle-verified* on the samples: `[A9..0].sp = 'b'0` gives `A0.P` with no cube). At the clock edge, if P is true, the register becomes 1. The ATF15xx has no such input; it is logic in front of the D flip-flop: D ∨ P, or, for an active-low data label (the register holds the complement), data ∧ ¬P (polarity *inferred*; CUPL's simulator would confirm it). A constant-0 `.P` (CUPL's output for an unused `.SP`) is a no-op. Supported on D flip-flops; on a T flip-flop or latch only constant 0 |
+
+**Vendor defect (oracle-verified, `tools/fuzzers/fitter-samples`, 2026-11-29).** The vendor fitter
+does not know `.P` or `.dfb`: it turns `Y.P` into a new *output pin* `Y_P` driving P's function
+(the preset itself is never applied) and `Y.dfb` into a new *input pin* `Y_dfb` (so the feedback
+the design reads is a floating pin). Seen on `control` (`A8.P = PRELD` → pin 34 `A8_P`) and
+`ex375`. Ours implements the documented meaning instead; its results are compared with the `.tt2`
+(F3.4 semantics), not with the vendor's JED.
 
 Any other suffix is read (kept as written) and rejected by the rules of F3.5.
 
@@ -140,6 +150,7 @@ Errors:
    `X.Q` names a signal without storage; `X.PIN` names a non-pin; an input suffix other than
    `.Q`/`.PIN`.
 7. A `.phase` character is `0`.
+8. A non-constant `.P` (synchronous preset) on a T flip-flop or a latch (F3.4).
 
 Warnings: no `#$ DEVICE` line; `.type` other than `f`.
 
@@ -164,8 +175,8 @@ The writer (`Tt2::to_bytes`, `Display`) emits exactly this, with CRLF after ever
 |---|---|
 | `TOOL`, `PROPERTY`, other | `#$ KEY value` (one space) |
 | `TITLE`, `MODULE`, `JEDECFILE`, `DEVICE` | `#$ KEY  value` (two spaces) |
-| `PINS` | `#$ PINS  <n> decl␠decl␠…decl␠` (two spaces; each declaration followed by one space) |
-| `NODES` | `#$ NODES <n> decl␠…decl␠` (one space) |
+| `PINS` | `#$ PINS <n:3> decl␠decl␠…decl␠`: one space, the count right-aligned in 3 columns (`#$ PINS   8`, `#$ PINS  54`), each declaration followed by one space |
+| `NODES` | `#$ NODES <n:2> decl␠…decl␠`: one space, the count right-aligned in 2 columns (`#$ NODES  5`, `#$ NODES 83`) |
 | comment | `#` + text |
 
 The counts are written from the contents. Labels are written in canonical spelling (upper-case

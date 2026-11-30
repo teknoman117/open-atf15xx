@@ -77,8 +77,18 @@ pub fn apply(o: &mut Options, key: &str, v: &[String]) -> bool {
         }
         // accepted and ignored (no effect on the bitstream in the cases studied)
         "xor_synthesis" => o.xor_synthesis = b(true),
-        "global_fold" | "optimize" | "soft_buffer" | "latch_synthesis" | "push_gate" | "verilog_sim" | "vhdl_sim" | "out_edif" | "tpd"
-        | "fast_inlatch" | "debug" | "global_oe" | "oe_node" | "twoclock" | "ifmt" | "lib" | "pinfile" | "c" => {}
+        // nodes to keep (`SOFT_BUFFER = A`) or to build as foldbacks (`FOLD = A, B`,
+        // `global_fold A`): names separated by commas or spaces
+        k @ ("global_fold" | "fold" | "soft_buffer") => {
+            let list = if k == "soft_buffer" { &mut o.keep_nodes } else { &mut o.fold_nodes };
+            for n in v.iter().flat_map(|s| s.split(',')).map(str::trim).filter(|s| !s.is_empty()) {
+                if !list.iter().any(|x| x == n) {
+                    list.push(n.to_string());
+                }
+            }
+        }
+        "optimize" | "latch_synthesis" | "push_gate" | "verilog_sim" | "vhdl_sim" | "out_edif" | "tpd" | "fast_inlatch" | "debug"
+        | "global_oe" | "oe_node" | "twoclock" | "ifmt" | "lib" | "pinfile" | "c" => {}
         _ => return false,
     }
     true

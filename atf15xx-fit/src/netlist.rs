@@ -170,13 +170,14 @@ impl Design {
         // input literals
         let sig_of = |l: &Label| -> Signal {
             match l.suffix {
-                Some(Suffix::Q) => Signal::Fb(l.name.clone(), true),
+                Some(Suffix::Q | Suffix::Dfb | Suffix::Tfb | Suffix::Lfb) => Signal::Fb(l.name.clone(), true),
                 Some(Suffix::Pin) => Signal::Pad(l.name.clone()),
                 _ if cells.contains_key(&l.name) => Signal::Fb(l.name.clone(), false),
                 _ => Signal::Pad(l.name.clone()),
             }
         };
         let ins: Vec<Signal> = p.inputs.iter().map(sig_of).collect();
+        let mut sync_presets: Vec<(String, Sop)> = vec![];
         for (i, o) in p.outputs.iter().enumerate() {
             let c = cells.get_mut(&o.name).unwrap();
             let f = Sop(p.cover(i).into_iter().map(|prod| prod.into_iter().map(|(k, v)| (ins[k].clone(), v)).collect()).collect());
@@ -197,8 +198,22 @@ impl Design {
                 Some(Role::Preset) => c.ap = Some(f),
                 // the vendor treats an OE with an empty cover (CUPL `Y.OE = 'b'0`) as "always enabled"
                 Some(Role::OutputEnable) => c.oe = if f.is_zero() { None } else { Some(f) },
+                Some(Role::SyncPreset) => sync_presets.push((o.name.clone(), f)),
                 None => return Err(format!("unsupported output suffix on {o}")),
             }
+        }
+        // a synchronous preset (`.P`, CUPL's `.SP`, spec F3.4) is logic in front of the D flip-flop:
+        // at the edge the register becomes 1, i.e. D | P; with an active-low data label the register
+        // holds the complement of the data, so the data becomes data & !P. Constant 0 is a no-op.
+        for (name, f) in sync_presets {
+            if f.is_zero() {
+                continue;
+            }
+            let c = cells.get_mut(&name).unwrap();
+            if c.storage != Storage::Dff {
+                return Err(format!("{name}: a synchronous preset (.P) is supported on D flip-flops only"));
+            }
+            c.data = if c.active_low { c.data.and(&f.complement()) } else { c.data.or(&f) };
         }
         d.cells = order.into_iter().map(|n| cells.remove(&n).unwrap()).collect();
         // `X.PIN` of an always-enabled combinatorial output whose logic is a single literal is
@@ -403,6 +418,59 @@ impl Design {
         }
     }
 
+    /// Build buried combinatorial node `name` as a foldback expander instead of a macrocell, as
+    /// the vendor does for its `FOLD` / `global_fold` nodes (WinCUPL samples `led32ser`,
+    /// `pwm8x4`: "placed at foldback expander node 3nn"): when the node's complement is one
+    /// product q, the node is the foldback line !q. Readers' N becomes that foldback literal and
+    /// !N becomes q's literals (a product stays a product); the fitter hosts the foldback in
+    /// every block that reads it. Returns false, and leaves the node, otherwise (the vendor's
+    /// "is not a foldback", e.g. a latch or a sum of several products).
+    pub fn node_to_foldback(&mut self, name: &str) -> bool {
+        let Some(i) = self.cell_index(name) else { return false };
+        let c = &self.cells[i];
+        if c.is_output || c.storage != Storage::Comb || c.oe.is_some() || c.inputs().contains(&Signal::Fb(name.to_string(), false)) {
+            return false;
+        }
+        // the complement of the node's value (its data, or the data's complement when active low)
+        let comp = if c.active_low { c.data.minimize() } else { c.data.complement() };
+        let [q] = comp.0.as_slice() else { return false };
+        if q.is_empty() || q.iter().any(|(s, v)| !v && matches!(s, Signal::Fold(_))) {
+            return false;
+        }
+        let q = q.clone();
+        let key = format!("fold({name})");
+        self.cells.remove(i);
+        self.folds.insert(key.clone(), q.clone());
+        let s = Signal::Fb(name.to_string(), false);
+        let pos = Sop(vec![vec![(Signal::Fold(key.clone()), true)]]);
+        let neg = Sop(vec![q.clone()]);
+        for (k, p) in self.folds.iter_mut() {
+            if *k != key && p.iter().any(|(x, _)| x == &s) {
+                let mut r: Vec<(Signal, bool)> = vec![];
+                for (x, v) in p.iter() {
+                    if x != &s {
+                        r.push((x.clone(), *v));
+                    } else if *v {
+                        r.push((Signal::Fold(key.clone()), true));
+                    } else {
+                        r.extend(q.iter().cloned());
+                    }
+                }
+                r.sort();
+                r.dedup();
+                *p = r;
+            }
+        }
+        for o in self.cells.iter_mut() {
+            for f in [Some(&mut o.data), o.clk.as_mut(), o.ce.as_mut(), o.ar.as_mut(), o.ap.as_mut(), o.oe.as_mut()].into_iter().flatten() {
+                if f.signals().contains(&s) {
+                    *f = f.substitute(&s, &pos, &neg).minimize();
+                }
+            }
+        }
+        true
+    }
+
     pub fn legalize_special_functions(&mut self) {
         self.legalize_special_functions_with(false)
     }
@@ -566,7 +634,11 @@ impl Design {
                 u.dedup();
                 u.len() > MAX_SUPPORT
             });
-            if too_wide || node_in.len() > MAX_SUPPORT {
+            // a node that reads itself is a loop (an SR latch built from logic, `roll = START # roll &
+            // !DONE` in the WinCUPL sample `roulette`): it has to stay a macrocell whose feedback
+            // closes the loop, as the vendor keeps it; a loop through several nodes reaches this
+            // case once the others are collapsed into one
+            if too_wide || node_in.len() > MAX_SUPPORT || node_in.contains(&s) {
                 self.cells[i].node = Some(0);
                 continue;
             }

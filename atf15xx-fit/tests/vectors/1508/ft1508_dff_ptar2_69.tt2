@@ -4,7 +4,7 @@
 #$ MODULE  ft1508_dff_ptar2_69
 #$ JEDECFILE  ft1508_dff_ptar2_69
 #$ DEVICE  f1508tqfp100
-#$ PINS  5 A+ B+ C+ K+:87 Y+:69 
+#$ PINS   5 A+ B+ C+ K+:87 Y+:69 
 .i 4
 .o 3
 .type f

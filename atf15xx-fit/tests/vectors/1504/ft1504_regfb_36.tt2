@@ -4,7 +4,7 @@
 #$ MODULE  ft1504_regfb_36
 #$ JEDECFILE  ft1504_regfb_36
 #$ DEVICE  f1504tqfp100
-#$ PINS  6 A+ B+ C+ K+:87 Z+ Y+:36 
+#$ PINS   6 A+ B+ C+ K+:87 Z+ Y+:36 
 .i 5
 .o 3
 .type f
