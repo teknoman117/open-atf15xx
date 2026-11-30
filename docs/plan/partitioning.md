@@ -109,7 +109,7 @@ Both recommendations were tried against data before keeping anything.
 
 ## 6. Skipping the `.tt2` stage (the user's question)
 
-The open flow has no `.tt2` stage to skip: `atf15xx-synth` imports Yosys's netlist straight into
+The open flow has no `.tt2` stage to skip: `atf15xx-yosys` imports Yosys's netlist straight into
 the fitter's in-memory design (`yosys::import_netlist` → `netlist::Design` → `fit_design`) and
 writes the JED from it; a `.tt2` is written only with `--emit-tt2`, for the vendor fitter. What
 the in-memory design shares with a `.tt2` is the two-level (sum-of-products) model, and that is

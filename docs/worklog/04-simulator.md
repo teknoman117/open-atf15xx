@@ -205,7 +205,7 @@ equivalent to their `.tt2`.
      `if (r) q = 0; else if (e) q = d;` as a plain `$dlatch` (enable r|e) with the reset as a mux
      on D, which captures D when r and e fall together; 0.71 infers `$adlatch`. The sim image now
      carries the flow's pinned Yosys 0.71 (`/opt/yosys-elab`, copied from `open-atf150x-yosys`) and
-     `vsplit.py` elaborates with it, as atf15xx-synth does; formal stays on 0.33.
+     `vsplit.py` elaborates with it, as atf15xx-yosys does; formal stays on 0.33.
   3. *Latch ordering*: gold latches were blocking, so a flip-flop clocked by the edge that opens a
      latch could see its new value; they are non-blocking now, like the JED emitter's
      (docs/architecture/sim/06-verilator.md).

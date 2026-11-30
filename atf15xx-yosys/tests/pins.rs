@@ -3,8 +3,8 @@
 //! the file overriding an attribute. The netlist is a small Yosys JSON (no Yosys needed):
 //! `y[1:0] = {a & b, a | b}` with `a` and `y` carrying `LOC` attributes.
 use atf15xx_fit::Place;
-use atf15xx_synth::constraints::Constraints;
-use atf15xx_synth::flow::{fit_json, FlowOptions};
+use atf15xx_yosys::constraints::Constraints;
+use atf15xx_yosys::flow::{fit_json, FlowOptions};
 
 fn netlist(a_attr: &str, y_attr: &str) -> String {
     let attr = |kv: &str| if kv.is_empty() { String::new() } else { format!(r#""attributes": {{ {kv} }},"#) };

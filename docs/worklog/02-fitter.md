@@ -226,7 +226,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (was 44), 36 fuse-identical (unchanged), only the four 30-term designs changed (failed → fit);
   the 106 local `.tt2` designs are byte-identical (`.scratch/tt2reg/run.sh`); `tests/cascade.rs`
   now covers 26, 28, 30. Verilog flow (`.scratch/synthreg.sh` in the pinned-Yosys image, the 15
-  `atf15xx-synth/tests/designs` on each device of their `.parts`, and the 4 examples; 22 builds):
+  `atf15xx-yosys/tests/designs` on each device of their `.parts`, and the 4 examples; 22 builds):
   21 byte-identical; `mux16` on the ATF1508AS-TQFP100 changed (strategy 0 used to fail routing,
   so the search took strategy 2; now strategy 0 routes and wins; both 11 macrocells), and the new
   JED is **PROVEN** against `mux16.v` (2.4 s of 60). Fit time unchanged (system-controller 20 ms).
@@ -386,7 +386,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   reaches the UIM repair loop (max 32 repairs without progress, so a stall rule would not help).
 * **2026-11-26** (main session) — Crate boundary moved (user request: keep synth and fit
   separate, with technology mapping on the fitter's side): `opt.rs` (netlist optimisation) and the
-  `.tt2` writer (`tt2out.rs`) moved from `atf15xx-synth` to `atf15xx-fit` (git mv, paths only); the
+  `.tt2` writer (`tt2out.rs`) moved from `atf15xx-yosys` to `atf15xx-fit` (git mv, paths only); the
   strategy search, `judge`, `fit_key`, `timing_of`, `macrocells_used`, `vendor_cmd`, `spread_pins`,
   the fail-fast bounds (`check_bounds`) and `Goal`/`TimingTargets` are the new module
   `atf15xx-fit/src/search.rs` (`search()` with `SearchOptions` → `Found`), taken from
@@ -486,7 +486,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   them. Fix: those helper PTs' inputs are added to the list (after the others, so blocks that
   already routed them keep their order). The two map lookups in `write_pt` now return internal
   errors (the flow then tries the next strategy) instead of panicking. Regression design
-  `atf15xx-synth/tests/designs/cmpreg.v`: 19 MCs on all three parts, PROVEN (52.6 MHz on the
+  `atf15xx-yosys/tests/designs/cmpreg.v`: 19 MCs on all three parts, PROVEN (52.6 MHz on the
   1502 by strategy 0; before, the first strategies panicked). Checks: vendor identity unchanged
   (2017 / 4025 / 6155, `verify_tt2.py` on feat + ptcol2 + pinroles), corpus and examples
   byte-identical, workspace tests 46/46.
@@ -526,7 +526,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   `L` field per fuse-map item in address order with an `N` label (`MC7 PT2`, `block C UIM mux 13`,
   `global OE 1`, `device configuration`, `JTAG special bits`, …), `C`, ETX `0000`; CRLF; every fuse
   explicit; fields < 200 bytes (ATMISP's reader limit, spec §3.2). `write_vendor` removed (cli.rs,
-  atf15xx-synth switched); `jed::parse` also recognises our header (device only if its fuse count
+  atf15xx-yosys switched); `jed::parse` also recognises our header (device only if its fuse count
   matches QF); `created_on` reads our `Created:` line. `examples/jed_roundtrip.rs` → `jed_rewrite.rs`
   (rewrites files, asserting unchanged fuses). The 95 vectors were rewritten with it; the
   conformance test (`vendor_identical_fuses`) passed on the vendor files before and on ours after
@@ -543,7 +543,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   ```
   cargo build --release --workspace; B=$PWD/target/release
   for c in feat ptcol2 pinroles; do python3 tools/fuzzers/fitter-conformance/verify_tt2.py --bin-dir $B .scratch/oracle/$c | tail -3; done
-  docker/yosys/run.sh .scratch/target-yosys/release/atf15xx-synth build tools/silicon/designs/vblink.v -d ATF1508AS-PLCC84 -o /tmp/vb
+  docker/yosys/run.sh .scratch/target-yosys/release/atf15xx-tool build tools/silicon/designs/vblink.v -d ATF1508AS-PLCC84 -o /tmp/vb
   python3 tools/silicon/jtag_guard.py --jed /tmp/vb/vblink.jed --svf /tmp/vb/vblink.svf
   ```
 * **2026-11-25** — Memoisation (user request): `Sop::minimize`/`complement` cached per thread

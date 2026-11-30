@@ -24,7 +24,7 @@ RUN git clone --depth 1 --branch "$VERILATOR_TAG" https://github.com/verilator/v
  && make -j"$(nproc)" && make install
 
 # ---- the flow's pinned Yosys (docker/yosys, v0.71): tools/sim/vsplit.py elaborates the gold
-# Verilog with it, as atf15xx-synth does (Yosys 0.33 leaves `if (r) q = 0; else if (e) q = d;` a
+# Verilog with it, as atf15xx-yosys does (Yosys 0.33 leaves `if (r) q = 0; else if (e) q = d;` a
 # plain latch with a reset mux on D, which races when r and e fall together; 0.71 infers the
 # async-reset latch, 2026-11-29). Everything else here keeps Yosys 0.33.
 FROM open-atf150x-yosys AS yosys-elab

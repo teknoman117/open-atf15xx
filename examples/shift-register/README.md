@@ -34,10 +34,10 @@ sent ends up on OUT[63] (pin 4). The board's oscillator must be removed (it driv
 ## Build and check
 
 ```
-docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build examples/shift-register/shift_register.v \
+atf15xx-tool build examples/shift-register/shift_register.v \
     -c examples/shift-register/shift_register.acf -o .scratch/examples/shift-register
 tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/shift-register/shift_register.jed \
-    --device P1508C84 --verilog examples/shift-register/shift_register.v --top shift_register \
+    --device ATF1508AS-PLCC84 --verilog examples/shift-register/shift_register.v --top shift_register \
     --fit .scratch/examples/shift-register/shift_register.fit
 ```
 

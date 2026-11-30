@@ -1,4 +1,4 @@
-"""Silicon test of the open Verilog flow (atf15xx-synth) on the ATF1508AS breakout.
+"""Silicon test of the open Verilog flow (atf15xx-yosys) on the ATF1508AS breakout.
 
 vblink: P4 = led (toggles every 10^6 clocks of GCLK1), P5 = ~led; rst = P1.
 vcount: 4-bit counter, ck = P81 (bench D4), en = P80 (D5), async rst = P1 (D8); P4 = q[1], P5 = q[3].

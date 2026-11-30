@@ -13,7 +13,7 @@ mode 0, LSB first, it answers a chosen first byte and then echoes each byte it r
   python3 examples/spi/host/jtag_spi.py 0x12 0x34 ...                        # just transfer
 
 Build first (from the repository root):
-  docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build examples/spi/rtl/spi_master.v \\
+  atf15xx-tool build examples/spi/rtl/spi_master.v \\
       examples/spi/atf1508as/spi.v --top spi -c examples/spi/atf1508as/spi.acf -o .scratch/examples/spi-atf1508as
   cargo build --release -p atf15xx-tool
 """

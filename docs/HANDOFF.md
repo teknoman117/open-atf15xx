@@ -17,11 +17,11 @@ vendor-written JEDEC text is kept in the repository: both our JED writers use ou
 
 | Stage | Component | State | Verified by |
 |---|---|---|---|
-| `.jed` → SVF | `atf15xx-tool` (module `isp`, `atf15xx-tool/src/isp/`; commands `svf`, `chain`, `jed`) | **done** | SVF byte-identical to ATMISP 7.3 on 145 vectors + all 16 Microchip sample designs; Load JEDEC output fuse-identical (own layout, spec §8.2) |
+| `.jed` → SVF | `atf15xx-arch` (module `isp`, `atf15xx-arch/src/isp/`, re-exported as `atf15xx_tool::isp`); `atf15xx-tool` commands `svf`, `chain`, `jed` | **done** | SVF byte-identical to ATMISP 7.3 on 145 vectors + all 16 Microchip sample designs; Load JEDEC output fuse-identical (own layout, spec §8.2) |
 | device configuration | `atf15xx-arch` (`config`, `fuses`, `jedec`); `atf15xx-tool config show/build/diff` | **done** (spec C1–C3) | lossless: every committed JED survives fuses → model → TOML text → model → JEDEC unchanged; spec tables tested against the code; the fitter's fuse assembly writes through it, 106/106 fits identical (log 09) |
 | `.tt2` format | `atf15xx-tt2` (reader, canonical writer, checks; CLI `atf15xx-tt2`) | **done** (spec F3) | byte-identical round trip of the 5 CUPL-written files of the user's designs and the 95 committed vectors; all 106 local `.tt2` fit identically before and after (log 09) |
-| `.tt2` → `.jed` | `atf15xx-fit` (binaries `fit1502/1504/1508`) | **done for the user's designs** | all 8 real CUPL designs fit with their vendor options (`motioncontroller` too: BOUNDED 20 against its `.tt2`, as the vendor's JED is, 2026-11-29); fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
-| Verilog → `.jed` → SVF | `atf15xx-synth` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (87 MCs, ATF1508AS) |
+| `.tt2` → `.jed` | `atf15xx-fit`; `atf15xx-tool fit` (native CLI; also the binary `atf15xx-fit`), `fit1502/1504/1508` (the vendor's command line) | **done for the user's designs** | all 8 real CUPL designs fit with their vendor options (`motioncontroller` too: BOUNDED 20 against its `.tt2`, as the vendor's JED is, 2026-11-29); fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
+| Verilog → `.jed` → SVF | `atf15xx-yosys` (library; until 2026-11-29 `atf15xx-synth`); `atf15xx-tool build` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (87 MCs, ATF1508AS) |
 | programming + in-circuit debugging | `atf15xx-tool` (module `dbg`, feature `jtag`; commands `program`, `erase`, `part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`, `release`/`sample` inside `seq`) | **first version done**; `program`/`erase` checked on the bench (13 s / 6 s at 4 MHz, verify failure detected) | boundary-scan SAMPLE/watch/VCD capture/EXTEST through OpenOCD, cell maps generated at build time from the prjbureau BSDLs (all 12 part/package pairs agree with the device tables); bench: named readout of a 40-bit counter 8/8 (spec D1, log 08) |
 | `.jed` simulation / equivalence | `atf15xx-sim`, `tools/sim/` | **done** | self-checks (emitter vs iverilog, the former Python model 95/95 until 2026-11-25), mutation tests; Verilator engine 100/100; `tools/sim/tests/run_tests.sh` 12/12 |
 | Architecture / fuse semantics | `atf15xx-arch`, `docs/architecture/fitter/` | **done**, with evidence level per item (incl. UIM routing fuses, F2.4) | oracle experiments (`tools/fuzzers/`), prjbureau database and cross-check, silicon |
@@ -61,7 +61,7 @@ design.v ─Yosys─► netlist (ynet) ─importer─► fitter ─► fuse map 
 2. **Build** (pinned Yosys v0.71, commit `b4c586fd…`, built in Docker):
    ```
    docker build -t open-atf150x-yosys docker/yosys/
-   docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+   docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
    ```
    Inside: Yosys `synth_atf15xx.ys` (proc; tribuf; synth -noabc; dfflegalize to DFF/DFFE/±async
    R/S/latch; write_json) → Rust importer (SOP covers from Yosys gates; clock-enable/toggle
@@ -107,7 +107,7 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 | `docs/prjbureau/README.md` | prjbureau study (how it's meant to be used, cross-checks) |
 | `docs/worklog/` | per-workstream logs (00 project, 01 ATMISP/SVF, 02 fitter, 03 prjbureau, 04 simulator, 05 Verilog flow, 06 silicon, 07 Yosys history, 08 debugger, 09 file formats); conventions in its README |
 | `Cargo.toml` | virtual workspace: `[workspace.package]` (version, edition, licence) and `[workspace.dependencies]` (all shared and internal crates); the members are listed explicitly |
-| crates (top-level directories) | `atf15xx-arch` (architecture, generated at build time), `atf15xx-tt2` (the `.tt2` format, F3), `atf15xx-fit` (fitter: netlist optimisation `opt`, strategy search `search`, capacity model `capacity`, fitting `fit/` with one module per pass, `.tt2` in and out; binaries `atf15xx-fit`, `fit1502/1504/1508`), `atf15xx-synth` (Verilog front end: Yosys, import, `wordmap`, constraints, outputs; `ynet` typed netlist; feature `yosys` = the Yosys plugin, built in the Yosys image), `atf15xx-sim` (simulator, timing), `atf15xx-tool` (SVF/chain/JEDEC with its 145 oracle vectors, programming, in-circuit debugger) |
+| crates (top-level directories) | `atf15xx-arch` (architecture, generated at build time), `atf15xx-tt2` (the `.tt2` format, F3), `atf15xx-fit` (fitter: netlist optimisation `opt`, strategy search `search`, capacity model `capacity`, fitting `fit/` with one module per pass, `.tt2` in and out; `cli_native` = `atf15xx-tool fit`; binaries `atf15xx-fit`, `fit1502/1504/1508`), `atf15xx-yosys` (Verilog front end: Yosys, import, `wordmap`, constraints, outputs; `ynet` typed netlist; feature `yosys` = the Yosys plugin, built in the Yosys image; no binary), `atf15xx-sim` (simulator, timing), `atf15xx-tool` (the one command line: `build`/`fit-json`/`yosys-script`/`fit`, SVF/chain/JEDEC with its 145 oracle vectors, programming, in-circuit debugger) |
 | `examples/` | `spi` (ATF1504AS + bench ATF1508AS driven over JTAG, Uno firmware), `spm` (SELFPROGRAMBOARD), `shift-register` (breakout-atf1508as demo); each README names its source |
 | `tools/` | `fuzzers/` (every analysis that runs the vendor programs, one workflow per derived fact, each with `README.md` + `CLAUDE.md`; shared wrappers in `fuzzers/common/`), `sim/` (`equiv.py`, `vcompare.py`, the Verilog → `.tt2` route), `flow/` (corpus runner), `silicon/` (bench). Index: `tools/README.md` |
 | `docker/` | `Dockerfile`+`run.sh` (image `open-atf150x-tools`: Rust + Yosys 0.33 + bitarray; `docker/run.sh cargo test --workspace`), `yosys/` (`open-atf150x-yosys`, pinned Yosys v0.71 + Rust), `sim/` (`open-atf150x-sim`: Verilator 5.054 (commit `bbb60a40`), iverilog, Yosys; via `tools/sim/run.sh`), `prjbureau/` (`open-atf150x-prjbureau`: Yosys 0.33, wine32, bitarray; own wine prefix) |
@@ -130,7 +130,7 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
   `motioncontroller` is unfinished), Xilinx Verilog in `~/Projects/pld/cpld/xilinx/` (`blink.v`,
   `spi-experiments-xilinx/spi-controller/spi_controller_mode0.v`). Datasheets: the public Microchip
   ones (the user also keeps a local collection). User-derived files in the repo: the regression test
-  `atf15xx-synth/tests/designs/spi.*` and the ports in `examples/` (ISC, with the user's agreement).
+  `atf15xx-yosys/tests/designs/spi.*` and the ports in `examples/` (ISC, with the user's agreement).
 
 ## 6. Conventions (the user's standing instructions)
 

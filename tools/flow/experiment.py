@@ -9,12 +9,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'sim'))
 from simlib import cargo_bin  # noqa: E402
-DESIGNS = os.path.join(ROOT, 'atf15xx-synth', 'tests', 'designs')
+DESIGNS = os.path.join(ROOT, 'atf15xx-yosys', 'tests', 'designs')
 
 
 def synth(flow, name, mode, out):
     os.makedirs(out, exist_ok=True)
-    ys = subprocess.run([flow, 'script', '--map', mode], capture_output=True, text=True, check=True).stdout
+    ys = subprocess.run([flow, 'yosys-script', '--map', mode], capture_output=True, text=True, check=True).stdout
     open(os.path.join(out, 's.ys'), 'w').write(ys)
     j = os.path.join(out, 'n.json')
     if not os.path.exists(j):
@@ -39,7 +39,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, '.scratch', 'flow', 'exp'))
     ap.add_argument('--abc-sop', action='store_true', help='also abc -sop (Yosys <= 0.68 only)')
     a = ap.parse_args()
-    flow = cargo_bin('atf15xx-synth', 'atf15xx-synth')
+    flow = cargo_bin('atf15xx-tool', 'atf15xx-tool')
     names = sorted(os.path.basename(f)[:-2] for f in glob.glob(os.path.join(DESIGNS, '*.v')))
     maps = ['none', 'abc-gates'] + (['abc-sop'] if a.abc_sop else [])
     variants = [('none', 'none', []), ('none noT', 'none', ['--no-toggles']), ('none mp=5', 'none', ['--max-products', '5']),

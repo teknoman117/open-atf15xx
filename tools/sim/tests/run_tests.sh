@@ -5,7 +5,7 @@
 #
 # Each check must finish within BUDGET (+15 s slack for container start) and give the expected
 # verdict. Inputs:
-#   * tools/sim/tests/counter64.v (64-bit counter), built with the open flow (atf15xx-synth) into
+#   * tools/sim/tests/counter64.v (64-bit counter), built with the open flow (atf15xx-yosys) into
 #     .scratch/sim/tests/flow/ if missing;
 #   * the user's blink.v (28-bit counter) from $PLD_XILINX (default ~/Projects/pld/cpld/xilinx),
 #     copied to .scratch/sim/tests/ (user designs are not committed);

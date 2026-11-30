@@ -50,8 +50,8 @@ with `git filter-repo` is straightforward):
 
 | repo | contents | publish |
 |---|---|---|
-| **`atf15xx`** (Rust workspace) | `atf15xx-arch` (architecture + fuse map data + JED decode), `atf15xx-fit` (fitter library and the `fit1502/1504/1508` vendor-compatible binaries), `atf15xx-sim` (model, simulator, Verilog emitter), `atf15xx-synth` (Yosys JSON → JED/SVF driver) (C ABI removed 2026-11-25), `atf15xx-tool` (JED → SVF, ATMISP-compatible) | crates.io; docs.rs |
-| **`yosys-atf15xx`** | the Yosys plugin (`synth_atf15xx`): `atf15xx-synth` feature `yosys` (Rust + `cxx` bridge to RTLIL, F9.7); CI against pinned Yosys versions | source releases; `yosys -m` |
+| **`atf15xx`** (Rust workspace) | `atf15xx-arch` (architecture + fuse map data + JED decode), `atf15xx-fit` (fitter library and the `fit1502/1504/1508` vendor-compatible binaries), `atf15xx-sim` (model, simulator, Verilog emitter), `atf15xx-yosys` (Yosys JSON → JED/SVF driver) (C ABI removed 2026-11-25), `atf15xx-tool` (JED → SVF, ATMISP-compatible) | crates.io; docs.rs |
+| **`yosys-atf15xx`** | the Yosys plugin (`synth_atf15xx`): `atf15xx-yosys` feature `yosys` (Rust + `cxx` bridge to RTLIL, F9.7); CI against pinned Yosys versions | source releases; `yosys -m` |
 | **`atf15xx-verify`** | equivalence harness (`tools/sim`: formal + iverilog + Verilator, time-bounded) | PyPI or plain repo |
 | **`atf15xx-re`** | reverse-engineering record: oracle harnesses (wine drivers), experiment scripts, specs (`docs/architecture`), work logs, STORY, silicon bench (Uno firmware + scripts) | plain repo; the specs could be published as a book (mdBook) |
 
@@ -96,10 +96,10 @@ Audit of 2026-11-24 (`.scratch/crate-eval`, `cargo info`, crates.io API):
 | fuse arrays | `Vec<bool>` in several crates | **not adopted** (2026-11-27): the arrays are at most 74,136 fuses, read and written one fuse at a time everywhere; `bitvec` would save 65 kB per fit and cost generic indexing throughout. Converted at the `jedec` boundary |
 | SVF | written by `atf15xx-tool`; Python regex in `jtag_guard.py` | **done** 2026-11-27: every SVF the 145 ATMISP vectors generate must parse with **`svf`** 0.3.0 (`tests/vectors.rs`; the 4 with ATMISP's backtick defect are recorded in their `case.json`); the guard is ported (`atf15xx-tool jtag-guard`, `atf15xx_tool::guard`, on `svf`), cross-checked with `jtag_guard.py` on 132 SVFs and 95 JEDs, used by `program.sh`, and `program` checks its own SVF against the JED. Planned: validate every SVF we write with the **`svf`** parser in tests (parses 32/32 of ours; would reject ATMISP's backtick defect); port the guard to Rust on top of it |
 | errors | 27 library functions return `Result<_, String>`; `atf15xx-sim` uses `anyhow` | partly **done** 2026-11-27: the hand-written error types (`FitError`, `tt2::ParseError`, `atf15xx_tool::isp::Error`) derive **`thiserror`** 2 (messages pinned by tests); the String results stay until a caller needs to tell failures apart. Planned: **`thiserror`** enums in library crates (`FitError`, flow, arch), `anyhow` only in binaries |
-| JSON documents | `serde_json::Value` walking (Yosys netlist, report) | `#[derive(Deserialize)]` structs for the Yosys JSON schema (**done** 2026-11-26 for the netlist: `atf15xx-synth/src/ynet.rs`, F9.7 item 1) |
+| JSON documents | `serde_json::Value` walking (Yosys netlist, report) | `#[derive(Deserialize)]` structs for the Yosys JSON schema (**done** 2026-11-26 for the netlist: `atf15xx-yosys/src/ynet.rs`, F9.7 item 1) |
 | graph algorithms | hand-written bipartite matching (UIM) | **keep**: it must reproduce the vendor's preference order (lowest candidate mux first) for byte identity; `petgraph`'s matching would not. Document why |
 | SOP minimisation | own (`logic.rs`: unate recursive complement, irredundant cover) | keep for now (no maintained Rust espresso; ABC's `cover` is the reference); consider binding ABC through the Yosys plugin instead |
 | JTAG | OpenOCD | optional Rust path via `jtag-taps` (§4) |
 
 General: `clippy -D warnings` in CI, `rustfmt`, docs on every public item, `#![forbid(unsafe_code)]`
-everywhere except the cxx bridge of `atf15xx-synth`'s plugin.
+everywhere except the cxx bridge of `atf15xx-yosys`'s plugin.

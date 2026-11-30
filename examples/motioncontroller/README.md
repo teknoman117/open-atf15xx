@@ -40,9 +40,9 @@ reading, use `INPUT_EDGE[0] ^ INPUT_SYNC[1]`.
 ## Build and check
 
 ```
-docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build examples/motioncontroller/motioncontroller.v \
+atf15xx-tool build examples/motioncontroller/motioncontroller.v \
     -c examples/motioncontroller/motioncontroller.acf -o .scratch/examples/motioncontroller
-tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/motioncontroller/motioncontroller.jed --device P1504C44 \
+tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/motioncontroller/motioncontroller.jed --device ATF1504AS-PLCC44 \
     --verilog examples/motioncontroller/motioncontroller.v --top motioncontroller \
     --assume 'not (p41 and not p44)' --depth 20 --budget 300
 ```

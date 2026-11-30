@@ -1,22 +1,17 @@
 [package]
-name = "atf15xx-synth"
+name = "atf15xx-yosys"
 version.workspace = true
 edition.workspace = true
-description = "Open Verilog → ATF15xx synthesis: Yosys JSON front end, constraints, a driver producing .jed and .svf, and (feature `yosys`) the Yosys plugin `synth_atf15xx`"
+description = "Open Verilog → ATF15xx flow on Yosys: the synthesis scripts, the netlist import, word-level mapping, constraints, the driver producing .jed and .svf (`atf15xx-tool build`), and (feature `yosys`) the Yosys plugin `synth_atf15xx`"
 license.workspace = true
 build = "build.rs"
-default-run = "atf15xx-synth"
 
 [lib]
-name = "atf15xx_synth"
+name = "atf15xx_yosys"
 path = "src/lib.rs"
 
-[[bin]]
-name = "atf15xx-synth"
-path = "src/main.rs"
-
 # Exact lower bound for the fitter's block assignment (spec F4.6c); builds HiGHS, so opt-in:
-#   cargo run --release -p atf15xx-synth --features ilp --bin fit-partition-bound -- partition ...
+#   cargo run --release -p atf15xx-yosys --features ilp --bin fit-partition-bound -- partition ...
 [[bin]]
 name = "fit-partition-bound"
 path = "src/bin/fit-partition-bound.rs"
@@ -27,7 +22,7 @@ ilp = ["dep:good_lp"]
 exact = ["atf15xx-fit/exact"]
 # The Yosys plugin core (spec F9.7): the `synth_atf15xx` pass and the cxx bridge to RTLIL. Needs
 # the Yosys headers, so it is built inside the Yosys image by tools/yosys-plugin/build.sh
-# (`cargo rustc -p atf15xx-synth --features yosys --lib --crate-type staticlib`).
+# (`cargo rustc -p atf15xx-yosys --features yosys --lib --crate-type staticlib`).
 yosys = ["dep:cxx", "dep:cxx-build"]
 
 [dependencies]
@@ -36,7 +31,6 @@ atf15xx-arch = { workspace = true }
 atf15xx-tt2 = { workspace = true }
 atf15xx-fit = { workspace = true }
 atf15xx-sim = { workspace = true }
-atf15xx-tool = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }

@@ -1,6 +1,6 @@
 //! Exact lower bound for the fitter's block assignment (spec F4.6c).
 //!
-//!   cargo run --release -p atf15xx-synth --features ilp --bin fit-partition-bound -- \
+//!   cargo run --release -p atf15xx-yosys --features ilp --bin fit-partition-bound -- \
 //!       partition --netlist netlist.json -d ATF1504AS-PLCC44 [-c design.acf]
 //!   fit-partition-bound partition --tt2 design.tt2 -d P1504C44
 //!
@@ -45,11 +45,11 @@ fn fit(
 ) -> Result<atf15xx_fit::fit::FitResult, String> {
     if let Some(n) = netlist {
         let text = std::fs::read_to_string(n).map_err(|e| e.to_string())?;
-        let mut o = atf15xx_synth::flow::FlowOptions { part: Some(device.to_string()), ..Default::default() };
+        let mut o = atf15xx_yosys::flow::FlowOptions { part: Some(device.to_string()), ..Default::default() };
         if let Some(c) = acf {
-            o.constraints = atf15xx_synth::constraints::Constraints::parse(&std::fs::read_to_string(c).map_err(|e| e.to_string())?)?;
+            o.constraints = atf15xx_yosys::constraints::Constraints::parse(&std::fs::read_to_string(c).map_err(|e| e.to_string())?)?;
         }
-        return Ok(atf15xx_synth::flow::fit_json(&text, &o, "fit-partition-bound")?.result);
+        return Ok(atf15xx_yosys::flow::fit_json(&text, &o, "fit-partition-bound")?.result);
     }
     let t = tt2.as_ref().ok_or("--netlist or --tt2")?;
     let pla = atf15xx_tt2::Tt2::parse_bytes(&std::fs::read(t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;

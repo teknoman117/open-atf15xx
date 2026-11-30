@@ -96,6 +96,7 @@ name = "atf15xx-arch"
 version = "0.1.0"
 dependencies = [
  "bsdl",
+ "chrono",
  "jedec",
  "serde_json",
  "thiserror 2.0.21",
@@ -136,34 +137,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "atf15xx-synth"
-version = "0.1.0"
-dependencies = [
- "atf15xx-arch",
- "atf15xx-fit",
- "atf15xx-sim",
- "atf15xx-tool",
- "atf15xx-tt2",
- "chrono",
- "clap",
- "cxx",
- "cxx-build",
- "good_lp",
- "rayon",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "atf15xx-tool"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "atf15xx-arch",
+ "atf15xx-fit",
+ "atf15xx-yosys",
  "chrono",
  "clap",
  "flate2",
  "jedec",
+ "rayon",
  "serde",
  "serde_json",
  "svf",
@@ -177,6 +162,24 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "atf15xx-yosys"
+version = "0.1.0"
+dependencies = [
+ "atf15xx-arch",
+ "atf15xx-fit",
+ "atf15xx-sim",
+ "atf15xx-tt2",
+ "chrono",
+ "clap",
+ "cxx",
+ "cxx-build",
+ "good_lp",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

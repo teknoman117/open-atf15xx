@@ -42,16 +42,16 @@ defect; it is the reason our JEDs are not byte-identical for these designs.
 * ~~XOR / T-flip-flop synthesis choices~~ — toggle recovery, F7.4.3.
 * Silicon testing of anything not exercised by the vendor (e.g. the 1502 GOE invert question, F2.7).
 
-## F7.4 The open flow: `atf15xx-synth`
+## F7.4 The open flow: `atf15xx-yosys`
 
 ```
-design.v ──yosys + atf15xx-synth/data/synth_atf15xx.ys──► netlist.json
-   ──atf15xx_synth::yosys::import──► netlist::Design ──opt (F7.4.3)──► absorb_output_registers
+design.v ──yosys + atf15xx-yosys/data/synth_atf15xx.ys──► netlist.json
+   ──atf15xx_yosys::yosys::import──► netlist::Design ──opt (F7.4.3)──► absorb_output_registers
    ──legalize_special_functions──► fit_design ──► .jed ──atmisp::generate──► .svf
 ```
 
 No `.tt2` is involved; `--emit-tt2` writes the optimised netlist as one, for the vendor fitter
-(oracle) or `fit150x`. Driver: `atf15xx-synth build design.v --device ATF1504AS-PLCC44 -o out/`
+(oracle) or `fit150x`. Driver: `atf15xx-tool build design.v --device ATF1504AS-PLCC44 -o out/`
 (crate README). Yosys is pinned to v0.71 in `docker/yosys/` (the script also runs on 0.33).
 
 ### F7.4.1 Synthesis script
@@ -191,7 +191,7 @@ option  jtag off             # any vendor -strategy KEY VALUE (pin_keep, cascade
 ```
 
 File entries override attributes; `--pin NAME=PIN` and `--option KEY=VALUE` override both
-(tests `atf15xx-synth/tests/pins.rs`: `LOC`, `PIN`/`CHIP_PIN`, `set_io`, file over attribute).
+(tests `atf15xx-yosys/tests/pins.rs`: `LOC`, `PIN`/`CHIP_PIN`, `set_io`, file over attribute).
 Until 2026-11-29 a range whose bounds sort differently as text (`q[12:9]`) took its pins in the
 wrong order.
 Device names: Microchip ordering codes (`ATF1504AS-10JU44`: J = PLCC, A = TQFP, Q = PQFP, or the

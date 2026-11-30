@@ -122,13 +122,13 @@ Outputs go to `.scratch/sim/<tool>/...` (`equiv.py`: `.scratch/sim/equiv/<jed na
 
 ## `flow/` — open Verilog → `.jed`/`.svf` flow (see `docs/worklog/05-verilog-flow.md`)
 
-The flow itself is the `atf15xx-synth` crate (`atf15xx-synth/README.md`; spec
+The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf15xx-yosys/README.md`; spec
 `docs/architecture/fitter/07-yosys-flow.md` §F7.4–F7.5). Image with pinned Yosys v0.71:
 `docker build -t open-atf150x-yosys docker/yosys/`, run with `docker/yosys/run.sh`.
 
 | tool | what it does | run |
 |---|---|---|
-| `flow/corpus.py` | every `atf15xx-synth/tests/designs/*.v` on 1502/1504/1508 (or `NAME.parts`), plus `--extra FILE.v=PART,...`: `atf15xx-synth build`, then `sim/equiv.py` (formal + simulation) against the source Verilog; table in `<out>/results.md` | pinned Yosys: `docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out D`, then `tools/sim/run.sh python3 tools/flow/corpus.py --stage check --out D`; or `tools/sim/run.sh python3 tools/flow/corpus.py` (both, Yosys 0.33) |
+| `flow/corpus.py` | every `atf15xx-yosys/tests/designs/*.v` on 1502/1504/1508 (or `NAME.parts`), plus `--extra FILE.v=PART,...`: `atf15xx-tool build`, then `sim/equiv.py` (formal + simulation) against the source Verilog; table in `<out>/results.md` | pinned Yosys: `docker/yosys/run.sh python3 tools/flow/corpus.py --stage build --out D`, then `tools/sim/run.sh python3 tools/flow/corpus.py --stage check --out D`; or `tools/sim/run.sh python3 tools/flow/corpus.py` (both, Yosys 0.33) |
 | `flow/experiment.py` | parameter study (Yosys `--map`, `--max-products`, toggle recovery): fit / macrocells per design | `tools/sim/run.sh python3 tools/flow/experiment.py` |
 
 ## Silicon (`tools/silicon/`, see its README)

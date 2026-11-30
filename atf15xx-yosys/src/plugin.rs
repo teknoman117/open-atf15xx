@@ -1,7 +1,7 @@
 //! Yosys plugin core (spec F9.7): the `synth_atf15xx` pass is registered in C++ (`src/rtlil.cc`)
 //! and implemented here, across a [`cxx`] bridge instead of a JSON text interchange:
 //!
-//! * Rust **drives Yosys**: the synthesis script (single-sourced in `atf15xx-synth`) runs through
+//! * Rust **drives Yosys**: the synthesis script (single-sourced in `atf15xx-yosys`) runs through
 //!   `Pass::call` from Rust;
 //! * Rust **reads RTLIL in-process**: modules, ports, cells and wires arrive as shared structs
 //!   with the JSON backend's bit numbering and value encoding, so the flow's importer is reused
@@ -93,7 +93,7 @@ mod ffi {
     }
 
     unsafe extern "C++" {
-        include!("atf15xx-synth/src/plugin/rtlil.h");
+        include!("atf15xx-yosys/src/plugin/rtlil.h");
         type Design;
         fn read_design(design: Pin<&mut Design>) -> Vec<ModuleRec>;
         fn json_text(design: Pin<&mut Design>) -> String;

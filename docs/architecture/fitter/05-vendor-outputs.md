@@ -121,7 +121,7 @@ line formats as the vendor's placement lines; they are not byte-compatible (not 
 
 ## F5.4 `.map.json`: machine-readable placement (ours only; format `atf15xx-map/1`)
 
-Written next to the `.jed` by our `fit150x` binaries (`<stem>.map.json`) and by `atf15xx-synth`
+Written next to the `.jed` by our `fit150x` binaries (`<stem>.map.json`) and by `atf15xx-yosys`
 (`<top>.map.json`). It lets a checker relate source state to macrocells, e.g. register
 correspondence or state injection. It is produced by `atf15xx_fit::report::map_json`.
 
@@ -140,14 +140,14 @@ correspondence or state injection. It is produced by `atf15xx_fit::report::map_j
 }
 ```
 
-`init_policy` is written by `atf15xx-synth` only.
+`init_policy` is written by `atf15xx-yosys` only.
 
 Cell fields:
 
 | field | meaning |
 |---|---|
 | `name` | netlist name, as in the `.fit` placement lines and the `.tt2` |
-| `source` | the Verilog net or port bit the cell was made from (`atf15xx-synth`: the Yosys net name, `counter[5]`, `shift_in[0]`; `fit150x`: the `.tt2` name) |
+| `source` | the Verilog net or port bit the cell was made from (`atf15xx-yosys`: the Yosys net name, `counter[5]`, `shift_in[0]`; `fit150x`: the `.tt2` name) |
 | `kind` | `output` (drives `pin`) or `buried` |
 | `mc`, `block`, `node` | macrocell (1-based), block letter, CUPL feedback node number `600 + mc` |
 | `shared_mc` | two cells share the macrocell (logic doubling: a buried register hosted in a combinatorial output's macrocell; the register is the one with `registered`) |
@@ -159,7 +159,7 @@ Cell fields:
 
 `q_is_value` is always true for our fitter, which never stores a complement in a register.
 
-The default `--init error` never inverts a register. With `atf15xx-synth --init invert`, Yosys
+The default `--init error` never inverts a register. With `atf15xx-tool build --init invert`, Yosys
 stores registers with initial value 1 inverted. Their `source` is the internal Yosys net, and
 the source register is then `!Q`.
 

@@ -67,7 +67,7 @@ docker/yosys/run.sh sh -c 'cd external/yosys/.scratch-cpld && yosys -q sop71.ys 
   `git show 541d24093~1:techlibs/coolrunner2/...`. Not run, because we have no v0.68 image.
 * `abc -sop` reconstruction on v0.71: **verified** on one design (8-bit counter) by a SAT
   induction proof of the miter. Not run on the corpus. Confirm by running it on
-  `atf15xx-synth` corpus designs through the importer.
+  `atf15xx-yosys` corpus designs through the importer.
 * "No discussion or complaint exists": **inferred** from GitHub issue search (5 queries, 2026
   only). Discourse was not searched.
 * "`abc -sop` maps worse than gates for us": **external to this log**, measured in worklog 05
@@ -81,7 +81,7 @@ docker/yosys/run.sh sh -c 'cd external/yosys/.scratch-cpld && yosys -q sop71.ys 
   `cover` recipe if an SOP mapping is wanted; (c) our own CPLD mapping in importer/plugin (F9
   option C). (b) and (c) are compatible; (a) gains nothing that (b) doesn't give.
 * **2026-11-24: research only, no code changes.** Wiring the recipe into
-  `atf15xx-synth` (`--map abc-sop` on v0.71) is left to the flow owner (open issue 1).
+  `atf15xx-yosys` (`--map abc-sop` on v0.71) is left to the flow owner (open issue 1).
 
 ## Journal
 
@@ -105,7 +105,7 @@ docker/yosys/run.sh sh -c 'cd external/yosys/.scratch-cpld && yosys -q sop71.ys 
 
 ## Open issues
 
-1. Wire the v0.71 `cover` recipe into `atf15xx-synth` as `--map abc-sop` (now "Yosys ≤ 0.68
+1. Wire the v0.71 `cover` recipe into `atf15xx-yosys` as `--map abc-sop` (now "Yosys ≤ 0.68
    only") and run the corpus, if anyone still wants that mode. Worklog 05 says it is not the better
    mapping.
 2. Try `cover -x` (ESOP) for roadmap item R2 (PT ⊕ sum).

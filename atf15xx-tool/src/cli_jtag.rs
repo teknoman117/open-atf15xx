@@ -55,7 +55,7 @@ pub enum Cmd {
     /// Warns when the image disables the JTAG port (its pins become I/O; reprogramming then
     /// needs 12 V on OE1).
     Program {
-        /// The JEDEC file (from atf15xx-synth, atf15xx-fit or any fitter).
+        /// The JEDEC file (from atf15xx-yosys, atf15xx-fit or any fitter).
         jed: PathBuf,
         /// Also write the SVF that is played.
         #[arg(long)]

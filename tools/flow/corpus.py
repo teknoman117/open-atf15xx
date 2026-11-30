@@ -1,8 +1,8 @@
-"""Run the open Verilog flow (atf15xx-synth) over the test designs and check every JED against its
+"""Run the open Verilog flow (atf15xx-yosys) over the test designs and check every JED against its
 Verilog source with the simulator's equivalence checker (tools/sim/equiv.py: Yosys + ABC PDR
 formal proof and iverilog random simulation).
   tools/sim/run.sh python3 tools/flow/corpus.py [-j 4] [--only NAME ...] [--device PART ...]
-Designs: atf15xx-synth/tests/designs/NAME.v (top module NAME; optional NAME.acf
+Designs: atf15xx-yosys/tests/designs/NAME.v (top module NAME; optional NAME.acf
 constraints, NAME.equiv = extra equiv.py arguments, one per line, NAME.parts = the parts to
 try instead of the default 1502/1504/1508 list, one per line). Work directory
 .scratch/flow/corpus/NAME-PART/. Writes .scratch/flow/corpus/results.{md,json}.
@@ -18,7 +18,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'sim'))
 from simlib import cargo_bin, sim_bin  # noqa: E402
 
-DESIGNS = os.path.join(ROOT, 'atf15xx-synth', 'tests', 'designs')
+DESIGNS = os.path.join(ROOT, 'atf15xx-yosys', 'tests', 'designs')
 PARTS = ['ATF1502AS-PLCC44', 'ATF1504AS-PLCC44', 'ATF1508AS-PLCC84']
 STAMP = 'Mon Nov 24 10:00:00 2026'
 
@@ -108,11 +108,11 @@ def main():
                     help='formal time limit per design (s); the whole check is killed after 2x+60 s')
     ap.add_argument('--extra', action='append', default=[], metavar='FILE.v=PART[,PART]',
                     help='also run an external design (top module = file name), e.g. a copy of a user design under .scratch/')
-    ap.add_argument('flow_args', nargs='*', help='extra atf15xx-synth arguments (after --)')
+    ap.add_argument('flow_args', nargs='*', help='extra atf15xx-yosys arguments (after --)')
     a = ap.parse_args()
     global EQ_TIMEOUT
     EQ_TIMEOUT = a.eq_timeout
-    flow = cargo_bin('atf15xx-synth', 'atf15xx-synth') if a.stage != 'check' else None
+    flow = cargo_bin('atf15xx-tool', 'atf15xx-tool') if a.stage != 'check' else None
     if a.stage != 'build':
         sim_bin()
     names = sorted(os.path.basename(f)[:-2] for f in glob.glob(os.path.join(DESIGNS, '*.v')))

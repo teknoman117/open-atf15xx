@@ -229,7 +229,7 @@ the result (with `$sop` techmapped), then `sat -verify -tempinduct -prove trigge
   also what the classic `abc` pass did internally.
 * The `write_verilog` → `read_verilog` round trip of `$sop` cells does not work (they come back
   as an unknown module `\$sop`). Use RTLIL or JSON. Our importer reads `$sop` from JSON already
-  (`atf15xx-synth/src/yosys.rs`).
+  (`atf15xx-yosys/src/yosys.rs`).
 * Risk: the #6135 author called `read_blif -sop` "maybe also a candidate for removal", and the
   `abc` pass is to be reworked (#6146 comment). The recipe is good for v0.71. It depends on these
   two staying, or on our plugin carrying an equivalent.
@@ -262,7 +262,7 @@ LAB, 16 MCs per LAB, D/T/latch macrocell with an XOR, PT clock/reset/OE):
   with `abc -sop`, `synth_coolrunner2` and `synth_greenpak4`. v0.67 is the last with `flowmap` and
   `abc -fast`. v0.68 already builds with CMake, so `docker/yosys/Dockerfile` would only need
   different `YOSYS_TAG`/`YOSYS_COMMIT` arguments. Our flow already supports `--map abc-sop` for it
-  (`atf15xx-synth/src/flow.rs`).
+  (`atf15xx-yosys/src/flow.rs`).
 * *Cost:* a second image, or a downgrade that loses the 0.69 to 0.71 fixes (e.g. the 0.71
   casez/priority-case OOM fix). Our plugin (`tools/yosys-plugin`) is written against the 0.71 API
   (`OwnedId` changes), so it would need version conditionals. A dead end for upstream fixes. And

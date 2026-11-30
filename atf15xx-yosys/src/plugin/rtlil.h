@@ -1,4 +1,4 @@
-// C++ half of the cxx bridge (atf15xx-synth/src/plugin.rs): RTLIL access for the Rust flow.
+// C++ half of the cxx bridge (atf15xx-yosys/src/plugin.rs): RTLIL access for the Rust flow.
 #pragma once
 #include "kernel/yosys.h"
 #include "rust/cxx.h"

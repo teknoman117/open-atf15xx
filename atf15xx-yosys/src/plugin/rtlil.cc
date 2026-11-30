@@ -6,8 +6,8 @@
 // SigMap, bit ids from 2 in the order ports -> cell connections -> wires, constants "0" "1" "x"
 // "z", and write_parameter_value's encoding with -compat-int. `synth_atf15xx -check-json`
 // compares the result with the JSON backend's output.
-#include "atf15xx-synth/src/plugin/rtlil.h"
-#include "atf15xx-synth/src/plugin.rs.h"
+#include "atf15xx-yosys/src/plugin/rtlil.h"
+#include "atf15xx-yosys/src/plugin.rs.h"
 #include "kernel/sigtools.h"
 #include <fstream>
 #include <set>

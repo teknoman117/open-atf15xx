@@ -3,7 +3,7 @@ name = "atf15xx-tool"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ATF15xx CPLD programming files (the SVF/JEDEC conversions of Microchip ATMISP 7.3) and in-circuit debugging over JTAG boundary scan"
+description = "The ATF15xx toolchain's command line: build from Verilog (atf15xx-yosys) or fit a .tt2 (atf15xx-fit), programming files (the SVF/JEDEC conversions of Microchip ATMISP 7.3), programming and in-circuit debugging over JTAG boundary scan"
 
 [lib]
 name = "atf15xx_tool"
@@ -16,7 +16,7 @@ required-features = ["jtag"]
 [features]
 default = ["jtag"]
 # in-circuit debugging (the `dbg` module and the boundary-scan commands)
-jtag = ["dep:anyhow", "dep:atf15xx-arch", "dep:serde", "dep:serde_json", "dep:vcd"]
+jtag = ["dep:anyhow", "dep:serde", "dep:serde_json", "dep:vcd"]
 
 [dependencies]
 chrono = { workspace = true }
@@ -24,7 +24,11 @@ clap = { workspace = true }
 thiserror = { workspace = true }
 svf = { workspace = true }
 anyhow = { workspace = true, optional = true }
-atf15xx-arch = { workspace = true, optional = true }
+atf15xx-arch = { workspace = true }
+# the Verilog flow (`build`, `fit-json`, `yosys-script`) and the `.tt2` fitter (`fit`)
+atf15xx-fit = { workspace = true }
+atf15xx-yosys = { workspace = true }
+rayon = { workspace = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 vcd = { workspace = true, optional = true }
@@ -32,5 +36,4 @@ vcd = { workspace = true, optional = true }
 [dev-dependencies]
 flate2 = { workspace = true }
 jedec = { workspace = true }
-atf15xx-arch = { workspace = true }
 serde_json = { workspace = true }

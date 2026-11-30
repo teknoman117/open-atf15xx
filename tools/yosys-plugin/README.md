@@ -1,10 +1,10 @@
 # Yosys plugin
 
 `atf15xx.so` adds the pass **`synth_atf15xx`** to Yosys. Its implementation is Rust
-(`atf15xx-synth`, feature `yosys`: `src/plugin.rs`, `src/plugin/rtlil.cc`), connected to Yosys through a [`cxx`](https://cxx.rs) bridge rather
+(`atf15xx-yosys`, feature `yosys`: `src/plugin.rs`, `src/plugin/rtlil.cc`), connected to Yosys through a [`cxx`](https://cxx.rs) bridge rather
 than a JSON text interchange (spec F9.7). It works in four steps:
 
-1. **Rust drives Yosys.** The flow's synthesis script (single-sourced in `atf15xx-synth`) runs
+1. **Rust drives Yosys.** The flow's synthesis script (single-sourced in `atf15xx-yosys`) runs
    through `Pass::call`.
 2. **Rust reads RTLIL in-process.** Modules, ports, cells and wires cross the bridge as shared
    structs, with the JSON backend's bit numbering and value encoding.
@@ -26,7 +26,7 @@ also builds the netlist through Yosys's JSON backend and fails unless the two ne
 identical.
 
 Checked (2026-11-24): `-check-json` passes on all 34 open-flow corpus builds and on
-SELFPROGRAMBOARD, and every JED is fuse-identical to `atf15xx-synth build`'s
+SELFPROGRAMBOARD, and every JED is fuse-identical to `atf15xx-tool build`'s
 (`check_corpus.sh`). Yosys's internal names embed the source path as given, and the fit follows
 names; since 2026-11-29 `synth_atf15xx` removes the sources' common directory from them and
 re-reads the design with its names in sorted order (pass `atf15xx_canonical_names`, then

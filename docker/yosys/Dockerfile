@@ -1,5 +1,5 @@
 # Open Verilog → ATF15xx flow image: Yosys built from a pinned upstream release, Icarus Verilog
-# for co-simulation, and a Rust toolchain for the workspace crates (atf15xx-synth).
+# for co-simulation, and a Rust toolchain for the workspace crates (atf15xx-yosys).
 #
 # Build:  docker build -t open-atf150x-yosys docker/yosys/
 # Run:    docker/yosys/run.sh <command>     (workspace mounted at /work, runs as the host user)

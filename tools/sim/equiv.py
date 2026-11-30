@@ -537,7 +537,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], epilog=__doc__.split('\n', 2)[2],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('jed', help='fitted JEDEC file to check')
-    ap.add_argument('--device', required=True, help='device, e.g. P1504C44')
+    ap.add_argument('--device', required=True, help='device: part (ATF1504AS-PLCC44), fitter (P1504C44) or CUPL name')
     g = ap.add_argument_group('source design (one of)')
     g.add_argument('--tt2', help='CUPL .tt2 netlist')
     g.add_argument('--verilog', nargs='+', help='Verilog source files (needs --top and a pin map: LOC attributes, --acf, --fit or --pin)')

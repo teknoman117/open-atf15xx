@@ -10,7 +10,9 @@
 //! features.
 
 pub mod guard;
-pub mod isp;
+/// The ATMISP conversions live in `atf15xx-arch` (below the Yosys flow, which writes SVFs too);
+/// re-exported here under their old path.
+pub use atf15xx_arch::isp;
 
 #[cfg(feature = "jtag")]
 pub mod dbg;

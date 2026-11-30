@@ -26,7 +26,7 @@ pub enum InitPolicy {
     Invert,
 }
 
-/// How Yosys maps the logic before atf15xx-synth builds the covers.
+/// How Yosys maps the logic before atf15xx-tool builds the covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum MapMode {
     /// Fine-grained gates straight from `synth -noabc` (default; works with any Yosys).
@@ -337,7 +337,7 @@ fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -
             }
             InitPolicy::Ignore => warnings.push(format!("initial value 1 ignored (power-up 0) on {list}")),
             InitPolicy::Invert => {
-                return Err(format!("initial value 1 left on {list}: run Yosys with `atf15xx-synth script --init invert`"))
+                return Err(format!("initial value 1 left on {list}: run Yosys with `atf15xx-tool yosys-script --init invert`"))
             }
         }
     }
@@ -524,10 +524,10 @@ fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -
 
 /// `.jed` → SVF (Program/Verify) with atf15xx-tool's ISP module, as ATMISP 7.3 would write it.
 pub fn make_svf(chip: &str, jed_bytes: &[u8], rev_c: bool, created: &str) -> Result<Vec<u8>, String> {
-    use atf15xx_tool::isp::chain::{Chain, Device};
-    use atf15xx_tool::isp::device::Instr;
-    use atf15xx_tool::isp::generate::{generate, GenOptions};
-    use atf15xx_tool::isp::svf::{Rev, SvfOptions};
+    use atf15xx_arch::isp::chain::{Chain, Device};
+    use atf15xx_arch::isp::device::Instr;
+    use atf15xx_arch::isp::generate::{generate, GenOptions};
+    use atf15xx_arch::isp::svf::{Rev, SvfOptions};
     let chain = Chain {
         calibration: 1,
         devices: vec![Device {

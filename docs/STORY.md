@@ -120,7 +120,7 @@ Our fitter produced no wrong result on any design it fitted.
 ## Chapter 5: Verilog, all the way down (2026-11-24)
 
 The open flow: **Verilog → Yosys (pinned v0.71) → Rust importer → our fitter → `.jed` →
-`atmisp` → SVF**, one command: `atf15xx-synth build design.v -d ATF1504AS-PLCC44 -o out/`.
+`atmisp` → SVF**, one command: `atf15xx-tool build design.v -d ATF1504AS-PLCC44 -o out/`.
 
 **Surprise:** Yosys removed `abc -sop`, the sum-of-products mapping the prototype relied on, in
 v0.69. The importer now builds the sum-of-products equations itself from Yosys's gates, and packs
@@ -952,3 +952,11 @@ the order they were made, and renaming hands out new numbers, which some passes 
 finally worked was the bluntest thing: write the design out as plain sorted text and read it
 back in, so every name is born again in the same order. The command-line flow does the same now,
 so the plugin and the command line still agree fuse for fuse.
+
+Then some housekeeping the user asked for: one front door. The Verilog flow had lived in its own
+binary next to `atf15xx-tool` for programming and debugging and `atf15xx-fit` for netlists; now
+everything is `atf15xx-tool build`, `fit`, `program`, `seq`, and the crate that talks to Yosys is
+called `atf15xx-yosys`. The only real design question was a dependency cycle: the command line now
+sits on top of the flow, but the flow writes programming files, whose code lived in the
+command-line crate. It moved down into the architecture crate, next to the JEDEC writer it
+continues. Every output of every regression design came out byte for byte the same.

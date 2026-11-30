@@ -14,7 +14,7 @@ Verilog → Yosys → our fitter → `.jed` → SVF → JTAG, with the vendor to
 git submodule update --init           # external/prjbureau (atf15xx-arch generates its tables from it)
 cargo build --release
 cargo test --release --workspace      # or: docker/run.sh cargo test --release --workspace
-docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
 tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
     --verilog design.v --top design --fit out/design.fit --budget 60
 ```
@@ -63,7 +63,7 @@ tools/sim/run.sh python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
 - Rust. Use widely used upstream crates (clap, chrono, serde/serde_json, flate2, …) instead of
   hand-rolled code or libc FFI; check the current version before adding one.
 - Workspace crates (top-level directories, version 0.1.0, licence ISC): `atf15xx-arch`,
-  `atf15xx-tt2`, `atf15xx-fit`, `atf15xx-synth`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal
+  `atf15xx-tt2`, `atf15xx-fit`, `atf15xx-yosys`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal
   dependencies go in `[workspace.dependencies]` of the root `Cargo.toml`.
 - OpenOCD is used only as a separate process (its Tcl RPC server), never linked (it is GPL).
 

@@ -1,21 +1,15 @@
-//! `atf15xx-synth`: Verilog → .jed/.svf for ATF1502AS/1504AS/1508AS with open tools only.
+//! The design flow of `atf15xx-tool` (until 2026-11-29 the `atf15xx-synth` binary): Verilog →
+//! .jed/.svf through Yosys (`build`, `fit-json`, `yosys-script`; crate `atf15xx-yosys`, spec F9),
+//! and CUPL `.tt2` netlists → .jed (`fit`; crate `atf15xx-fit`, spec F4).
 
-use atf15xx_synth::constraints::Constraints;
-use atf15xx_synth::flow::{self, FlowOptions, InitPolicy, MapMode};
-use clap::{Args, Parser, Subcommand};
+use atf15xx_yosys::constraints::Constraints;
+use atf15xx_yosys::flow::{self, FlowOptions, InitPolicy, MapMode};
+use clap::{Args, Subcommand};
 use std::path::PathBuf;
 
-/// Open Verilog → ATF15xx CPLD flow (Yosys + atf15xx fitter + atf15xx-tool SVF).
-#[derive(Parser)]
-#[command(name = "atf15xx-synth", version, about)]
-struct Cli {
-    #[command(subcommand)]
-    cmd: Cmd,
-}
-
 #[derive(Subcommand)]
-enum Cmd {
-    /// Verilog → .jed, .svf, .fit, .pin, .pins.json (runs Yosys, the fitter and atmisp)
+pub enum Cmd {
+    /// Verilog → .jed, .svf, .fit, .pin, .pins.json, .map.json (Yosys, the fitter, the SVF)
     Build {
         /// Verilog source files
         #[arg(required = true)]
@@ -30,7 +24,7 @@ enum Cmd {
         common: Common,
     },
     /// Print the bundled Yosys synthesis script
-    Script {
+    YosysScript {
         /// Initial-value policy the script is for (invert: Yosys inverts init-1 registers)
         #[arg(long, value_enum, default_value = "error")]
         init: InitPolicy,
@@ -38,10 +32,13 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "none")]
         map: MapMode,
     },
+    /// CUPL `.tt2` netlist → .jed, .fit, .pin, .map.json (the vendor fitters' strategies as `--set`)
+    #[command(after_help = atf15xx_fit::cli_native::AFTER_HELP)]
+    Fit(atf15xx_fit::cli_native::FitArgs),
 }
 
 #[derive(Args)]
-struct Common {
+pub struct Common {
     /// Part, e.g. ATF1504AS-PLCC44, ATF1508ASV-TQFP100, ATF1502AS-10JC44, P1504C44
     #[arg(short, long)]
     device: Option<String>,
@@ -75,7 +72,7 @@ struct Common {
     /// Optimisation goal once the timing targets are met: area (fewest macrocells, default) or
     /// speed (highest fmax); overrides the constraints file's `optimize`
     #[arg(long, value_enum)]
-    optimize: Option<atf15xx_synth::constraints::Goal>,
+    optimize: Option<atf15xx_yosys::constraints::Goal>,
     /// Speed grade for timing (-7, -10, -15, -20, -25)
     #[arg(long, default_value = "-10", allow_hyphen_values = true)]
     grade: String,
@@ -125,7 +122,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
             (k.to_string(), v.split(',').map(String::from).collect())
         })
         .collect();
-    use atf15xx_synth::constraints::Goal;
+    use atf15xx_yosys::constraints::Goal;
     let goal = c.optimize.unwrap_or(cons.timing.goal);
     let chain = atf15xx_fit::capacity::MAX_CHAIN_PTS;
     if !(2..=chain).contains(&c.max_products) {
@@ -156,12 +153,17 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
     })
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+/// Run a flow command; `Ok(2)` when a fit was written but missed its timing target.
+pub fn run(cmd: Cmd) -> Result<i32, String> {
     let cmdline = std::env::args().collect::<Vec<_>>().join(" ");
-    let (jsons, common) = match cli.cmd {
-        Cmd::Script { init, map } => {
+    let (jsons, common) = match cmd {
+        Cmd::YosysScript { init, map } => {
             print!("{}", flow::synth_script(init, map));
-            return Ok(());
+            return Ok(0);
+        }
+        Cmd::Fit(a) => {
+            atf15xx_fit::cli_native::run(&a)?;
+            return Ok(0);
         }
         Cmd::Build { files, common } => {
             // the goal decides which mappings `--map auto` fits
@@ -218,15 +220,5 @@ fn run(cli: Cli) -> Result<(), String> {
     for f in files {
         eprintln!("wrote {}", f.display());
     }
-    if out.timing_met == Some(false) {
-        std::process::exit(2);
-    }
-    Ok(())
-}
-
-fn main() {
-    if let Err(e) = run(Cli::parse()) {
-        eprintln!("error: {e}");
-        std::process::exit(1);
-    }
+    Ok(if out.timing_met == Some(false) { 2 } else { 0 })
 }

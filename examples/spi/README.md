@@ -33,15 +33,15 @@ about one write in fifty (it sampled the bus in the strobe's switching transient
 ## Build and check
 
 ```
-docker/yosys/run.sh cargo run --release -p atf15xx-synth -- build examples/spi/rtl/spi_master.v \
+atf15xx-tool build examples/spi/rtl/spi_master.v \
     examples/spi/atf1508as/spi.v --top spi -c examples/spi/atf1508as/spi.acf -o .scratch/examples/spi-atf1508as
-tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/spi-atf1508as/spi.jed --device P1508C84 \
+tools/sim/run.sh python3 tools/sim/equiv.py .scratch/examples/spi-atf1508as/spi.jed --device ATF1508AS-PLCC84 \
     --verilog examples/spi/rtl/spi_master.v examples/spi/atf1508as/spi.v --top spi \
     --fit .scratch/examples/spi-atf1508as/spi.fit
 ```
 
 (the same with `atf1504as`, device `P1504C44`). Results (2026-11-25): ATF1504AS 35/64 macrocells,
-PROVEN equal to the original Verilog port (`atf15xx-synth/tests/designs/spi.v`); ATF1508AS 52/128
+PROVEN equal to the original Verilog port (`atf15xx-yosys/tests/designs/spi.v`); ATF1508AS 52/128
 macrocells, fmax 100 MHz at -10, PROVEN equal to its Verilog.
 
 The ATF1504AS options are the original `compile.bash`'s, including `jtag off`: that image makes the

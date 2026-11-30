@@ -1,7 +1,7 @@
 //! The fitting-strategy search (spec F7.4, F8.7, F9.9, F9.11): the netlist passes of
 //! [`crate::opt`] and the fitter's own collapse in several combinations, each fitted with
 //! [`fit_design`], the best fit kept by [`fit_key`] against the timing targets. Front ends
-//! (`atf15xx-synth`) hand it a [`Design`] and get the chosen [`FitResult`] back.
+//! (`atf15xx-yosys`) hand it a [`Design`] and get the chosen [`FitResult`] back.
 
 use crate::capacity::MAX_CHAIN_PTS;
 use crate::fit::{fit_design, FitResult, Options, Place};

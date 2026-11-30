@@ -35,10 +35,12 @@ pub fn read_jed(path: &std::path::Path) -> Result<Fuses> {
 }
 
 /// Look up a device by fitter name (`P1504C44`) or CUPL name (`f1504plcc44`).
+/// A device by any of its names: the part (`ATF1504AS-PLCC44`, also Microchip ordering codes such
+/// as `ATF1504AS-10JU44`), the fitter name (`P1504C44`) or the CUPL name (`f1504plcc44`).
 pub fn device(name: &str) -> Result<&'static Device> {
-    Device::by_name(name).ok_or_else(|| {
+    atf15xx_arch::part::parse(name).map(|p| p.device).map_err(|e| {
         let all: Vec<&str> = Device::all().map(|d| d.name).collect();
-        anyhow!("unknown device '{name}' (known: {})", all.join(" "))
+        anyhow!("unknown device '{name}': {e} (fitter names: {})", all.join(" "))
     })
 }
 

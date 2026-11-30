@@ -1,5 +1,6 @@
-//! Reference implementation of the conversions performed by Microchip ATMISP 7.3 (formerly the
-//! `atf15xx-tool` crate).
+//! Reference implementation of the conversions performed by Microchip ATMISP 7.3 (in
+//! `atf15xx-tool` until 2026-11-29, which re-exports it as `atf15xx_tool::isp`; here so that the
+//! Verilog flow in `atf15xx-yosys` can write SVFs while `atf15xx-tool` builds on that flow).
 //!
 //! The behaviour implemented here is specified in `docs/architecture/atmisp/`; section numbers in
 //! comments (e.g. `§7.3`) refer to that specification.

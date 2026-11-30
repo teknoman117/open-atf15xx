@@ -8,7 +8,7 @@ current flow gets wrong. Measurements below are reproducible with the commands g
 
 ```
 Verilog ─ Yosys (generic `synth`, flatten, dfflegalize) ─► fine-grained JSON ($_AND_/$_OR_/… + FFs)
-        ─ Rust importer (atf15xx-synth: SOP covers, collapse ≤ 32 inputs / ≤ max_products,
+        ─ Rust importer (atf15xx-yosys: SOP covers, collapse ≤ 32 inputs / ≤ max_products,
           toggle and clock-enable recovery) ─► netlist ─ fitter (placement: fill block A first, then
           repair; PT allocation, cascade/foldback, UIM matching) ─► .jed
 ```
@@ -141,12 +141,12 @@ mapping–placement loop (item 3) when the position-aware placer lands.
 The user's proposal: integrate with Yosys through the [`cxx`](https://cxx.rs) crate instead of a
 JSON interchange. The F9.6 proof of concept had a thin C++ pass that serialised the netlist with
 the JSON backend and handed the *text* to Rust over a C ABI. Rust could only receive, never act
-on the design. `atf15xx-synth`'s `plugin` module (feature `yosys`, built as a `staticlib` against the
+on the design. `atf15xx-yosys`'s `plugin` module (feature `yosys`, built as a `staticlib` against the
 Yosys headers by `tools/yosys-plugin/build.sh`) replaces that with a `#[cxx::bridge]`.
 
 | direction | what crosses the bridge | used for |
 |---|---|---|
-| Rust → Yosys | `run_pass(design, "…")` (`Pass::call`) | Rust runs `hierarchy` and the synthesis script line by line (the script stays single-sourced in `atf15xx-synth`) |
+| Rust → Yosys | `run_pass(design, "…")` (`Pass::call`) | Rust runs `hierarchy` and the synthesis script line by line (the script stays single-sourced in `atf15xx-yosys`) |
 | Yosys → Rust | `read_design(design) -> Vec<ModuleRec>`: ports, cells (type, parameters, attributes, port directions, connections), wires, as shared structs | the netlist without a text round trip; `netlist_value` rebuilds the Yosys JSON *schema* in memory, so the existing importer (`yosys::import_value`) is reused unchanged |
 | Rust → Yosys | `annotate(design, module, Vec<Annot>)` | the placement written back: `atf15xx_mc` / `atf15xx_pin` (`…_<bit>` for vector bits) on every placed wire |
 | C++ → Rust | `synth_and_fit(Pin<&mut Design>, &FitArgs) -> Result<String>` | the pass body; a Rust `Err` becomes a C++ exception and then `log_error` |
@@ -203,7 +203,7 @@ directory, the plugin as `rtl.il` in `-o`.
 
 **What it enables next (R4 and beyond), in order:**
 
-1. **Typed netlist IR** (done 2026-11-26). `atf15xx-synth/src/ynet.rs` holds the Yosys netlist
+1. **Typed netlist IR** (done 2026-11-26). `atf15xx-yosys/src/ynet.rs` holds the Yosys netlist
    schema as structs (`Netlist`, `Module`, `Port`, `Cell`, `NetName`, `Bit`, `Const`), filled by
    `serde::Deserialize` from a JSON file or directly from RTLIL by the plugin (`plugin::netlist`,
    replacing `netlist_value`). The importer (`yosys::import_netlist`), the word-level lowering
@@ -283,7 +283,7 @@ are. Yosys's techmap turns `$reduce_xor` into a tree of 2-input XORs (parity: 10
 achievable), and `$eq`/`$lt` into `$alu`/`$lcu` structure that hides the per-bit `a_i ⊕ b_i`
 both share (mux16: 18 MCs).
 
-**Word-level mapping** (`--map words`; `atf15xx-synth/src/wordmap.rs`, script
+**Word-level mapping** (`--map words`; `atf15xx-yosys/src/wordmap.rs`, script
 `data/synth_atf15xx_words.ys`). Yosys stops at its coarse cells. Rust lowers `$eq/$ne/$lt/$le/$gt/$ge`
 (shared `a_i ⊕ b_i` nodes, single products against constants), `$add/$sub/$neg` (carry *products*
 for `+1`, majority ripple otherwise), `$reduce_*` (XOR trees of 4-input groups: one macrocell each
@@ -442,7 +442,7 @@ on a tie); designs without wide compares take the single path unchanged (corpus 
 | 26 / 30 bits, ATF1508AS-TQFP100 | 87 / 101 MCs | 71 / 81 MCs (flat) |
 | 34 / 38 bits, ATF1508AS-TQFP100 | does not fit | 112 / 127 MCs (XOR4) |
 
-Regression design: `atf15xx-synth/tests/designs/cmpwide.v` (20 bits, both TQFP100 parts, 54 MCs,
+Regression design: `atf15xx-yosys/tests/designs/cmpwide.v` (20 bits, both TQFP100 parts, 54 MCs,
 PROVEN). fmax is lower than the flat cover's where that fitted (two logic levels: 35–43 MHz vs
 38–55 MHz); a timing target (`fmax` / `--fmax`) makes `better` prefer the faster fit.
 

@@ -2,7 +2,7 @@
 # Run a command in the open-atf150x-yosys image (pinned Yosys, iverilog, Rust) with the workspace
 # mounted at /work, as the host user. Cargo caches and targets live in .scratch/ (git-ignored).
 #   docker/yosys/run.sh yosys -V
-#   docker/yosys/run.sh cargo run -p atf15xx-synth -- build design.v --device ATF1504AS-PLCC44 -o out/
+#   docker/yosys/run.sh cargo run -p atf15xx-tool -- build design.v --device ATF1504AS-PLCC44 -o out/
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$ROOT/.scratch/cargo-home" "$ROOT/.scratch/target-yosys"

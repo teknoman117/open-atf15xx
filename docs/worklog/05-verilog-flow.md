@@ -5,7 +5,7 @@
 **2026-11-24 (final)**: the flow is done and validated (Results, corpus6). Every design that fits
 is PROVEN against its Verilog, including the user's `blink.v` and `spi_controller_mode0.v`.
 Every equivalence run is time-bounded.
-* `atf15xx-synth` works with the pinned **Yosys v0.71**. The default logic mapping is now Yosys'
+* `atf15xx-yosys` works with the pinned **Yosys v0.71**. The default logic mapping is now Yosys'
   own gates (`synth -noabc`); the importer builds the covers. `abc -sop` was removed upstream in
   0.69, and the mapping is still available as `--map abc-sop` for older Yosys.
 * **The user's Xilinx designs pass end to end** (fit, `equiv.py`, SVF):
@@ -29,7 +29,7 @@ crates, `atf15xx-tool`). The vendor fitter and ATMISP are used only as oracles.
 
 Owns:
 * the Yosys-JSON front end, the constraints/attributes format and the flow driver
-  (`atf15xx-synth`);
+  (`atf15xx-yosys`);
 * `docker/yosys/` and `tools/flow/`;
 * `docs/architecture/fitter/07-yosys-flow.md` and this log.
 
@@ -192,6 +192,24 @@ is green.
 
 ## Journal
 
+* **2026-11-29** (branch `yosys-crate`) — **One command line; `atf15xx-synth` renamed
+  `atf15xx-yosys`** (the user's request). The crate is now a library (the synthesis scripts, the
+  import, `wordmap`, constraints, the driver, and the plugin behind feature `yosys`); its binary's
+  commands moved into `atf15xx-tool`: `build`, `fit-json`, `yosys-script` (was `script`), plus
+  `fit` for `.tt2` netlists (the native fitter CLI, moved into `atf15xx_fit::cli_native` and
+  shared with the `atf15xx-fit` binary). Layering: `atf15xx-tool` now builds on the flow, which
+  writes SVFs, so the ATMISP conversions (`isp`, 2,220 lines) moved from `atf15xx-tool` into
+  `atf15xx-arch` (re-exported as `atf15xx_tool::isp`; a new crate was the alternative, not taken:
+  the user prefers fewer crates, cf. the configuration model in `atf15xx-arch`). The simulator
+  (and with it `equiv.py`) now also takes part names (`ATF1504AS-PLCC44`). Examples and READMEs use
+  only `atf15xx-tool ...`; the vendor-compatible command line (`fit1502/1504/1508`) and formats
+  (`.tt2`, `--emit-tt2`, vendor-layout `.fit`/`.pin`, ATMISP chain files and SVF) are a section of
+  the top-level README. The old name's 141 mentions updated (`.scratch/rename.py`: commands, paths,
+  the library name, then prose; journal entries included, so their commands still run). Checks,
+  all identical: the 23 regression builds (`main`'s `atf15xx-synth build` vs `atf15xx-tool build`),
+  the 40 corpus builds (fuses), the 106 local `.tt2` (`atf15xx-fit`), `atf15xx-tool fit` vs
+  `atf15xx-fit` on 30 vectors; plugin = CLI 39/39, plugin path check 15/15; 84 tests pass.
+
 * **2026-11-29** (branch `hygiene`) — **Path-independent plugin results** (HANDOFF item 4, spec
   F9.7). Measured first: the 15 test designs through the plugin, read by absolute path from `/work`
   and by file name from their directory (`.scratch/pathcheck.sh` in the Yosys image), differed on
@@ -226,11 +244,11 @@ is green.
     when a latch reads the same `inout` (here the address latch): `proc`'s final `opt_expr` folds
     the constant-`z` mux arm as a don't-care before `tribuf` runs (Yosys 0.33 and 0.71, minimal
     case in the spec). Fix: `tribuf` before `proc` too, in both flow scripts
-    (`atf15xx-synth/data/*.ys`), `tools/sim/synth_atf15xx.ys` and `vsplit.py` (spec F7.4.1). The
+    (`atf15xx-yosys/data/*.ys`), `tools/sim/synth_atf15xx.ys` and `vsplit.py` (spec F7.4.1). The
     motioncontroller now has 9 `$_TBUF_` (was 1). Regression (`.scratch/synthreg.sh`: the 15 test
     designs on each `.parts` device, the 4 examples): no other build changed.
   * **Pin assignments** (user's request: "ensure we can take pin assignments via LOC or the
-    constraints file"): both worked; now tested end to end (`atf15xx-synth/tests/pins.rs`: `LOC`,
+    constraints file"): both worked; now tested end to end (`atf15xx-yosys/tests/pins.rs`: `LOC`,
     `PIN`/`CHIP_PIN`, `set_io`, file over attribute). Found and fixed: a `set_io` range whose bounds
     sort differently as text (`q[12:9]`) took its pins in the wrong order (the LSB-first fix-up
     compared strings); now lowest index first, tested. `equiv.py`/`vsplit.py` read `LOC`/`PIN`/
@@ -379,7 +397,7 @@ is green.
 - **2026-11-24**: final corpus6 (Results). Every fitting design is PROVEN with the new equiv
   engine, in 9 s in total.
 - **2026-11-24**: **`<top>.map.json` / `<stem>.map.json`** (format `atf15xx-map/1`, spec
-  F5.4), from `atf15xx-synth` and `fit150x`. For each cell it gives the netlist name, the source
+  F5.4), from `atf15xx-yosys` and `fit150x`. For each cell it gives the netlist name, the source
   (Verilog net) name, the MC/block/node, `invert_fuse`, the storage and the taps; it also lists
   the input pins. Requested for the simulator's register-correspondence engine.
 - **2026-11-24**: bounded verification (user direction).
@@ -477,7 +495,7 @@ Gaps for production use:
 
 ## Artifacts
 
-* `atf15xx-synth/`: crate, `data/synth_atf15xx.ys`, `tests/designs/*.v|.acf|.parts`
+* `atf15xx-yosys/`: crate, `data/synth_atf15xx.ys`, `tests/designs/*.v|.acf|.parts`
 * `docker/yosys/`: pinned Yosys v0.71 image
 * `tools/flow/`: `corpus.py`, `experiment.py`, `vendor_oracle.sh`
 * `.scratch/flow/`: corpus runs (`corpus/results.md`), experiments, spi checks, Xilinx designs

@@ -1,6 +1,6 @@
-# ATF15xx word-level synthesis script (atf15xx-synth --map words, the Yosys plugin's default;
+# ATF15xx word-level synthesis script (atf15xx-tool build --map words, the Yosys plugin's default;
 # spec F9.9). Yosys stops at its coarse cells ($eq, $lt, $add, $reduce_xor, $pmux, $shiftx, ...);
-# atf15xx-synth lowers them itself (atf15xx-synth/src/wordmap.rs), macrocell-aware. Only
+# atf15xx-yosys lowers them itself (atf15xx-yosys/src/wordmap.rs), macrocell-aware. Only
 # the cell types it does not lower go through Yosys's techmap (#@TECHMAP@). Flip-flops end as the
 # same legal storage cells as in synth_atf15xx.ys.
 # tri-state assigns (`assign y = en ? d : 'z`) become $tribuf before proc: proc's final

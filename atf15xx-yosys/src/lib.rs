@@ -4,7 +4,7 @@
 //! ```text
 //! Verilog ──yosys + data/synth_atf15xx.ys──► Yosys JSON ──yosys::import──► netlist::Design
 //!   ──atf15xx_fit::search (netlist passes + strategies)──► atf15xx_fit::fit_design ──► .jed (vendor format)
-//!   ──atf15xx_tool::isp::generate──► .svf
+//!   ──atf15xx_arch::isp::generate──► .svf
 //! ```
 pub mod constraints;
 pub mod flow;

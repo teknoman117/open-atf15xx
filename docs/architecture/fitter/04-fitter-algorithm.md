@@ -323,8 +323,8 @@ non-identical 1508 output (**open**).
 
 ## F4.6c Block assignment against an exact solver (2026-11-25)
 
-`fit-partition-bound` (a binary of `atf15xx-synth` behind its `ilp` feature: `cargo run --release -p
-atf15xx-synth --features ilp --bin fit-partition-bound -- partition --netlist X.json -d PART` or
+`fit-partition-bound` (a binary of `atf15xx-yosys` behind its `ilp` feature: `cargo run --release -p
+atf15xx-yosys --features ilp --bin fit-partition-bound -- partition --netlist X.json -d PART` or
 `--tt2 X.tt2 -d DEVICE`) fits a design, takes the block-assignment problem of that fit
 (`fit::block_problem`: one item per used macrocell with its cells' UIM inputs as the fitter
 counts them, its cascade helpers, the block it is pinned to; per block 16 macrocells minus

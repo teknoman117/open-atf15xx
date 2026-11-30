@@ -12,7 +12,7 @@ its Verilog compiler can no longer be obtained.
 | `.tt2` → `.jed` (vendor fitter replacement, `fit1502/1504/1508` binaries of `atf15xx-fit`) | **done for the user's finished designs**: 7/8 real designs fit and match their `.tt2` in simulation (`motioncontroller`, unfinished, does not); 96.8/98.0/91.2 % byte-identical to the vendor on synthetic corpora (1502/1504/1508) | [02](02-fitter.md) |
 | prjbureau evaluation; Verilog → SOP (`.tt2`) prototype | **done** | [03](03-prjbureau.md) |
 | `.jed` simulator / Verilog equivalence checker (`atf15xx-sim`) | **done**, incl. a time-bounded Verilator engine with register-correspondence state injection (wide counters PROVEN in ~1 s); originally: `tools/sim/equiv.py` (formal + simulation) against Verilog, `.tt2` or another `.jed`; our fitter's output PROVEN/BOUNDED on every design it fits | [04](04-simulator.md) |
-| Fully open Verilog → `.jed` → SVF | **done (first version)**: `atf15xx-synth build design.v -d DEVICE -o out/` (pinned Yosys v0.71 → our fitter → `.jed` + `.svf`); 37/38 corpus runs PROVEN against the Verilog, incl. the user's `blink.v` and `spi_controller_mode0.v`; not silicon-tested | [05](05-verilog-flow.md) |
+| Fully open Verilog → `.jed` → SVF | **done (first version)**: `atf15xx-tool build design.v -d DEVICE -o out/` (pinned Yosys v0.71 → our fitter → `.jed` + `.svf`); 37/38 corpus runs PROVEN against the Verilog, incl. the user's `blink.v` and `spi_controller_mode0.v`; not silicon-tested | [05](05-verilog-flow.md) |
 
 ## Components
 
@@ -134,13 +134,13 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
   as an echoing SPI slave) and `examples/spm` (SELFPROGRAMBOARD, moved from
   `tools/silicon/designs/spm`; now fits the open flow, 60/64). Bench 2026-11-25: 64/64 bytes both
   ways at 1.02 kHz and 254 Hz. `atf15xx-tool seq` gained `release`, `sample` and `scan N`; bus
-  names accept `D0`-style bits. `atf15xx-synth` got `default-run` (the `ilp` binary had broken
-  plain `cargo run -p atf15xx-synth`).
+  names accept `D0`-style bits. `atf15xx-yosys` got `default-run` (the `ilp` binary had broken
+  plain `cargo run -p atf15xx-yosys`).
 - **2026-11-25**: `atf15xx-ffi` removed (no caller of its C ABI was left); `atf15xx-yosys` merged into
-  `atf15xx-flow`, renamed `atf15xx-synth` (user request): the plugin core is `src/plugin.rs` +
+  `atf15xx-flow`, renamed `atf15xx-yosys` (user request): the plugin core is `src/plugin.rs` +
   `src/plugin/rtlil.{cc,h}` behind feature `yosys` (optional `cxx` / `cxx-build`; `build.rs` compiles
   the bridge only with the feature), so the workspace builds without Yosys and the plugin is
-  `cargo rustc -p atf15xx-synth --features yosys --lib --crate-type staticlib` inside the Yosys
+  `cargo rustc -p atf15xx-yosys --features yosys --lib --crate-type staticlib` inside the Yosys
   image (`tools/yosys-plugin/build.sh`). The part-name parser moved to `atf15xx_arch::part`.
   Checked: workspace tests pass; the plugin builds; `check_corpus.sh` against a fresh CLI corpus
   build: 34/34 fuse-identical (against the stale 2026-11-24 corpus 11 differed, from fitter changes
@@ -182,9 +182,9 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
   README documents the stacking and is up to date (1504AS full run, fuseconv-be evidence). Every
   branch rebuilt from the patches onto `8b8a971` has exactly the fork branch's tree.
 - **2026-11-25**: `atf15xx-oracle` is no longer a crate: it is the binary `fit-partition-bound` of
-  `atf15xx-synth`, behind the optional `ilp` feature (user request), so the default workspace build
+  `atf15xx-yosys`, behind the optional `ilp` feature (user request), so the default workspace build
   no longer compiles HiGHS. Renamed because "oracle" in this project means the vendor programs.
-  `cargo run --release -p atf15xx-synth --features ilp --bin fit-partition-bound -- partition ...`;
+  `cargo run --release -p atf15xx-yosys --features ilp --bin fit-partition-bound -- partition ...`;
   checked on a feature design (ILP optimum = ours).
 - **2026-11-25**: Black-box derivation of every fact (decision above).
   (1) ATMISP's fuse maps, new `tools/fuzzers/atmisp-fusemap`: 127 JEDEC files encoding every
@@ -272,7 +272,7 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
   `.map.json`; explicit `GUARANTEE:` line. Main re-ran `tools/sim/tests/run_tests.sh`: 12/12 correct,
   each ≤ 60 s. It found a fitter crash on functions with > 64 inputs (logic.rs:133), assigned to 05.
 - **2026-11-24**: Open Verilog flow (05) done: pinned Yosys v0.71 (`abc -sop` was removed in 0.69,
-  so the importer builds the covers from Yosys gates), Rust Yosys-JSON front end, `atf15xx-synth` driver,
+  so the importer builds the covers from Yosys gates), Rust Yosys-JSON front end, `atf15xx-yosys` driver,
   `<top>.map.json` register map (§F5.4). It found and fixed two fitter bugs (mixed-polarity GCLK, PT
   power-down killing a PT5 OE). OE-PT5-in-sum settled as "never enabled" [I]. Main session
   re-verified `blink.v` end to end (PROVEN in 1.5 s; flow SVF = CLI SVF). User asked for a

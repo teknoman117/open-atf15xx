@@ -1,8 +1,11 @@
-//! `atf15xx-tool`: one command line for ATF15xx programming files (the ATMISP-compatible `svf`,
-//! `chain`, `jed`; spec §10), programming (`program`, `erase`) and in-circuit debugging over JTAG
-//! (`part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`; spec D1), and the
-//! device configuration as text (`config show|build|diff`; spec `docs/architecture/config/`).
+//! `atf15xx-tool`: one command line for ATF15xx CPLDs: the design flow (`build` from Verilog,
+//! `fit` from a `.tt2` netlist, `fit-json`, `yosys-script`; spec F4, F9), programming files (the
+//! ATMISP-compatible `svf`, `chain`, `jed`; spec §10), programming (`program`, `erase`), in-circuit
+//! debugging over JTAG (`part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`;
+//! spec D1), and the device configuration as text (`config show|build|diff`; spec
+//! `docs/architecture/config/`).
 mod cli_config;
+mod cli_flow;
 mod cli_isp;
 mod cli_jtag;
 
@@ -12,7 +15,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "atf15xx-tool",
     version,
-    about = "Programming files (ATMISP-compatible SVF) and in-circuit debugging (JTAG boundary scan) for ATF15xx CPLDs"
+    about = "Open toolchain for ATF15xx CPLDs: build from Verilog or fit a .tt2, programming files (ATMISP-compatible SVF), programming and in-circuit debugging (JTAG boundary scan)"
 )]
 struct Cli {
     #[command(flatten)]
@@ -23,6 +26,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(flatten)]
+    Flow(cli_flow::Cmd),
     #[command(flatten)]
     Isp(cli_isp::Cmd),
     #[command(flatten)]
@@ -35,6 +40,14 @@ enum Cmd {
 fn main() {
     let cli = Cli::parse();
     match cli.cmd {
+        Cmd::Flow(cmd) => match cli_flow::run(cmd) {
+            Ok(0) => {}
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        },
         Cmd::Isp(cmd) => {
             if let Err(e) = cli_isp::run(cmd) {
                 eprintln!("error: {}", e.to_string().replace('\n', " "));

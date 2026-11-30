@@ -18,7 +18,7 @@ value) unless --init free, where they stay undefined (X in simulation, free in f
 Pin names: a bit `name[i]` of a vector port is called `namei` (as tools/sim/yosys2tt2.py
 and the vendor .fit report name it). Pins come from, in increasing priority: the sources'
 port attributes (`LOC`, `PIN` or `CHIP_PIN`, one pin per bit, lowest index first, as
-atf15xx-synth reads them), `set_io` lines of a constraints file (--acf, spec F7.5), the .fit
+atf15xx-yosys reads them), `set_io` lines of a constraints file (--acf, spec F7.5), the .fit
 placement lines (`NAME is placed at pin N`, `NAME assigned to pin N`), and --pin PORT=N
 (PORT = name, name[i] or namei). A .fit placement that contradicts an attribute or --acf pin is
 an error (the fitter ignored a constraint). Unmapped output bits are an error; unmapped unused
@@ -28,7 +28,7 @@ import argparse, json, os, re, subprocess, sys
 
 
 # The elaborating Yosys: the flow's pinned one (docker/yosys, in the sim image at /opt/yosys-elab),
-# so gold and atf15xx-synth read Verilog alike (async-reset latches, tri-states); $ATF_ELAB_YOSYS
+# so gold and atf15xx-yosys read Verilog alike (async-reset latches, tri-states); $ATF_ELAB_YOSYS
 # overrides, plain `yosys` otherwise.
 ELAB_YOSYS = os.environ.get('ATF_ELAB_YOSYS') or (
     '/opt/yosys-elab/bin/yosys' if os.path.exists('/opt/yosys-elab/bin/yosys') else 'yosys')
@@ -44,7 +44,7 @@ def sanitize(n):
 
 
 def expand(name):
-    """`q[3:0]` -> q[0] .. q[3] (lowest index first, as atf15xx-synth's constraints do)."""
+    """`q[3:0]` -> q[0] .. q[3] (lowest index first, as atf15xx-yosys's constraints do)."""
     m = re.match(r'^(.*)\[(\d+):(\d+)\]$', name)
     if not m:
         return [name]

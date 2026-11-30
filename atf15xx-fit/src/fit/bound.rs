@@ -3,7 +3,7 @@
 use super::*;
 
 /// The block-assignment problem of a fit, for exact solvers (spec F4.6c; the ILP bound
-/// `fit-partition-bound` in `atf15xx-synth`, feature `ilp`): each item (a cell, or the cells sharing one macrocell) with the UIM
+/// `fit-partition-bound` in `atf15xx-yosys`, feature `ilp`): each item (a cell, or the cells sharing one macrocell) with the UIM
 /// signals it reads (as the fitter counts them, [`uim_inputs`]), the macrocells it occupies
 /// (itself plus its cascade helpers) and, if it drives a pin, the block it is fixed to; per
 /// block the macrocells available to items (16 minus foldback-only hosts), and the block each

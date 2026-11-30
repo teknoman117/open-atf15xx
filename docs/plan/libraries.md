@@ -15,7 +15,7 @@ the last 90 days).
 | `espresso-logic` (Berkeley Espresso, C, bindgen) | 5.6.4, MIT | 2026-08 | 665 | oracle for `logic.rs` on small functions (`tests/oracles.rs`, dev-dependency) | **oracle only**: adoption rejected (below) |
 | `petgraph` (graph algorithms) | 0.8.3, MIT/Apache | 2025-09 | 155 M | oracle for the UIM matcher (we keep ours: it reproduces the vendor's mux order) | **oracle** |
 | `oxidd` (decision diagrams) | 0.13.0, MIT/Apache | 2026-09 | 14 k | faster, fuller BDD/ZDD alternative if BDD use grows | candidate |
-| `good_lp` + `highs` (ILP) | 1.15.3 / 2.4.0, MIT | 2026-08 / 07 | 552 k / 300 k | exact block assignment (`fit-partition-bound`, `atf15xx-synth` feature `ilp`, F4.6c): our partition optimal on every tight case | **oracle** |
+| `good_lp` + `highs` (ILP) | 1.15.3 / 2.4.0, MIT | 2026-08 / 07 | 552 k / 300 k | exact block assignment (`fit-partition-bound`, `atf15xx-yosys` feature `ilp`, F4.6c): our partition optimal on every tight case | **oracle** |
 | `rustsat` (+ `cadical`) (SAT) | 0.7.5 / 0.1.16, MIT | 2026-01 / 2025-04 | 37 k / 54 k | exact seat assignment and UIM feasibility with side constraints | candidate |
 | `splr` (pure-Rust SAT) | 0.19.0, MPL-2.0 | 2026-08 | 4 k | as above without C | candidate |
 | `varisat` (pure-Rust SAT) | 0.2.2, MIT/Apache | 2020-09 | 382 k | unmaintained since 2020 | no |

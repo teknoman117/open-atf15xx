@@ -414,7 +414,7 @@ pub fn import(json: &str, top: Option<&str>) -> Result<Imported, String> {
 }
 
 /// [`import`] from a typed netlist (from a JSON file, or built from RTLIL by the Yosys plugin,
-/// `atf15xx_synth::plugin`).
+/// `atf15xx_yosys::plugin`).
 pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String> {
     let mods = &n.modules;
     let top = match top {
@@ -487,7 +487,7 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
         if t == "$_TBUF_" {
             ctx.tbuf.insert(conn(c, "Y")?, (conn(c, "A")?, conn(c, "E")?));
         } else if !(t == "$sop" || t == "$lut" || is_gate(t) || t == "$_NOT_" || t == "$_BUF_" || storage_kind(t).is_some()) {
-            return Err(format!("unsupported Yosys cell {t} ({cn}); run the ATF15xx synthesis script (atf15xx-synth synth) first"));
+            return Err(format!("unsupported Yosys cell {t} ({cn}); run the ATF15xx synthesis script (atf15xx-tool yosys-script) first"));
         }
     }
 

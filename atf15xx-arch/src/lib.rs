@@ -9,7 +9,8 @@
 //!
 //! The configuration of a device: [`fuses::Fuses`] (the fuse array), [`config::Config`] (every
 //! fuse as a named field, and its text form, spec `docs/architecture/config/`) and [`jedec`]
-//! (reading any JEDEC file, writing ours).
+//! (reading any JEDEC file, writing ours). Programming them: [`isp`], the conversions of
+//! Microchip ATMISP 7.3 (chain files, JEDEC, SVF; spec `docs/architecture/atmisp/`).
 //!
 //! Conventions: macrocells are numbered `1..=n` globally (`MC1` = block A, local 0); a block is
 //! `0..blocks` (`A` = 0); fuse addresses are JEDEC `L` addresses. A fuse value of `0` means
@@ -19,6 +20,7 @@ pub mod bsdl;
 pub mod config;
 pub mod decode;
 pub mod fuses;
+pub mod isp;
 pub mod jedec;
 mod layout;
 pub mod part;
