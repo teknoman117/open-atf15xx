@@ -14,7 +14,7 @@
 
 use std::pin::Pin;
 
-use crate::constraints::Constraints;
+use crate::constraints::{Constraints, Goal};
 use crate::flow::{self, FlowOptions, InitPolicy, MapMode};
 use crate::ynet::{self, Bit, Const, Netlist};
 use serde_json::Value;
@@ -88,8 +88,11 @@ mod ffi {
         toggles: bool,
         /// Fitter options `KEY=VALUE[,VALUE]` (as the CLI's `--option`).
         options: Vec<String>,
-        /// `auto` (both, the better fit kept), `gates` or `words` (spec F9.9).
+        /// `auto` (the goal's candidate mappings, the best fit kept), `gates`/`none`, `words`,
+        /// `abc-lut4`, `abc-lut6`, `abc-lut8` (spec F9.9).
         map: String,
+        /// `area`, `speed` or `density` (empty: the constraints file's `optimize`, else area).
+        optimize: String,
     }
 
     unsafe extern "C++" {
@@ -212,11 +215,25 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
         ffi::run_pass(design.as_mut(), &format!("write_rtlil -sort -readable {rtl}"));
         ffi::run_pass(design.as_mut(), "design -reset");
         ffi::run_pass(design.as_mut(), &format!("read_rtlil {rtl}"));
+        // the goal (`-optimize`, else the constraints file's) decides the candidate mappings and
+        // the fit time, as in `atf15xx-tool build`
+        let cons = if a.constraints.is_empty() { Constraints::default() } else { Constraints::parse(&a.constraints)? };
+        let given_goal = match a.optimize.as_str() {
+            "" => None,
+            "area" => Some(Goal::Area),
+            "speed" | "timing" => Some(Goal::Speed),
+            "density" => Some(Goal::Density),
+            g => return Err(format!("-optimize {g}: expected area, speed or density")),
+        };
+        let goal = given_goal.unwrap_or(cons.timing.goal);
         let modes: Vec<MapMode> = match a.map.as_str() {
-            "" | "auto" => vec![MapMode::None, MapMode::Words],
+            "" | "auto" => flow::auto_modes(goal),
             "gates" | "none" => vec![MapMode::None],
             "words" => vec![MapMode::Words],
-            m => return Err(format!("-map {m}: expected auto, gates or words")),
+            "abc-lut4" => vec![MapMode::AbcLut4],
+            "abc-lut6" => vec![MapMode::AbcLut6],
+            "abc-lut8" => vec![MapMode::AbcLut8],
+            m => return Err(format!("-map {m}: expected auto, gates, words, abc-lut4, abc-lut6 or abc-lut8")),
         };
         if modes.len() > 1 {
             ffi::run_pass(design.as_mut(), "design -save atf15xx_rtl");
@@ -234,11 +251,14 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
                     (k.to_string(), v.split(',').map(String::from).collect())
                 })
                 .collect(),
+            goal: given_goal,
+            fit_time: match goal {
+                Goal::Density | Goal::Speed => 25,
+                Goal::Area => 120,
+            },
+            constraints: cons,
             ..FlowOptions::default()
         };
-        if !a.constraints.is_empty() {
-            o.constraints = Constraints::parse(&a.constraints)?;
-        }
         let mut notes = vec![];
         // 1. Yosys (not thread-safe): each mapping's script from the saved RTLIL, its netlist read
         let mut netlists: Vec<Netlist> = vec![];

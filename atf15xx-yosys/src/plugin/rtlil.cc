@@ -260,9 +260,13 @@ struct SynthAtf15xxPass : public Pass {
     void help() override {
         log("\n    synth_atf15xx [-top <module>] -part <part> [-c <constraints.acf>] -o <dir>\n");
         log("                  [-fmax <MHz>] [-grade <-10>] [-no-toggles] [-option KEY=VALUE]...\n");
-        log("                  [-map auto|gates|words] [-check-json] [-no-annotate]\n\n");
-        log("-map: auto (default) maps the design both ways from the same RTLIL (Yosys gates, and\n");
-        log("Yosys word-level cells lowered by the Rust flow), fits both and keeps the better fit.\n\n");
+        log("                  [-optimize area|speed|density] [-map auto|gates|words|abc-lut4|abc-lut6|abc-lut8]\n");
+        log("                  [-check-json] [-no-annotate]\n\n");
+        log("-optimize: the goal (default: the constraints file's `optimize`, else area), as for\n");
+        log("`atf15xx-tool build --optimize`. -map: auto (default) maps the design in each of the\n");
+        log("goal's candidate ways from the same RTLIL (Yosys gates and Yosys word-level cells lowered\n");
+        log("by the Rust flow; for speed and density also ABC's LUT4 and LUT6 mappings), fits each and\n");
+        log("keeps the best fit, as `atf15xx-tool build` does.\n\n");
         log("Run the ATF15xx synthesis script, read the netlist straight from RTLIL, fit it with the\n");
         log("open ATF15xx fitter, write <top>.jed, .svf, .fit, .pin, .pins.json, .map.json and\n");
         log(".timing.rpt into <dir>, and annotate each placed wire with atf15xx_mc / atf15xx_pin.\n");
@@ -278,6 +282,7 @@ struct SynthAtf15xxPass : public Pass {
         a.annotate = true;
         a.toggles = true;
         a.map = "auto";
+        a.optimize = "";
         size_t i;
         for (i = 1; i < args.size(); i++) {
             auto more = [&]() { return i + 1 < args.size(); };
@@ -298,6 +303,7 @@ struct SynthAtf15xxPass : public Pass {
             if (args[i] == "-no-annotate") { a.annotate = false; continue; }
             if (args[i] == "-no-toggles") { a.toggles = false; continue; }
             if (args[i] == "-map" && more()) { a.map = args[++i]; continue; }
+            if (args[i] == "-optimize" && more()) { a.optimize = args[++i]; continue; }
             if (args[i] == "-option" && more()) { a.options.push_back(rust::String(args[++i])); continue; }
             break;
         }

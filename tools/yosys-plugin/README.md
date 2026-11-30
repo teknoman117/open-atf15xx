@@ -21,9 +21,13 @@ docker/yosys/run.sh yosys -m tools/yosys-plugin/atf15xx.so \
 ```
 
 Options: `-top`, `-part`, `-c <acf>`, `-o <dir>`, `-fmax <MHz>`, `-grade <-10>`, `-no-toggles`,
-`-option KEY=VALUE` (as the CLI's `--option`), `-no-annotate`, and `-check-json`. The last one
-also builds the netlist through Yosys's JSON backend and fails unless the two netlists are
-identical.
+`-option KEY=VALUE` (as the CLI's `--option`), `-optimize area|speed|density` and `-map
+auto|gates|words|abc-lut4|abc-lut6|abc-lut8` (as `atf15xx-tool build --optimize` / `--map`: `auto`
+fits the goal's candidate mappings, gates and words, plus ABC's LUT4 and LUT6 for speed and
+density, and keeps the best; since 2026-11-29, before only gates and words), `-no-annotate`, and
+`-check-json`. The last one also builds the netlist through Yosys's JSON backend and fails unless
+the two netlists are identical. `check_corpus.sh CORPUS ["-optimize density"]` compares the
+plugin with a corpus the CLI built with the same goal.
 
 Checked (2026-11-24): `-check-json` passes on all 34 open-flow corpus builds and on
 SELFPROGRAMBOARD, and every JED is fuse-identical to `atf15xx-tool build`'s

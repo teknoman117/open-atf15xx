@@ -297,8 +297,14 @@ Yosys's techmap, named in `wordmap::UNSUPPORTED`. Corpus (34 builds, all PROVEN)
 **Both mappings, the better fit kept** (`--map auto`, the new default for the CLI and the
 plugin; corpus 579 → **559** macrocells, nothing worse, every fitting build PROVEN, the plugin
 fuse-identical to the CLI on all 34). Neither mapping wins everywhere, so both are fitted and `flow::better` keeps the
-better: the timing target first, then fewer macrocells, then fmax. The plugin does this in one
-process from the same RTLIL: `design -save` after `hierarchy`, each mapping's script from
+better: the timing target first, then fewer macrocells, then fmax. The candidates are
+`flow::auto_modes(goal)` in both front ends: gates and words for `area`, and also ABC's LUT4 and
+LUT6 for `speed` and `density` (the plugin had only gates and words until 2026-11-29, when it also
+got `-optimize`; density builds plugin = CLI 39/39 since, where the LUT mappings win 10 of 39).
+Measured 2026-11-29 on the 39 corpus builds: default builds keep words on 8 (`mux16` 14 vs 19
+macrocells, `parity` 8 vs 10, `cmpwide` only fits on the ATF1504AS with words, and higher fmax
+on `cmpreg`, `counter64`) and gates on the rest (`cmpreg` on the 1504/1508: 19 vs 20); words
+alone would lose those. The plugin does this in one process from the same RTLIL: `design -save` after `hierarchy`, each mapping's script from
 `design -load`, each result saved, and the kept design reloaded for the annotations. The CLI
 runs Yosys once per mapping.
 

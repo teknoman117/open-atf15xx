@@ -192,6 +192,16 @@ is green.
 
 ## Journal
 
+* **2026-11-29** (branch `plugin-modes`) — **The plugin's candidate mappings = the CLI's.**
+  Answering the user's question whether to drop the JSON route and be only a plugin "so we get
+  word mode all the time": word mode is not plugin-only (the CLI's `netlist-words.json` carries
+  the word-level cells; `-check-json` shows the netlists identical), and words alone would lose
+  (default builds: words kept on 8 of 39, gates better on 2; density builds: ABC LUT4 kept on 10,
+  gates on `spi`). The plugin was the weaker one: `auto` meant gates + words only, and it had no
+  `-optimize`. Now `-optimize area|speed|density` and `auto` = `flow::auto_modes(goal)` (spec
+  F9.9), the fit time by goal as in the CLI, `-map abc-lut4|6|8` accepted; `check_corpus.sh`
+  takes the goal as a second argument. Plugin vs CLI: density 39/39 identical, default 39/39.
+
 * **2026-11-29** (branch `yosys-crate`) — **One command line; `atf15xx-synth` renamed
   `atf15xx-yosys`** (the user's request). The crate is now a library (the synthesis scripts, the
   import, `wordmap`, constraints, the driver, and the plugin behind feature `yosys`); its binary's
