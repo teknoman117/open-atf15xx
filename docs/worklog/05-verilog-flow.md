@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-11-30**: every build also writes the fitted implementation (`<top>.fitted.v`; plugin
+`-write-back`); the accumulators of the benchmark build in seconds (`acc32` 172 s → 8 s, results
+unchanged). Journal.
+
 **2026-11-24 (final)**: the flow is done and validated (Results, corpus6). Every design that fits
 is PROVEN against its Verilog, including the user's `blink.v` and `spi_controller_mode0.v`.
 Every equivalence run is time-bounded.
@@ -192,6 +196,33 @@ is green.
 
 ## Journal
 
+* **2026-11-30** (branch `acc-toggle`) — **Accumulators build in seconds** (spec F9.8 item 1).
+  `acc32`'s 172 s (the open item of the 2026-11-29 entry below) was not the DNF extraction: on
+  the gate netlist, bits q24–q31 each rebuilt the same carry node for 20.6 s until it passed the
+  2^18-node budget (profiled per cell and per node; the cover extraction took under 0.5 s
+  everywhere, and every BDD answer on both netlists was "no small T"). Two changes, results
+  unchanged: (1) a node whose BDD exceeded the budget is remembered for the design's other cells
+  (`BddNet::blown_nodes`; exact, since a BDD's size depends only on the function and the relative
+  order of its variables, sorted the same way in every cell's net), so q25–q31 give up at once;
+  (2) each product's AND and each sum's OR stop as soon as their result passes the budget
+  (`Bdd::binary_op_with_limit`; exact for the OR, a check on an intermediate for the AND), so
+  q24 gives up in well under a second instead of building a product far past it. `fit-json` of
+  the gate netlist 171 s → 8.4 s, the words netlist 5.0 s. Regressions against `main`: `cargo
+  test` 90 passed; 108 `.tt2` fits, 22 Yosys builds and the E5 benchmark's 61 + 61 builds (density,
+  area) all identical. Times (benchmark, `main` → new): `acc32` area 172.2 → 7.8 s, density
+  176.4 → 12.7 s; `acc24` 1504 area 18.3 → 7.6 s (still 64 of 64), density 11.4 → 5.3 s; `acc16`
+  about 20 % faster; `acc8` unchanged. Correction to the entry below: its dead end "a smaller
+  budget loses the low bits' T flip-flops (`acc32` 112 instead of 92)" compared different
+  netlists. 112 is the gate netlist's best fit and 92 the words netlist's, with a 2^14 budget as
+  with 2^18 (measured today); the gate netlist had failed with the full budget only because the
+  BDDs used up the strategy search's deadline. In `acc32` all 4 T flip-flops (q0–q3) come from the
+  flattened analysis, none from BDDs. And a better toggle extraction cannot help accumulators:
+  bit k's minimum toggle cover is 2^(k+1) − 2 products (carry primes counted exhaustively for
+  k ≤ 4; derivation in F9.8), 30 at bit 4 and 62 at bit 5, so the open item is closed without
+  computing covers from the carry structure. Reproduce: `ATF15XX_FLOW_DEBUG=1 atf15xx-tool build
+  acc32.v --top acc32 -d ATF1508AS-TQFP100 -o OUT` (`tools/flow/structures.py OUT --only acc`),
+  then `atf15xx-tool fit-json OUT/netlist.json -d ATF1508AS-TQFP100 -o X --no-svf`.
+
 * **2026-11-30** (branch `write-back`) — **The fitted implementation written back** (HANDOFF item
   6, spec F9.7 item 4). Every build writes `<top>.fitted.v` (`flow::fitted_verilog`): the chip's
   functional model for the fit's fuses (the equivalence harness's emitter, `<top>_atf15xx`) under
@@ -220,7 +251,9 @@ is green.
   depth-first variable order keeps the BDDs small and fast too, but `_to_optimized_dnf` then
   extracts larger covers and the result is the same as the small budget. Both reverted; `acc32`'s
   171 s (170 s of it in these BDDs) stays open: what would fix it is computing the toggle cover
-  without the BDD's DNF extraction (e.g. from the carry structure directly).
+  without the BDD's DNF extraction (e.g. from the carry structure directly). (Corrected
+  2026-11-30, entry above: the dead end compared two netlists; the 171 s are fixed by stopping
+  BDDs at the budget.)
 
 * **2026-11-29** (branch `plugin-modes`) — **The plugin's candidate mappings = the CLI's.**
   Answering the user's question whether to drop the JSON route and be only a plugin "so we get

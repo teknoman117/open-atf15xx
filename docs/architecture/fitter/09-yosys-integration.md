@@ -263,7 +263,22 @@ lookahead tree (counter16: 4 extra nodes). Wider counters also exceed a block's 
    is linear for a counter but exponential for an adder whose operands sort apart (an
    accumulator: `q*` before `rx*`); a BDD beyond 2^18 nodes (`opt::BDD_NODES`) gives up that bit,
    as a cover over the limit does (2026-11-29: a 24-bit accumulator's analysis took 25 s at bit 19,
-   tripling per bit, so the build never finished; now 14 s in all, 73 macrocells).
+   tripling per bit, so the build never finished; now 14 s in all, 73 macrocells). Each product's
+   AND and each sum's OR stop as soon as their result exceeds the budget
+   (`Bdd::binary_op_with_limit`; for the OR exactly the former check after it, for a product's
+   AND a check on an intermediate result), and a node that exceeded it is remembered for the
+   other cells of the design (`BddNet::blown_nodes`): a BDD's size depends only on its function
+   and the relative order of its variables, the same sorted order in every cell's net, so a cell
+   whose cone contains such a node gives up at once instead of rebuilding it (2026-11-30: a
+   32-bit accumulator spent 165 s rebuilding one node per bit for bits 24–31). Accumulators gain
+   nothing from a better extraction: bit k's toggle function is `rx_k ⊕ c_k` (c_k the carry into
+   bit k), every product of a cover holds `rx_k` or its complement, so a minimum cover is the
+   minimum covers of `c_k` and `!c_k` together; the carry is monotone, so its minimum cover is
+   all its prime implicants, 2^k − 1 of them (counted exhaustively for k ≤ 4), and `!c_k` is the
+   carry of the complemented operands. So 2^(k+1) − 2 products: 30 at bit 4 (a whole cascade
+   chain, 6 macrocells, against one for the D form over carry nodes) and 62 at bit 5. The
+   flattened analysis's irredundant covers have 18 and 38 products at bits 3 and 4 (minimum 14
+   and 30); it makes bits 0–3 of `acc32` T flip-flops.
 2. **Carry-chain factoring** (`opt::factor_wide`). A cell reading more than `MAX_SUPPORT` (32)
    signals has its longest product split. Its most widely shared literals (up to 31) become a node
    (`carryN`), substituted into every product that contains them; this repeats until all cells

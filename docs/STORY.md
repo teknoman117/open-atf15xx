@@ -999,3 +999,18 @@ fitted the other three, in a fraction of a second, with exactly the vendor's mac
 the two it fits. None of the failures had needed a different mapping, only different pins. The
 first fix tried, banning the offending pins one attempt at a time, found nothing in ninety-six
 attempts. Elsewhere the new rule changed one regression design and saved two macrocells there.
+
+The last open item of the night had a wrong diagnosis attached. The 32-bit accumulator took
+three minutes to build, and the notes blamed the step that turns a BDD back into a sum of
+products. A profile said otherwise: the extraction never took half a second. Eight bits in a row
+each rebuilt the same carry node from scratch for twenty seconds, only to find it too large and
+give up. Every bit got its own BDD manager, so nobody remembered. A BDD's size depends only on
+its function and the order of its variables, and that order is the same in every one of those
+managers. So the first failure can stand for all the others, and an operation can stop the
+moment its result outgrows the budget, instead of finishing it and measuring afterwards. The
+accumulator now builds in eight seconds, with every fit of every regression byte for byte
+unchanged. The same digging found that an earlier "dead end", a smaller budget supposedly
+losing T flip-flops, had compared two different netlists. And it found that the better
+extraction the notes asked for could never have helped. An accumulator bit's toggle function
+needs 2^(k+1) − 2 products at bit k: 30 at bit 4, 62 at bit 5. Counting the carry's prime
+implicants settles that faster than any fitter run.

@@ -294,6 +294,14 @@ struct BddNet<'a> {
     /// order, exponential for an adder whose operands' bits sort apart: a 24-bit accumulator took
     /// 25 s at bit 19, tripling per bit, 2026-11-29).
     blown: bool,
+    /// The budget was just exceeded in the `sop` of the node being computed (not yet recorded).
+    fresh_blow: bool,
+    /// The nodes whose BDD exceeded the budget, shared by the nets of all cells: a BDD's size
+    /// depends only on its function and the relative order of its variables, which is the same
+    /// (sorted) in every net, so such a node exceeds it in every net, and a cell whose cone
+    /// contains it gives up at once instead of rebuilding it (`acc32`'s bits 25 to 31 rebuilt
+    /// the same node for 20 s each, 2026-11-30).
+    blown_nodes: &'a std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 /// Nodes a [`BddNet`] BDD may have before its analysis is given up.
@@ -308,7 +316,12 @@ fn substitutable<'a>(d: &'a Design, s: &Signal) -> Option<&'a Cell> {
 
 impl<'a> BddNet<'a> {
     /// A net over the leaves reachable from `roots` (at most `max_vars` of them).
-    fn new(d: &'a Design, roots: &[&Sop], max_vars: usize) -> Option<BddNet<'a>> {
+    fn new(
+        d: &'a Design,
+        roots: &[&Sop],
+        max_vars: usize,
+        blown_nodes: &'a std::cell::RefCell<std::collections::BTreeSet<String>>,
+    ) -> Option<BddNet<'a>> {
         let mut leaves: std::collections::BTreeSet<Signal> = Default::default();
         let mut seen: std::collections::BTreeSet<String> = Default::default();
         let mut stack: Vec<Signal> = roots.iter().flat_map(|r| r.signals()).collect();
@@ -330,7 +343,7 @@ impl<'a> BddNet<'a> {
         let sig_of: Vec<Signal> = leaves.into_iter().collect();
         let vars = biodivine_lib_bdd::BddVariableSet::new_anonymous(sig_of.len() as u16);
         let var_of = vars.variables().into_iter().zip(sig_of.iter().cloned()).map(|(v, s)| (s, v)).collect();
-        Some(BddNet { d, vars, var_of, sig_of, memo: Default::default(), blown: false })
+        Some(BddNet { d, vars, var_of, sig_of, memo: Default::default(), blown: false, fresh_blow: false, blown_nodes })
     }
 
     fn lit(&mut self, s: &Signal, pos: bool) -> biodivine_lib_bdd::Bdd {
@@ -339,9 +352,16 @@ impl<'a> BddNet<'a> {
                 let name = c.name.clone();
                 if let Some(b) = self.memo.get(&name) {
                     b.clone()
+                } else if self.blown_nodes.borrow().contains(&name) {
+                    self.blown = true;
+                    return self.vars.mk_false();
                 } else {
                     let (data, low) = (c.data.clone(), c.active_low);
                     let mut b = self.sop(&data);
+                    if std::mem::take(&mut self.fresh_blow) {
+                        self.blown_nodes.borrow_mut().insert(name);
+                        return self.vars.mk_false();
+                    }
                     if low {
                         b = b.not();
                     }
@@ -358,7 +378,11 @@ impl<'a> BddNet<'a> {
         }
     }
 
+    /// The BDD of `f` (false, with `blown` set, once a product or the sum exceeds
+    /// [`BDD_NODES`]: the operations stop as soon as their result does, instead of building it
+    /// first; `acc32`'s bit 24 built a product far beyond the budget for 20 s, 2026-11-30).
     fn sop(&mut self, f: &Sop) -> biodivine_lib_bdd::Bdd {
+        use biodivine_lib_bdd::{op_function, Bdd};
         let mut acc = self.vars.mk_false();
         for p in &f.0 {
             let mut t = self.vars.mk_true();
@@ -366,15 +390,24 @@ impl<'a> BddNet<'a> {
                 if self.blown {
                     return self.vars.mk_false();
                 }
-                t = t.and(&self.lit(s, *pos));
+                let l = self.lit(s, *pos);
+                match Bdd::binary_op_with_limit(BDD_NODES, &t, &l, op_function::and) {
+                    Some(x) => t = x,
+                    None => return self.blow(),
+                }
             }
-            acc = acc.or(&t);
-            if acc.size() > BDD_NODES {
-                self.blown = true;
-                return self.vars.mk_false();
+            match Bdd::binary_op_with_limit(BDD_NODES, &acc, &t, op_function::or) {
+                Some(x) => acc = x,
+                None => return self.blow(),
             }
         }
         acc
+    }
+
+    fn blow(&mut self) -> biodivine_lib_bdd::Bdd {
+        self.blown = true;
+        self.fresh_blow = true;
+        self.vars.mk_false()
     }
 
     fn var(&self, s: &Signal) -> Option<biodivine_lib_bdd::Bdd> {
@@ -399,11 +432,16 @@ impl<'a> BddNet<'a> {
 /// Toggle function of a D flip-flop by BDDs (see [`BddNet`]), for next-state functions too
 /// large to flatten: `T = D' ⊕ Q` with `D' = e·D + !e·Q`. None if it does not depend on Q or
 /// has more than `max` products; with the raw DNF's size (`BddNet::cover`).
-fn bdd_toggle(d: &Design, c: &Cell, max: usize) -> Option<(Sop, usize)> {
+fn bdd_toggle(
+    d: &Design,
+    c: &Cell,
+    max: usize,
+    blown_nodes: &std::cell::RefCell<std::collections::BTreeSet<String>>,
+) -> Option<(Sop, usize)> {
     let q = Signal::Fb(c.name.clone(), true);
     let one = Sop::one();
     let roots: Vec<&Sop> = [Some(&c.data), c.ce.as_ref(), Some(&one)].into_iter().flatten().collect();
-    let mut net = BddNet::new(d, &roots, 96)?;
+    let mut net = BddNet::new(d, &roots, 96, blown_nodes)?;
     let qb = net.var(&q)?;
     let mut dn = net.sop(&c.data);
     if c.active_low {
@@ -549,6 +587,7 @@ pub fn toggle_analysis(d: &Design) -> Vec<Option<ToggleCand>> {
     // 66.6 MHz; with 1024 every bit but one became a 1-2 product T flip-flop.)
     let budget = 1024;
     let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some();
+    let blown_nodes = std::cell::RefCell::new(std::collections::BTreeSet::new());
     d.cells
         .iter()
         .map(|c| {
@@ -565,7 +604,7 @@ pub fn toggle_analysis(d: &Design) -> Vec<Option<ToggleCand>> {
             let Some(dflat) = flat else {
                 // too large as a cover (a carry-lookahead network): compute the toggle function
                 // exactly with BDDs instead (R4, spec F9.5)
-                let r = bdd_toggle(d, c, crate::capacity::MAX_CHAIN_PTS).map(|(t, raw)| ToggleCand::Bdd { t, raw });
+                let r = bdd_toggle(d, c, crate::capacity::MAX_CHAIN_PTS, &blown_nodes).map(|(t, raw)| ToggleCand::Bdd { t, raw });
                 if dbg && r.is_none() {
                     eprintln!(
                         "toggles: {}: D does not flatten within {budget} products (BDD: no small T; flatten {t_flat:.2} s, BDD {:.2} s)",
