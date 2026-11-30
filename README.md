@@ -62,8 +62,9 @@ Everything is one command, `atf15xx-tool` (`cargo install --path atf15xx-tool`, 
 # quick, speed maximises fmax, density minimises macrocells (both scan every strategy)
 atf15xx-tool build design.v -d ATF1508AS-PLCC84 -c design.acf -o out [--fmax 66.6] [--optimize speed]
 
-# the same inside Yosys
-yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf15xx -top design -part ATF1508AS-PLCC84 -o out'
+# the same inside Yosys (-write-back: the design becomes the fitted implementation; every build
+# also writes it as out/design.fitted.v, the post-fit simulation model with the design's ports)
+yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf15xx -top design -part ATF1508AS-PLCC84 -o out [-write-back]'
 
 # fit a CUPL .tt2 netlist (the family comes from the device)
 atf15xx-tool fit design.tt2 -d ATF1508AS-PLCC84 --preassign keep -o out/design

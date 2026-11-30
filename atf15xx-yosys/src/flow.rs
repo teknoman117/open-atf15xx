@@ -287,6 +287,9 @@ pub struct Outputs {
     pub summary: String,
     /// Static timing report (`<top>.timing.rpt`, spec F8.5).
     pub timing: String,
+    /// `<top>.fitted.v`: the fitted implementation with the design's own ports (spec F9.7 item 4,
+    /// [`fitted_verilog`]): post-fit simulation, and the plugin's `-write-back`.
+    pub fitted_v: String,
     /// fmax (MHz) of the fit, and whether it meets the timing targets (None: none given).
     pub fmax_mhz: Option<f64>,
     pub timing_met: Option<bool>,
@@ -525,7 +528,13 @@ fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -
         strategy,
         imp.cell_stats.iter().map(|(k, v)| format!("{k}×{v}")).collect::<Vec<_>>().join(" ")
     );
+    // (a model that cannot be written is a warning, never a failed build)
+    let fitted_v = fitted_verilog(&result, &pins_json, &imp.top).unwrap_or_else(|e| {
+        warnings.push(format!("no {}.fitted.v: {e}", imp.top));
+        String::new()
+    });
     Ok(Outputs {
+        fitted_v,
         top: imp.top,
         part,
         result,
@@ -573,6 +582,111 @@ pub fn make_svf(chip: &str, jed_bytes: &[u8], rev_c: bool, created: &str) -> Res
     Ok(out.svf)
 }
 
+/// The fitted implementation as Verilog with the design's own ports (spec F9.7 item 4): the
+/// chip's functional model for the fit's fuses (`atf15xx_sim::verilog::emit`, module
+/// `<top>_atf15xx`, the model the equivalence checks use; docs/architecture/sim/02-verilog.md)
+/// and a module `<top>` with the ports of `pins_json` (each port bit to its pin): an input bit
+/// drives its pin, an output bit is `pN_oe ? pN_out : 1'bz` (its pad reads back the driven
+/// value, 0 while not driven), an inout both; pins without a port are tied to 0. The model's
+/// registers power up at 0 (`atf15xx_sim::model::Options::default`).
+pub fn fitted_verilog(r: &FitResult, pins_json: &str, top: &str) -> Result<String, String> {
+    use atf15xx_sim::model::{Model, Options as ModelOptions, PinKind};
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+    let m = Model::new(r.device, &r.fuses.bits, ModelOptions::default());
+    let core = format!("{top}_atf15xx");
+    let mut v = atf15xx_sim::verilog::emit(&m, &atf15xx_sim::verilog::EmitOptions { module: core.clone(), pins_wrapper: false });
+    let pj: serde_json::Value = serde_json::from_str(pins_json).map_err(|e| format!("pins.json: {e}"))?;
+    let ports = pj["ports"].as_object().ok_or("pins.json: no ports")?;
+    // the ports from their bits: `a[3]` -> port `a`, bit 3; `y` -> scalar `y`
+    #[derive(Default)]
+    struct P {
+        dir: String,
+        bits: std::collections::BTreeMap<u32, Option<u16>>,
+        vector: bool,
+    }
+    let mut by: BTreeMap<String, P> = BTreeMap::new();
+    for (key, e) in ports {
+        let (name, bit, vector) = match key.split_once('[') {
+            Some((n, rest)) => {
+                (n.to_string(), rest.trim_end_matches(']').parse::<u32>().map_err(|_| format!("pins.json: port bit {key}"))?, true)
+            }
+            None => (key.clone(), 0, false),
+        };
+        let p = by.entry(name).or_default();
+        p.dir = e["dir"].as_str().unwrap_or("input").to_string();
+        p.vector |= vector;
+        p.bits.insert(bit, e["pin"].as_u64().map(|x| x as u16));
+    }
+    let esc = |n: &str| {
+        if n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()) {
+            n.to_string()
+        } else {
+            format!("\\{n} ")
+        }
+    };
+    let mut decl = vec![];
+    for (name, p) in &by {
+        let dir = match p.dir.as_str() {
+            "output" => "output",
+            "inout" => "inout",
+            _ => "input",
+        };
+        let hi = p.bits.keys().max().copied().unwrap_or(0);
+        decl.push(if p.vector { format!("{dir} wire [{hi}:0] {}", esc(name)) } else { format!("{dir} wire {}", esc(name)) });
+    }
+    let _ = writeln!(v, "\n// The fitted design with its own ports (each port bit to its pin, {}.pins.json).", top);
+    let _ = writeln!(v, "(* atf15xx_device = \"{}\", atf15xx_macrocells = {} *)", r.device.name, crate_macrocells(r));
+    let _ = writeln!(v, "module {} (\n  {}\n);", esc(top), decl.join(",\n  "));
+    // pin -> what drives its input, and the port bits it drives
+    let mut pin_in: BTreeMap<u16, String> = BTreeMap::new();
+    let mut outs: Vec<(String, u16)> = vec![];
+    for (name, p) in &by {
+        for (&bit, pin) in &p.bits {
+            let Some(pin) = pin else { continue };
+            let net = if p.vector { format!("{}[{bit}]", esc(name)) } else { esc(name) };
+            match p.dir.as_str() {
+                "output" => {
+                    pin_in.insert(*pin, format!("p{pin}_oe ? p{pin}_out : 1'b0"));
+                    outs.push((net, *pin));
+                }
+                "inout" => {
+                    pin_in.insert(*pin, net.clone());
+                    outs.push((net, *pin));
+                }
+                _ => {
+                    pin_in.insert(*pin, net);
+                }
+            }
+        }
+    }
+    let mut conns = vec![];
+    // the model's outputs first (a pad's input may read them back)
+    for &(pin, kind) in &m.pins {
+        if let PinKind::Io(_) = kind {
+            let _ = writeln!(v, "  wire p{pin}_oe, p{pin}_out;");
+        }
+    }
+    for &(pin, kind) in &m.pins {
+        let _ = writeln!(v, "  wire p{pin}_in = {};", pin_in.get(&pin).cloned().unwrap_or_else(|| "1'b0".into()));
+        conns.push(format!(".p{pin}_in(p{pin}_in)"));
+        if let PinKind::Io(_) = kind {
+            conns.push(format!(".p{pin}_oe(p{pin}_oe)"));
+            conns.push(format!(".p{pin}_out(p{pin}_out)"));
+        }
+    }
+    let _ = writeln!(v, "  {core} chip (\n    {}\n  );", conns.join(",\n    "));
+    for (net, pin) in outs {
+        let _ = writeln!(v, "  assign {net} = p{pin}_oe ? p{pin}_out : 1'bz;");
+    }
+    let _ = writeln!(v, "endmodule");
+    Ok(v)
+}
+
+fn crate_macrocells(r: &FitResult) -> usize {
+    macrocells_used(r)
+}
+
 /// Write the outputs into `dir` as `<top>.jed`, `.svf`, `.fit`, `.pin`, `.pins.json` (and `.tt2`).
 pub fn write_outputs(o: &Outputs, dir: &Path) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -592,6 +706,9 @@ pub fn write_outputs(o: &Outputs, dir: &Path) -> Result<Vec<PathBuf>, String> {
     put("pins.json", o.pins_json.as_bytes())?;
     put("map.json", o.map_json.as_bytes())?;
     put("timing.rpt", o.timing.as_bytes())?;
+    if !o.fitted_v.is_empty() {
+        put("fitted.v", o.fitted_v.as_bytes())?;
+    }
     if let Some(t) = &o.tt2 {
         put("tt2", t.as_bytes())?;
     }

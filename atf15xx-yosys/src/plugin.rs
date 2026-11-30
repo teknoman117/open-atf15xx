@@ -85,6 +85,8 @@ mod ffi {
         fmax: f64,
         check_json: bool,
         annotate: bool,
+        /// Replace the design with the fitted implementation (`<top>.fitted.v`, spec F9.7 item 4).
+        write_back: bool,
         toggles: bool,
         /// Fitter options `KEY=VALUE[,VALUE]` (as the CLI's `--option`).
         options: Vec<String>,
@@ -334,7 +336,19 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             notes.push(format!("mapping {:?} kept", modes[k]));
         }
         flow::write_outputs(&r, std::path::Path::new(&a.out_dir))?;
-        if a.annotate {
+        if a.write_back {
+            // the design becomes the fitted implementation: `<top>` with its own ports over the
+            // chip's model for the fit's fuses (`<top>_atf15xx`), so that `stat`, `write_verilog`
+            // and `sim` see what was fitted (spec F9.7 item 4); the annotations of the replaced
+            // netlist do not apply to it
+            let fitted = std::path::Path::new(&a.out_dir).join(format!("{}.fitted.v", r.top));
+            ffi::run_pass(design.as_mut(), "design -reset");
+            ffi::run_pass(design.as_mut(), &format!("read_verilog \"{}\"", fitted.display()));
+            ffi::run_pass(design.as_mut(), &format!("hierarchy -top {}", r.top));
+            ffi::run_pass(design.as_mut(), "proc");
+            ffi::run_pass(design.as_mut(), "opt_clean");
+            notes.push(format!("design replaced by the fitted implementation ({})", fitted.display()));
+        } else if a.annotate {
             let ann = annotations(&r.map_json);
             let n = ffi::annotate(design.as_mut(), &r.top, &ann);
             notes.push(format!("annotated {n} wire attribute(s) (atf15xx_mc, atf15xx_pin)"));

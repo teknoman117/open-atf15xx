@@ -279,8 +279,9 @@ LUT candidates and the retry of failed fits (§7).
    word-level cells straight from RTLIL (C). Left, both larger features: the mapping–placement
    loop inside the plugin (F9.7 item 3: re-run Yosys passes on a congested block's logic between
    fit attempts; the cut mapper's capacity strategies already re-map after a capacity failure,
-   F4.2a), and writing the implementation back into the design as cells (F9.7 item 4:
-   `$__ATF15XX_MC` with the PT covers, for `stat` / `write_verilog` of the fitted design).
+   F4.2a), and ~~writing the implementation back~~ (**done 2026-11-30**, F9.7 item 4, as a
+   functional model: `<top>.fitted.v` from every build, `synth_atf15xx -write-back` in the
+   plugin; a `$__ATF15XX_MC` cell type that `stat` would count is not done).
 
 Blocked, not for an agent to start alone:
 * Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD

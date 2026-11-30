@@ -218,10 +218,23 @@ directory, the plugin as `rtl.il` in `-o`.
    gate-level flattening.
 3. **Mapping–placement loop.** Rust can now run Yosys passes between fit attempts (re-run
    `abc`/`opt` on a block's logic, keep or duplicate a node) without leaving the process.
-4. **Write back the implementation.** Instead of attributes only, write macrocell / PT /
-   foldback cells (`$__ATF15XX_MC` with the PT covers as parameters) back into the module, so
-   `stat`, `write_verilog` (post-fit simulation inside Yosys) and `sta`-style passes see the real
-   implementation.
+4. **Write back the implementation** (done 2026-11-29, as a functional model). Every build writes
+   `<top>.fitted.v` (`flow::fitted_verilog`): the chip's functional model for the fit's fuses
+   (`atf15xx_sim::verilog::emit`, module `<top>_atf15xx`, the model the equivalence checks use and
+   the silicon checks confirmed, docs/architecture/sim/02-verilog.md) under a module `<top>` with
+   the design's own ports, each port bit wired to its pin by `<top>.pins.json`: an input bit
+   drives its pin; an output bit is `pN_oe ? pN_out : 1'bz`, its pad reading back the driven value
+   (0 while not driven); an inout both; pins without a port are tied to 0; registers power up at 0.
+   The module carries `atf15xx_device` and `atf15xx_macrocells` attributes. The plugin's
+   `synth_atf15xx -write-back` replaces the design with it (`design -reset`, `read_verilog`,
+   `hierarchy`, `proc`, `opt_clean`), so `stat`, `write_verilog` and `sim` see what was fitted
+   (without it, the synthesized netlist stays and gets the placement attributes). Checked: every
+   `fitted.v` of the corpus against its JED (results in log 05), and the plugin's round trip
+   (`-write-back`, then Yosys's own `write_verilog`) against the JED, PROVEN. Known limitation:
+   iverilog can order latch events in the Yosys-processed model differently (`latchsr`: formal
+   PROVEN, iverilog one mismatch in 4000 steps, Verilator none in 50 million cycles). Not done:
+   a macrocell cell type (`$__ATF15XX_MC` with the PT covers as parameters) that `stat` would
+   count as macrocells.
 
 ## F9.8 R4: word structure recovered exactly instead of cut out of Yosys (2026-11-25)
 

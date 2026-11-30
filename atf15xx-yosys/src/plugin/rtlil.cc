@@ -261,7 +261,11 @@ struct SynthAtf15xxPass : public Pass {
         log("\n    synth_atf15xx [-top <module>] -part <part> [-c <constraints.acf>] -o <dir>\n");
         log("                  [-fmax <MHz>] [-grade <-10>] [-no-toggles] [-option KEY=VALUE]...\n");
         log("                  [-optimize area|speed|density] [-map auto|gates|words|abc-lut4|abc-lut6|abc-lut8]\n");
-        log("                  [-check-json] [-no-annotate]\n\n");
+        log("                  [-check-json] [-no-annotate] [-write-back]\n\n");
+        log("-write-back: afterwards the design is the fitted implementation: <top> with its own ports\n");
+        log("over <top>_atf15xx, the chip's functional model for the fit's fuses (also written as\n");
+        log("<dir>/<top>.fitted.v), so that stat, write_verilog and sim see what was fitted. Without\n");
+        log("it the synthesized netlist stays and its wires get atf15xx_mc / atf15xx_pin attributes.\n\n");
         log("-optimize: the goal (default: the constraints file's `optimize`, else area), as for\n");
         log("`atf15xx-tool build --optimize`. -map: auto (default) maps the design in each of the\n");
         log("goal's candidate ways from the same RTLIL (Yosys gates and Yosys word-level cells lowered\n");
@@ -280,6 +284,7 @@ struct SynthAtf15xxPass : public Pass {
         a.fmax = 0.0;
         a.check_json = false;
         a.annotate = true;
+        a.write_back = false;
         a.toggles = true;
         a.map = "auto";
         a.optimize = "";
@@ -301,6 +306,7 @@ struct SynthAtf15xxPass : public Pass {
             if (args[i] == "-grade" && more()) { a.grade = args[++i]; continue; }
             if (args[i] == "-check-json") { a.check_json = true; continue; }
             if (args[i] == "-no-annotate") { a.annotate = false; continue; }
+            if (args[i] == "-write-back") { a.write_back = true; continue; }
             if (args[i] == "-no-toggles") { a.toggles = false; continue; }
             if (args[i] == "-map" && more()) { a.map = args[++i]; continue; }
             if (args[i] == "-optimize" && more()) { a.optimize = args[++i]; continue; }

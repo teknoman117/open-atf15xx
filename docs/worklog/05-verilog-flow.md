@@ -192,6 +192,20 @@ is green.
 
 ## Journal
 
+* **2026-11-30** (branch `write-back`) — **The fitted implementation written back** (HANDOFF item
+  6, spec F9.7 item 4). Every build writes `<top>.fitted.v` (`flow::fitted_verilog`): the chip's
+  functional model for the fit's fuses (the equivalence harness's emitter, `<top>_atf15xx`) under
+  `<top>` with the design's own ports, wired by `pins.json`; the plugin's `-write-back` replaces
+  the design with it, so `stat`, `write_verilog` and `sim` see the fitted design (`tribus`: 24
+  wrapper cells over the 328-cell model). Checks: the 39 corpus builds' `fitted.v` against their
+  JEDs (`.scratch/wbcheck.sh`): 36 PROVEN, `latchsr` ×3 formally PROVEN but iverilog one mismatch
+  (step 835 / 493 of 4000, a latch output) where Verilator finds none in 50 million cycles and the
+  check is then PROVEN: an event-order effect of latches in the Yosys-processed model, recorded
+  as a known limitation (F9.7). The plugin round trip (`-write-back`, then Yosys's own
+  `write_verilog`) of `tribus` (an `inout` bus) against its JED: PROVEN. A model that cannot be
+  written is a warning, never a failed build; JEDs are unchanged (the model is written after the
+  fit). Dead end: the first wrapper used `pN_oe` before declaring it (iverilog refuses).
+
 * **2026-11-29** (branch `bdd-budget`) — **Accumulators no longer hang the build.** The
   `structures.py` benchmark's `acc24` and `acc32` never finished (300 s timeout, `main` too):
   toggle recovery's BDD analysis (`opt::bdd_toggle`, spec F9.8 item 1) keeps the leaves in sorted

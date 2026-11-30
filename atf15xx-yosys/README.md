@@ -21,7 +21,8 @@ mapping rules, §F7.5 constraints). Work log: `docs/worklog/05-verilog-flow.md`.
 ```sh
 docker build -t open-atf150x-yosys docker/yosys/          # pinned Yosys v0.71 + iverilog + Rust
 atf15xx-tool build design.v --device ATF1504AS-PLCC44 -c design.acf -o out/
-# out/<top>.jed  .svf  .fit (fit report)  .pin  .pins.json (port bit -> pin)  .map.json  [.tt2 with --emit-tt2]
+# out/<top>.jed  .svf  .fit (fit report)  .pin  .pins.json (port bit -> pin)  .map.json  .timing.rpt
+#     .fitted.v (the fitted implementation with the design's ports: post-fit simulation)  [.tt2 with --emit-tt2]
 ```
 
 (in this repository: `docker/yosys/run.sh cargo run --release -p atf15xx-tool -- build ...`). Any

@@ -26,7 +26,14 @@ auto|gates|words|abc-lut4|abc-lut6|abc-lut8` (as `atf15xx-tool build --optimize`
 fits the goal's candidate mappings, gates and words, plus ABC's LUT4 and LUT6 for speed and
 density, and keeps the best; since 2026-11-29, before only gates and words), `-no-annotate`, and
 `-check-json`. The last one also builds the netlist through Yosys's JSON backend and fails unless
-the two netlists are identical. `check_corpus.sh CORPUS ["-optimize density"]` compares the
+the two netlists are identical. `-write-back` replaces the design afterwards with the fitted
+implementation (`<dir>/<top>.fitted.v`: `<top>` with its own ports over `<top>_atf15xx`, the
+chip's functional model for the fit's fuses), so that `stat`, `write_verilog` (post-fit
+simulation) and `sim` see what was fitted:
+
+```
+yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv d.v; synth_atf15xx -top d -part ATF1504AS-PLCC44 -o out -write-back; stat; write_verilog -noattr post.v'
+``` `check_corpus.sh CORPUS ["-optimize density"]` compares the
 plugin with a corpus the CLI built with the same goal.
 
 Checked (2026-11-24): `-check-json` passes on all 34 open-flow corpus builds and on
