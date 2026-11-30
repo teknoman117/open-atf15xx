@@ -130,6 +130,11 @@ pub struct Options {
     /// foldback on a register's macrocell (16 macrocells, ours 17 before), `spi` on the ATF1504AS
     /// with 8 doubled macrocells (32, ours 36 before).
     pub density: bool,
+    /// Wide buried cells placed above the pins of PT-free input registers, whose macrocells then
+    /// lend their PTs to the cascade (`PlaceState::plan_shared_helpers`, spec F4.5): chains
+    /// without macrocells of their own. Off by default (it moves the input pins); a retry after
+    /// a node found no macrocell, and the E5 mapper's cheap-helper strategies (spec F4.2a).
+    pub share_helpers: bool,
     /// Combinatorial nodes the design asks to keep (`soft_buffer NAME…`, the `.tt2` property
     /// `SOFT_BUFFER = …`): never collapsed into their readers, each in its own macrocell.
     /// Designers use them as delay ("follow") nodes that keep latches built from logic free of
@@ -175,6 +180,7 @@ impl Default for Options {
             deadline: None,
             rescue: false,
             density: false,
+            share_helpers: false,
             keep_nodes: vec![],
             fold_nodes: vec![],
             spread_outputs: false,
@@ -539,6 +545,23 @@ pub fn check_support(design: &Design) -> Result<(), FitError> {
 
 /// Fit a netlist. Placement is retried with tighter per-block fan-in budgets when routing fails.
 pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Result<FitResult, FitError> {
+    // with shared cascade helpers (Options::share_helpers) a chain costs no macrocell, a foldback
+    // expander one: when foldbacks find no macrocell, the sums go to cascades instead (as the
+    // `.tt2` path's retry does, `fit`)
+    match fit_design_rescue(dev, design.clone(), opts) {
+        Err(e) if opts.share_helpers && opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(_)) => {
+            fit_design_rescue(dev, design, &Options { foldback: false, ..opts.clone() }).map_err(|e2| {
+                if std::env::var_os("ATF_FIT_DEBUG").is_some() {
+                    eprintln!("share helpers: without foldbacks: {e2}");
+                }
+                e
+            })
+        }
+        r => r,
+    }
+}
+
+fn fit_design_rescue(dev: &'static Device, design: Design, opts: &Options) -> Result<FitResult, FitError> {
     if !opts.rescue {
         return fit_design_with(dev, design, opts, Placer::Partition);
     }

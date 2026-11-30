@@ -240,11 +240,12 @@ LUT candidates and the retry of failed fits (§7).
    builds 470 vs 497 (`coverage.py --flow [--density]`, all PROVEN). Next: the WinCUPL sample designs as an
    independent corpus (`tools/fuzzers/fitter-samples`), then E5.
 2. **E5: a mapper with the macrocell cost model** (`docs/plan/structural.md` E5). The main
-   remaining lever for density; several days of work. **Started 2026-11-29 on branch
-   `e5-mapper` (not merged):** `atf15xx-fit/src/cuts.rs` (priority cuts, truth tables, ISOP,
-   macrocell cost, area flow), a search knob forced by `ATF_CUTS=1`; first measurement: no gain
-   yet (22-bit compare on the 1504: 20 cells for the 18 free macrocells; the plan lists what to
-   add next). Cut enumeration
+   remaining lever for density. **Done 2026-11-29** (F4.2a, F4.5 rule 7, plan E5): the cut
+   mapper (`atf15xx-fit/src/cuts.rs`) with shared cascade helpers over PT-free input registers;
+   the 22-bit compare fits the ATF1504AS (62/64, PROVEN); benchmark (`tools/flow/structures.py`)
+   area 31 / density 22 of 61 better, 0 worse; corpora never worse than the vendor. Left: the
+   12-way mux and wider compares on the 1504 not re-measured; E1's lower bound as a check of how
+   far the covers are from optimal; the mapper's cost of a cut's UIM inputs. Cut enumeration
    over the gate netlist (priority cuts, K up to ~16, truth table per cut); a cut's cost is the
    macrocells of the smaller of its ISOP and its complement's (with foldback factoring),
    infinite over 30 PTs or 40 inputs; area flow for density, depth (UIM passes) for speed; the

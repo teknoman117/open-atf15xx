@@ -40,6 +40,46 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
    foldback expander (vendor `FB_5nn` nodes, e.g. `BUS_A0.OE = FB_599` in the user's 1508 design);
    otherwise move the function into a new buried node and read its feedback.
 
+## F4.2a The cut mapper (E5, ours, 2026-11-29)
+
+An alternative to the Verilog flow's greedy inlining of buried combinatorial nodes
+(`opt::collapse_limited`), chosen per strategy by the search (`Strategy::cuts`): which nodes stay
+macrocells and which are absorbed into their readers is decided over the whole netlist, with the
+macrocell's cost (`atf15xx-fit/src/cuts.rs`, plan `docs/plan/structural.md` E5).
+
+1. **Mappable nodes:** buried combinatorial cells without a pin, a node number, a keep mark
+   (`node = Some(0)`), an output enable or active-low output. Nodes read by special functions
+   (clock, CE, resets, OE) or by netlist foldbacks stay. A cycle among them (a latch from logic)
+   leaves the design unchanged.
+2. **Cuts:** in topological order, each node's and each other cell's cuts of at most K leaves
+   (K = 12): the node's own fanins (always kept, whatever their number), and the unions of one
+   choice per fanin (the fanin itself, or one of its cuts). When the unions outnumber 8 × the
+   cuts kept per node (8), the smallest and the largest are kept; a wide function needs large
+   cuts to fill a macrocell and its helpers.
+3. **Cost of a cut:** the truth table of its function over the leaves (evaluated through the
+   nodes in between), a Minato–Morreale irredundant SOP of it and of its complement, and from
+   the smaller, plus the PTs the cell's special functions take, the macrocells
+   `1 + (PTs − 1) / 5`; infinite over the cell's product limit (`opt::data_limit`). A cut is
+   weighed `1 + λ · helpers` (λ = `CutOptions::helper_weight`: 1 counts a cascade helper as a
+   macrocell, below 1 as cheaper, e.g. when PT-free input registers lend theirs, F4.5).
+4. **Area flow:** a cut's weight plus its node leaves' area flow divided by their fanout; then
+   2 recovery passes with the cover's own reference counts in place of the fanout.
+5. **Cover:** from the roots (cells that are not mappable nodes, and the nodes of step 1 that
+   stay), their best cuts and recursively the node leaves; each covered cell's data becomes the
+   ISOP of its cut function over the leaves, and unreached nodes are dropped. The greedy
+   inlining (`opt::collapse_limited`) runs after it and may still inline a kept node where that
+   saves a macrocell; one of the cut strategies also runs the vendor-style collapse on the
+   cover (the vendor fits the `mux16` cover in 12 macrocells, the cover alone takes 13).
+
+The search runs it in its capacity strategies (after a fit fails for lack of macrocells or
+product terms, every goal) and at the end of the scanning goals' scan, as
+`λ = 0.3, up to 30 PTs` (with and without spread pins), `λ = 1, the default limit`, and that
+again followed by the vendor-style collapse, each with
+the shared helpers of F4.5 and the rescue (F4.6a E4b). For the area goal, `--map auto` falls
+back to the ABC LUT mappings when the gate and word-level mappings fail (`flow::fallback_modes`).
+Result: the 22-bit registered compare fits the ATF1504AS-TQFP100 (62 of 64 macrocells, 23.8 MHz
+at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see log 02.
+
 ## F4.3 Polarity and product-term allocation [O]
 
 * Target = data (or its complement for `-` outputs). The vendor uses the complement when it needs
@@ -150,6 +190,16 @@ mapping to DFF/DFFE/latch with async set/reset, each Yosys output/flop maps to o
    matched; with the rule 26, 28 and 30 terms fit (floating, and 30 terms with Y on pin 46) and are
    PROVEN equivalent to their `.tt2` (log 02).
 6. Cascade helpers (MC−1…) are reserved before floating placement.
+7. **Shared helpers (ours, 2026-11-29, `Options::share_helpers`; the cut mapper's strategies,
+   F4.2a, and a retry without foldback factoring when foldbacks find no macrocell):** a PT-free
+   input register (D from its pad over the fast path, a global clock, no CE or preset, reset at
+   most from GCLR) packed into its pin's macrocell leaves that macrocell's PTs free for a cascade
+   (F2.8, silicon: `exp_inreg_cascade.py`). Before the floating inputs are placed, each wide
+   buried cell (widest first) takes the highest free macrocell, lowest block first, whose helpers
+   below it are free macrocells with free, usable pins, while inputs of such registers remain for
+   them (`PlaceState::plan_shared_helpers`); those inputs then go to those pins first, the other
+   inputs elsewhere while there is room, and their registers are packed there. Such a register
+   adds no UIM input to its block, so the packing's fan-in check does not apply to it.
 
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20).
 

@@ -203,6 +203,11 @@ struct Strategy {
     /// The E5 cut mapper (`cuts::map_cuts`, macrocell cost, area flow) instead of
     /// `opt::collapse_limited`'s greedy inlining.
     cuts: bool,
+    /// Its cascade-helper weight in tenths (`CutOptions::helper_weight`).
+    cut_lambda: u8,
+    /// Wide cells above PT-free input registers, whose macrocells lend their PTs to the chain
+    /// (`Options::share_helpers`).
+    share: bool,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -233,6 +238,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         pack_inputs: opts.pack_input_registers,
         rescue: false,
         cuts: std::env::var_os("ATF_CUTS").is_some(),
+        cut_lambda: std::env::var("ATF_CUTS_LAMBDA").ok().and_then(|v| v.parse::<f64>().ok()).map_or(10, |l| (l * 10.0).round() as u8),
+        share: std::env::var_os("ATF_SHARE_HELPERS").is_some(),
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -286,6 +293,29 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             }
         })
         .collect();
+    // the E5 cut mapper (spec F4.2a): the macrocell-cost cover with cheap cascade helpers and
+    // wide cells over the input registers' macrocells (the 22-bit compare on the ATF1504AS), and
+    // with helpers at full cost; after a capacity failure (with the capacity strategies) and in
+    // the scanning goals' scan
+    // (with the rescue, Options::rescue: widest chains placed first and over-long sums split off,
+    // what the shared helpers' chains need; these strategies run only after a capacity failure or
+    // in the scans, so they cannot replace an earlier fit of the quick area search)
+    let cut = |lambda: u8, m: usize, spread: bool| Strategy {
+        cuts: true,
+        cut_lambda: lambda,
+        share: true,
+        rescue: true,
+        ..s(m, true, true, spread)
+    };
+    // (and the cover with the vendor-style collapse after it, as the vendor fits the netlist the
+    // cover leaves: `mux16` 13 → 12 macrocells)
+    let vcut = Strategy { vcollapse: true, ..cut(10, mp, false) };
+    let cut_strategies: Vec<Strategy> = if so.max_products_given {
+        vec![cut(3, mp, false), cut(10, mp, false), vcut]
+    } else {
+        vec![cut(3, MAX_CHAIN_PTS, true), cut(3, MAX_CHAIN_PTS, false), cut(10, mp, false), vcut]
+    };
+    let capacity: Vec<Strategy> = capacity.into_iter().chain(cut_strategies.iter().copied()).collect();
     // with a timing target: also wider sums (fewer logic levels, longer cascades: tPEXP per
     // stage instead of tUIM + tLAD + tCOMB per level), tried only if the others miss it
     // (also for the density goal: a wider sum needs no split nodes)
@@ -308,6 +338,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
         .chain(unpacked)
+        .chain(if wants_timing || scan_all { cut_strategies.clone() } else { vec![] })
         .collect();
     let mut capacity_queued = false;
     // once queued, every capacity strategy is fitted and the best kept (fewest macrocells, then
@@ -346,7 +377,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     // every pass starts from
     let toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>> = std::cell::OnceCell::new();
     type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
-    let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool), Prefix>> = Default::default();
+    let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8), Prefix>> = Default::default();
     // different strategies often hand the fitter the same netlist (their knobs change nothing on
     // it): the fit of each distinct netlist (the full netlist and the one option that varies, as
     // the key) is computed once and reused; the fitter is deterministic and all strategies share
@@ -355,11 +386,25 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>> = Default::default();
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
-        let Strategy { mp, ties, enables, spread, seed, vcollapse, toggles, special_foldback, fold_one_level, pack_inputs, rescue, cuts } =
-            st;
+        let Strategy {
+            mp,
+            ties,
+            enables,
+            spread,
+            seed,
+            vcollapse,
+            toggles,
+            special_foldback,
+            fold_one_level,
+            pack_inputs,
+            rescue,
+            cuts,
+            cut_lambda,
+            share,
+        } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
-        let key = (mp, toggles, enables, ties, cuts);
+        let key = (mp, toggles, enables, ties, cuts, cut_lambda);
         let slot = prefix_cache
             .lock()
             .expect("prefix cache")
@@ -396,11 +441,25 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             if let (Some(n), Some(c)) = (std::env::var("ATF15XX_FLOW_TRACE").ok(), None::<()>.or(Some(()))) {
                 let _ = c;
                 if let Some(cell) = d.cell(&n) {
-                    eprintln!("trace {n} before collapse: data {:?} ce {:?}", cell.data, cell.ce);
+                    eprintln!(
+                        "trace {n} before collapse: {} products over {} signals; data {:?} ce {:?}",
+                        cell.data.0.len(),
+                        cell.data.signals().len(),
+                        cell.data,
+                        cell.ce
+                    );
                 }
             }
             if cuts {
-                let r = crate::cuts::map_cuts(&mut d, &crate::cuts::CutOptions { max_products: mp, ..Default::default() });
+                let env = |k: &str| std::env::var(k).ok();
+                let co = crate::cuts::CutOptions {
+                    max_products: mp,
+                    k: env("ATF_CUTS_K").and_then(|v| v.parse().ok()).unwrap_or(12),
+                    helper_weight: cut_lambda as f64 / 10.0,
+                    recover: env("ATF_CUTS_RECOVER").and_then(|v| v.parse().ok()).unwrap_or(2),
+                    ..Default::default()
+                };
+                let r = crate::cuts::map_cuts(&mut d, &co);
                 if dbg {
                     eprintln!("cuts: {r:?}");
                 }
@@ -413,7 +472,13 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             lap("collapse");
             if let Ok(n) = std::env::var("ATF15XX_FLOW_TRACE") {
                 if let Some(cell) = d.cell(&n) {
-                    eprintln!("trace {n} after collapse: data {:?} ce {:?}", cell.data, cell.ce);
+                    eprintln!(
+                        "trace {n} after collapse: {} products over {} signals; data {:?} ce {:?}",
+                        cell.data.0.len(),
+                        cell.data.signals().len(),
+                        cell.data,
+                        cell.ce
+                    );
                 }
             }
             opt::recover_latch_resets(&mut d);
@@ -517,12 +582,13 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         // the goals that rank by macrocells first (area, the default, and density): the fewest
         // macrocells in each fit too (Options::density); speed keeps the vendor's order
         sopts.density |= targets.goal != Goal::Speed;
+        sopts.share_helpers |= share;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
         let name = d.name.clone();
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
-        let key = format!("{special_foldback}|{pack_inputs}|{rescue}|{d:?}");
+        let key = format!("{special_foldback}|{pack_inputs}|{rescue}|{share}|{d:?}");
         let slot = fit_cache.lock().expect("fit cache").entry(key).or_default().clone();
         let fit = slot.get_or_init(|| fit_design(dev, d, &sopts)).clone();
         if std::env::var_os("ATF15XX_FLOW_TIMING").is_some() {

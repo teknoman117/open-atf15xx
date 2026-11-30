@@ -107,6 +107,27 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `e5-mapper`) — **E5: the 22-bit compare fits the ATF1504AS** (62 of 64
+  macrocells, 23.8 MHz, PROVEN), the open target of HANDOFF item 2; spec F4.2a (the cut mapper),
+  F4.5 rule 7 (shared helpers), plan `docs/plan/structural.md` E5 (what made it work, in order,
+  and the tables). New benchmark generator `tools/flow/structures.py` (61 design/part pairs).
+  Final build vs `main`: area 31 better / 0 worse, density 22 better / 0 worse; Verilog regression
+  6 of 23 changed, all fewer macrocells; both corpora 39/39 PROVEN and never worse than the vendor
+  (area 477 vs 509, density 526 vs 555); every changed build PROVEN (`.scratch/e5/prove.sh`: the 6
+  regression builds and 53 benchmark results; `mux24`, which `main` cannot fit on the 1502, only
+  after a generator fix: its select indexed past the data, which is `x` in Yosys and stops the
+  proof, so `structures.py` pads such muxes to 2^s inputs; same fits, then PROVEN). Dead
+  ends on the way: the first cover kept only the smallest merged cuts (no gain at all); cheap
+  helpers alone (λ < 1) without placing them over input registers (63 cells + 7 helpers for 64);
+  the packing's fan-in check refusing the registers the plan placed (it counted their pad); the
+  dense strategies' vendor-style collapse un-keeping the cover (a 144-PT node); the area goal
+  without the LUT mappings (the compare's fit is a LUT4 netlist). A first measurement with the
+  mapper forced into every strategy had made 17 benchmark designs worse: as an extra candidate the
+  search keeps, it cannot. `mux16` (area): its cover took 13 macrocells where the vendor, fitting
+  that netlist, took 12; leaving the cover's nodes for the greedy inlining and adding the
+  vendor-collapse cut strategy, the final run has no run worse than the vendor. Tests:
+  `atf15xx-fit/tests/cuts.rs`, `cuts::tests` (ISOP).
+
 * **2026-11-29** (branch `e5-mapper`, not merged) — **E5 started: a cut mapper with the
   macrocell cost** (`atf15xx-fit/src/cuts.rs`, plan `docs/plan/structural.md` E5, where the
   measurement table and the next steps are). Priority cuts (K 10, 8 per node), truth tables,

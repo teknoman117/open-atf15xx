@@ -156,6 +156,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
 /// Run a flow command; `Ok(2)` when a fit was written but missed its timing target.
 pub fn run(cmd: Cmd) -> Result<i32, String> {
     let cmdline = std::env::args().collect::<Vec<_>>().join(" ");
+    let mut fallback: Option<(Vec<PathBuf>, atf15xx_yosys::constraints::Goal)> = None;
     let (jsons, common) = match cmd {
         Cmd::YosysScript { init, map } => {
             print!("{}", flow::synth_script(init, map));
@@ -170,6 +171,9 @@ pub fn run(cmd: Cmd) -> Result<i32, String> {
             let o = options(&common)?;
             let goal = o.goal.unwrap_or(o.constraints.timing.goal);
             let j = flow::synth_all(&files, common.top.as_deref(), &common.output, &common.yosys, common.init, common.map, goal)?;
+            if common.map == MapMode::Auto {
+                fallback = Some((files, goal));
+            }
             (j, common)
         }
         Cmd::FitJson { json, common } => (vec![(MapMode::None, json)], common),
@@ -181,15 +185,30 @@ pub fn run(cmd: Cmd) -> Result<i32, String> {
     let mut notes = vec![];
     // the mappings are fitted in parallel, then compared in order (deterministic)
     use rayon::prelude::*;
-    let fits: Vec<(MapMode, Result<flow::Outputs, String>)> = jsons
-        .par_iter()
-        .map(|(mode, json)| {
-            let r = std::fs::read_to_string(json)
-                .map_err(|e| format!("{}: {e}", json.display()))
-                .and_then(|text| flow::fit_json(&text, &o, &cmdline));
-            (*mode, r)
-        })
-        .collect();
+    let fit_all = |jsons: &[(MapMode, PathBuf)]| -> Vec<(MapMode, Result<flow::Outputs, String>)> {
+        jsons
+            .par_iter()
+            .map(|(mode, json)| {
+                let r = std::fs::read_to_string(json)
+                    .map_err(|e| format!("{}: {e}", json.display()))
+                    .and_then(|text| flow::fit_json(&text, &o, &cmdline));
+                (*mode, r)
+            })
+            .collect()
+    };
+    let mut fits = fit_all(&jsons);
+    // every mapping failed: the goal's fallback mappings (flow::fallback_modes)
+    let mut n_modes = jsons.len();
+    if fits.iter().all(|(_, r)| r.is_err()) {
+        if let Some((files, goal)) = &fallback {
+            let modes = flow::fallback_modes(*goal);
+            if !modes.is_empty() {
+                let more = flow::synth_modes(files, common.top.as_deref(), &common.output, &common.yosys, common.init, &modes)?;
+                n_modes += more.len();
+                fits.extend(fit_all(&more));
+            }
+        }
+    }
     for (mode, fit) in fits {
         match fit {
             Ok(r) => {
@@ -209,7 +228,7 @@ pub fn run(cmd: Cmd) -> Result<i32, String> {
         }
     }
     let Some((mode, mut out)) = best else { return Err(errs.join("; ")) };
-    if jsons.len() > 1 {
+    if n_modes > 1 {
         out.warnings.push(format!("mapping {mode:?} kept ({})", notes.join("; ")));
     }
     for w in &out.warnings {

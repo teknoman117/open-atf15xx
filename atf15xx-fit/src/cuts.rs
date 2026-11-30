@@ -19,7 +19,8 @@
 //!   data becomes the ISOP of its cut function over the leaves, the nodes not reached are dropped.
 //!
 //! Nodes with a pin, a node number or `node = Some(0)` (kept by the design or an earlier pass),
-//! active-low nodes and output-enabled cells are never absorbed. A cycle through the nodes (a
+//! active-low nodes and output-enabled cells are never absorbed. The nodes the cover keeps are
+//! left unmarked, for `opt::collapse_limited` to inline further where that saves a macrocell. A cycle through the nodes (a
 //! latch built from logic) leaves the design unchanged.
 
 use crate::logic::{Signal, Sop};
@@ -35,11 +36,18 @@ pub struct CutOptions {
     pub per_node: usize,
     /// The products a cell's data may have (`opt::data_limit`'s `max_products`).
     pub max_products: usize,
+    /// What a cascade helper costs, relative to a macrocell of its own (1: the same). Below 1 when
+    /// helpers are cheap: a PT-free input register's macrocell lends its PTs to a chain for free
+    /// (`fit::place::pt_free_input_register`).
+    pub helper_weight: f64,
+    /// Area-recovery passes after the first cover: area flow again with the cover's own
+    /// reference counts in place of the structural fanout.
+    pub recover: usize,
 }
 
 impl Default for CutOptions {
     fn default() -> Self {
-        CutOptions { k: 10, per_node: 8, max_products: 10 }
+        CutOptions { k: 10, per_node: 8, max_products: 10, helper_weight: 1.0, recover: 0 }
     }
 }
 
@@ -355,6 +363,8 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
         };
         mcs(pts + special_pts(i), limit_of(i) + special_pts(i))
     };
+    // a cut's cost: its macrocell, and its cascade helpers weighted
+    let weigh = |m: usize| 1.0 + o.helper_weight * (m.saturating_sub(1)) as f64;
     // cuts, nodes in topological order, then the other cells
     let mut cuts: Vec<Vec<Cut>> = vec![vec![]; n_cells];
     let mut best_af: Vec<f64> = vec![f64::INFINITY; n_cells];
@@ -385,7 +395,15 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
             }
             next.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
             next.dedup();
-            next.truncate(o.per_node * 4);
+            // too many partial cuts: the smallest and the largest (a few large cuts are what a
+            // wide function needs to fill a macrocell and its helpers; the smallest keep the
+            // cheap ones)
+            let cap = o.per_node * 8;
+            if next.len() > cap {
+                let tail = next.split_off(next.len() - cap / 2);
+                next.truncate(cap / 2);
+                next.extend(tail);
+            }
             if next.is_empty() {
                 ok = false;
             }
@@ -404,7 +422,7 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
             c.af = match c.cost {
                 None => f64::INFINITY,
                 Some(m) => {
-                    m as f64
+                    weigh(m)
                         + c.leaves.iter().filter_map(|&l| is_node_id(l, &sigs)).map(|u| best_af[u] / fanout[u].max(1) as f64).sum::<f64>()
                 }
             };
@@ -420,19 +438,55 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
         cuts[v] = kept;
     }
     // the cover: roots, forced nodes, then the node leaves of their best cuts
-    let mut chosen: BTreeMap<usize, Cut> = BTreeMap::new();
-    let mut todo: Vec<usize> = roots.iter().copied().chain(forced.iter().copied()).collect();
-    while let Some(v) = todo.pop() {
-        if chosen.contains_key(&v) {
-            continue;
+    let cover = |cuts: &[Vec<Cut>]| -> BTreeMap<usize, Cut> {
+        let mut chosen: BTreeMap<usize, Cut> = BTreeMap::new();
+        let mut todo: Vec<usize> = roots.iter().copied().chain(forced.iter().copied()).collect();
+        while let Some(v) = todo.pop() {
+            if chosen.contains_key(&v) {
+                continue;
+            }
+            let Some(c) = cuts[v].iter().find(|c| c.cost.is_some()).or_else(|| cuts[v].iter().find(|c| c.native)).cloned() else {
+                continue;
+            };
+            for &l in &c.leaves {
+                if let Some(u) = is_node_id(l, &sigs) {
+                    todo.push(u);
+                }
+            }
+            chosen.insert(v, c);
         }
-        let Some(c) = cuts[v].iter().find(|c| c.cost.is_some()).or_else(|| cuts[v].iter().find(|c| c.native)).cloned() else { continue };
-        for &l in &c.leaves {
-            if let Some(u) = is_node_id(l, &sigs) {
-                todo.push(u);
+        chosen
+    };
+    let mut chosen = cover(&cuts);
+    // area recovery: the cuts ranked again by area flow with the cover's reference counts (a node
+    // the cover keeps for several readers shares its cost among them; one it absorbs costs its
+    // readers in full)
+    for _ in 0..o.recover {
+        let mut refs: Vec<usize> = vec![0; n_cells];
+        for c in chosen.values() {
+            for &l in &c.leaves {
+                if let Some(u) = is_node_id(l, &sigs) {
+                    refs[u] += 1;
+                }
             }
         }
-        chosen.insert(v, c);
+        let share = |u: usize| if refs[u] > 0 { refs[u] } else { fanout[u].max(1) } as f64;
+        let mut af: Vec<f64> = vec![f64::INFINITY; n_cells];
+        for &v in order.iter().chain(roots.iter()) {
+            for c in cuts[v].iter_mut() {
+                c.af = match c.cost {
+                    None => f64::INFINITY,
+                    Some(m) => weigh(m) + c.leaves.iter().filter_map(|&l| is_node_id(l, &sigs)).map(|u| af[u] / share(u)).sum::<f64>(),
+                };
+            }
+            cuts[v].sort_by(|a, b| a.af.partial_cmp(&b.af).unwrap().then(a.leaves.len().cmp(&b.leaves.len())));
+            af[v] = cuts[v].first().map_or(f64::INFINITY, |c| c.af);
+        }
+        let next = cover(&cuts);
+        if next.keys().eq(chosen.keys()) && next.values().zip(chosen.values()).all(|(a, b)| a.leaves == b.leaves) {
+            break;
+        }
+        chosen = next;
     }
     if chosen.values().any(|c| c.cost.is_none() && !c.native) {
         return report;
@@ -465,12 +519,9 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
     let before = d.cells.len();
     d.cells.retain(|c| !node_of.contains_key(&c.name) || keep.contains(&c.name));
     report.nodes_after = report.nodes_before - (before - d.cells.len());
-    // what stays a node stays one: the fitter must not collapse it again
-    for c in d.cells.iter_mut() {
-        if node_of.contains_key(&c.name) && c.node.is_none() {
-            c.node = Some(0);
-        }
-    }
+    // the nodes kept stay unmarked: `opt::collapse_limited`, which runs next, may still inline
+    // one where that saves a macrocell (it marks the ones it rejects; the vendor fits the
+    // `mux16` cover in 12 macrocells where the bare cover takes 13, 2026-11-29)
     report
 }
 

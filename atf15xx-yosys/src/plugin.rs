@@ -235,9 +235,14 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             "abc-lut8" => vec![MapMode::AbcLut8],
             m => return Err(format!("-map {m}: expected auto, gates, words, abc-lut4, abc-lut6 or abc-lut8")),
         };
-        if modes.len() > 1 {
+        // every mapping failed: the goal's fallback mappings (flow::fallback_modes), from the
+        // same RTLIL
+        let fallback: Vec<MapMode> = if matches!(a.map.as_str(), "" | "auto") { flow::fallback_modes(goal) } else { vec![] };
+        let save = modes.len() > 1 || !fallback.is_empty();
+        if save {
             ffi::run_pass(design.as_mut(), "design -save atf15xx_rtl");
         }
+        let mut modes = modes;
         let mut o = FlowOptions {
             part: (!a.part.is_empty()).then(|| a.part.clone()),
             grade: a.grade.clone(),
@@ -260,37 +265,48 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             ..FlowOptions::default()
         };
         let mut notes = vec![];
-        // 1. Yosys (not thread-safe): each mapping's script from the saved RTLIL, its netlist read
-        let mut netlists: Vec<Netlist> = vec![];
-        for (k, mode) in modes.iter().enumerate() {
-            if k > 0 {
-                ffi::run_pass(design.as_mut(), "design -load atf15xx_rtl");
-            }
-            for line in flow::synth_script(InitPolicy::Error, *mode).lines() {
-                let cmd = line.split('#').next().unwrap_or("").trim();
-                if !cmd.is_empty() {
-                    ffi::run_pass(design.as_mut(), cmd);
-                }
-            }
-            // the netlist straight from RTLIL (word-level cells included for `words`)
-            let mods = ffi::read_design(design.as_mut());
-            let netlist = netlist(&mods);
-            if a.check_json {
-                let j = Netlist::from_json(&ffi::json_text(design.as_mut())).map_err(|e| format!("JSON backend: {e}"))?;
-                if j.modules != netlist.modules {
-                    return Err(format!("-check-json ({mode:?}): the RTLIL bridge and the JSON backend disagree"));
-                }
-                notes.push(format!("-check-json ({mode:?}): RTLIL bridge netlist == JSON backend netlist"));
-            }
-            if modes.len() > 1 {
-                ffi::run_pass(design.as_mut(), &format!("design -save atf15xx_map{k}"));
-            }
-            netlists.push(netlist);
-        }
-        // 2. the fits, in parallel (pure Rust), compared in order
+        // 1. Yosys (not thread-safe): each mapping's script from the saved RTLIL, its netlist read;
+        // 2. the fits, in parallel (pure Rust); then, if all failed, the same for the fallback
         use rayon::prelude::*;
-        let fits: Vec<Result<flow::Outputs, String>> =
-            netlists.par_iter().map(|n| flow::fit_netlist(n, &o, "yosys synth_atf15xx")).collect();
+        let mut fits: Vec<Result<flow::Outputs, String>> = vec![];
+        let mut done = 0;
+        for phase in 0..2 {
+            if phase == 1 {
+                if fallback.is_empty() || fits.iter().any(|r| r.is_ok()) {
+                    break;
+                }
+                modes.extend(fallback.iter().copied());
+            }
+            let mut netlists: Vec<Netlist> = vec![];
+            for k in done..modes.len() {
+                let mode = modes[k];
+                if k > 0 {
+                    ffi::run_pass(design.as_mut(), "design -load atf15xx_rtl");
+                }
+                for line in flow::synth_script(InitPolicy::Error, mode).lines() {
+                    let cmd = line.split('#').next().unwrap_or("").trim();
+                    if !cmd.is_empty() {
+                        ffi::run_pass(design.as_mut(), cmd);
+                    }
+                }
+                // the netlist straight from RTLIL (word-level cells included for `words`)
+                let mods = ffi::read_design(design.as_mut());
+                let netlist = netlist(&mods);
+                if a.check_json {
+                    let j = Netlist::from_json(&ffi::json_text(design.as_mut())).map_err(|e| format!("JSON backend: {e}"))?;
+                    if j.modules != netlist.modules {
+                        return Err(format!("-check-json ({mode:?}): the RTLIL bridge and the JSON backend disagree"));
+                    }
+                    notes.push(format!("-check-json ({mode:?}): RTLIL bridge netlist == JSON backend netlist"));
+                }
+                if save {
+                    ffi::run_pass(design.as_mut(), &format!("design -save atf15xx_map{k}"));
+                }
+                netlists.push(netlist);
+            }
+            fits.extend(netlists.par_iter().map(|n| flow::fit_netlist(n, &o, "yosys synth_atf15xx")).collect::<Vec<_>>());
+            done = modes.len();
+        }
         let mut best: Option<(usize, flow::Outputs)> = None;
         let mut errs = vec![];
         for (k, (mode, fit)) in modes.iter().zip(fits).enumerate() {
@@ -312,7 +328,7 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             }
         }
         let Some((k, r)) = best else { return Err(errs.join("; ")) };
-        if modes.len() > 1 {
+        if save && modes.len() > 1 {
             // the design the kept fit came from, for the annotations
             ffi::run_pass(design.as_mut(), &format!("design -load atf15xx_map{k}"));
             notes.push(format!("mapping {:?} kept", modes[k]));

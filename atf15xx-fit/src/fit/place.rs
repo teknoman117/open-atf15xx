@@ -35,6 +35,9 @@ pub(super) fn place_cells(
     st.place_floating_outputs(design)?;
     st.mark_pin_feedback(design);
     st.pair_for_doubling(design, extra_pairs);
+    if opts.share_helpers {
+        st.plan_shared_helpers(design);
+    }
     // block assignment for the floating buried cells (spec F9.4), only when the greedy placement
     // alone has failed
     if placer == Placer::Partition || placer == Placer::WideFirst {
@@ -60,6 +63,14 @@ pub(super) fn place_cells(
     st.place_floating_inputs(design)?;
     // input registers whose pin was placed only now
     st.pack_input_registers(design);
+    if std::env::var_os("ATF_FIT_DEBUG").is_some() && opts.share_helpers {
+        let regs = design
+            .cells
+            .iter()
+            .filter(|c| pt_free_input_register(c) && matches!(c.data.single_literal(), Some((Signal::Pad(_), true))))
+            .count();
+        eprintln!("share helpers: {} of {regs} input registers packed, {} shared macrocells", st.fast_in.len(), st.share.len());
+    }
     st.place_buried_cells(design, placer == Placer::WideFirst)?;
     if placer != Placer::Greedy {
         st.optimize_positions(design);
@@ -95,6 +106,10 @@ struct PlaceState<'a> {
     /// Block assignment of the floating buried cells (partitioning placer only).
     assigned: BTreeMap<String, u16>,
     fast_in: BTreeSet<String>,
+    /// `plan_shared_helpers`: the pins below the planned wide cells, for the inputs of PT-free
+    /// input registers, and those inputs.
+    helper_pins: BTreeSet<u16>,
+    helper_inputs: BTreeSet<String>,
 }
 
 impl<'a> PlaceState<'a> {
@@ -133,6 +148,8 @@ impl<'a> PlaceState<'a> {
             host_of: BTreeMap::new(),
             assigned: BTreeMap::new(),
             fast_in: BTreeSet::new(),
+            helper_pins: BTreeSet::new(),
+            helper_inputs: BTreeSet::new(),
         }
     }
 
@@ -457,6 +474,70 @@ impl<'a> PlaceState<'a> {
         }
     }
 
+    /// Wide buried cells above the pins of PT-free input registers (`Options::share_helpers`):
+    /// widest first, each takes the highest free macrocell (lowest block first) whose cascade
+    /// helpers below it are free macrocells with free, usable pins, while inputs of such
+    /// registers remain for those pins. The cell is placed there now, its helpers reserved (a
+    /// reserved helper still takes a PT-free input register, `pack_input_registers`), and the
+    /// pins noted for `place_floating_inputs`.
+    fn plan_shared_helpers(&mut self, design: &Design) {
+        let dev = self.dev;
+        let inputs: BTreeSet<String> = design
+            .cells
+            .iter()
+            .filter(|c| !c.is_output && matches!(c.storage, Storage::Dff | Storage::Latch) && !c.active_low && pt_free_input_register(c))
+            .filter_map(|c| match c.data.single_literal() {
+                Some((Signal::Pad(p), true)) if design.inputs.contains_key(p) && !self.place_of.contains_key(p) => Some(p.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut left = inputs.len();
+        let mut wide: Vec<(usize, usize)> = design
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.is_output && !self.place_of.contains_key(&c.name))
+            .map(|(i, _)| (helpers_for(self.demand[i]), i))
+            .filter(|&(k, _)| k > 0)
+            .collect();
+        wide.sort_by(|a, b| b.cmp(a));
+        let pin_free = |s: &Self, m: u16| {
+            dev.mc_pin(m).is_some_and(|p| !s.reserved_pins.contains(&p) && !s.taken_pins.contains(&p)) && !s.uses[m as usize].pad_used
+        };
+        for (k, i) in wide {
+            if left < k {
+                continue;
+            }
+            let occ = occupied_mcs(&self.place_of);
+            let free_mc = |s: &Self, m: u16| !occ.contains(&m) && !s.reserved_mcs.contains(&m);
+            let pick = self.mcs_in_vendor_order().into_iter().find(|&m| {
+                let m16 = m as usize;
+                free_mc(self, m)
+                    && m16 > k
+                    && (1..=k as u16).all(|j| (m - j - 1) / 16 == (m - 1) / 16 && free_mc(self, m - j) && pin_free(self, m - j))
+                    && !self.avoid.contains(&(design.cells[i].name.clone(), (m - 1) / 16))
+            });
+            let Some(m) = pick else { continue };
+            for j in 1..=k as u16 {
+                self.helper_pins.insert(dev.mc_pin(m - j).unwrap());
+            }
+            reserve_helpers(m, self.demand[i], &mut self.reserved_mcs);
+            self.place_of.insert(design.cells[i].name.clone(), Place::Node { mc: m });
+            left -= k;
+        }
+        if std::env::var_os("ATF_FIT_DEBUG").is_some() {
+            eprintln!(
+                "share helpers: {} PT-free input registers, {} helper pins planned, {} inputs left over",
+                inputs.len(),
+                self.helper_pins.len(),
+                left
+            );
+        }
+        if !self.helper_pins.is_empty() {
+            self.helper_inputs = inputs;
+        }
+    }
+
     fn pack_input_registers(&mut self, design: &Design) {
         if self.opts.pack_input_registers {
             pack_input_registers(
@@ -467,6 +548,7 @@ impl<'a> PlaceState<'a> {
                 self.avoid,
                 &mut self.fast_in,
                 &mut self.share,
+                self.opts.share_helpers,
             );
         }
     }
@@ -622,7 +704,20 @@ impl<'a> PlaceState<'a> {
                     super::uim::route_block(f, &need).is_some()
                 })
             };
-            let slot = free.iter().copied().find(|&(m, _)| routable(m)).or_else(|| free.first().copied());
+            // `plan_shared_helpers`: the inputs of PT-free input registers to the pins below the
+            // planned wide cells first, the others elsewhere while there is room
+            let wants = self.helper_inputs.contains(name);
+            let prefer: Vec<(u16, u16)> =
+                if wants { free.iter().copied().filter(|(_, p)| self.helper_pins.contains(p)).collect() } else { vec![] };
+            let others: Vec<(u16, u16)> = free.iter().copied().filter(|(_, p)| wants || !self.helper_pins.contains(p)).collect();
+            let others = if others.is_empty() { free.clone() } else { others };
+            let slot = prefer
+                .iter()
+                .copied()
+                .find(|&(m, _)| routable(m))
+                .or_else(|| prefer.first().copied())
+                .or_else(|| others.iter().copied().find(|&(m, _)| routable(m)))
+                .or_else(|| others.first().copied());
             if let Some((m, _)) = slot {
                 for &b in &reads {
                     block_pads[b].push(Source::Pad(m));
@@ -872,6 +967,7 @@ pub(super) fn pack_input_registers(
     avoid: &BTreeSet<(String, u16)>,
     fast_in: &mut BTreeSet<String>,
     share: &mut BTreeSet<u16>,
+    share_helpers: bool,
 ) {
     for c in &design.cells {
         if c.is_output || place_of.contains_key(&c.name) || !matches!(c.storage, Storage::Dff | Storage::Latch) || c.active_low {
@@ -887,7 +983,12 @@ pub(super) fn pack_input_registers(
         if !design.inputs.contains_key(p) || taken || (reserved.contains(&mc) && !pt_free_input_register(c)) {
             continue;
         }
-        if !fanin_ok(design, place_of, (mc - 1) / 16, c, fanin_limit) || avoid.contains(&(c.name.clone(), (mc - 1) / 16)) {
+        // a PT-free input register takes D from its pad over the fast path and its clock (and
+        // reset) from global nets: it adds no UIM input to its block, so with
+        // `Options::share_helpers` the fan-in check does not apply (without, packing stays as it
+        // was: it decides fits that succeed today)
+        let no_uim = share_helpers && pt_free_input_register(c);
+        if !no_uim && !fanin_ok(design, place_of, (mc - 1) / 16, c, fanin_limit) || avoid.contains(&(c.name.clone(), (mc - 1) / 16)) {
             continue;
         }
         place_of.insert(c.name.clone(), Place::Node { mc });

@@ -170,6 +170,30 @@ pub fn synth_all(
     goal: Goal,
 ) -> Result<Vec<(MapMode, PathBuf)>, String> {
     let modes = if map == MapMode::Auto { auto_modes(goal) } else { vec![map] };
+    synth_modes(files, top, out, yosys, init, &modes)
+}
+
+/// The mappings `--map auto` falls back to when every one of [`auto_modes`] failed to fit: for
+/// the area goal the ABC LUT mappings the scanning goals fit anyway (they are not among the area
+/// goal's candidates because they can win by a few macrocells at a much lower fmax, spec F9.9; as
+/// a fallback they cannot replace a fit). The 22-bit compare on the ATF1504AS fits only so,
+/// through the E5 cut mapper (spec F4.2a).
+pub fn fallback_modes(goal: Goal) -> Vec<MapMode> {
+    match goal {
+        Goal::Area => vec![MapMode::AbcLut4, MapMode::AbcLut6],
+        Goal::Density | Goal::Speed => vec![],
+    }
+}
+
+/// [`synth`] for each of `modes`, side by side.
+pub fn synth_modes(
+    files: &[PathBuf],
+    top: Option<&str>,
+    out: &Path,
+    yosys: &str,
+    init: InitPolicy,
+    modes: &[MapMode],
+) -> Result<Vec<(MapMode, PathBuf)>, String> {
     // the Yosys runs are independent processes: run them side by side (spec F9.11)
     std::thread::scope(|s| {
         let hs: Vec<_> = modes.iter().map(|&m| s.spawn(move || synth(files, top, out, yosys, init, m).map(|p| (m, p)))).collect();

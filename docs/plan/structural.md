@@ -189,7 +189,34 @@ re-cut to ≤ 5 PTs or to fill 10), the 12-way mux, and the compares above 20 bi
 macrocell count it reaches can be checked against the per-design lower bound of E1's integer
 program.
 
-**First version (2026-11-29, branch `e5-mapper`, not merged).** `atf15xx-fit/src/cuts.rs`:
+**Second version (2026-11-29, merged).** What made it work, in the order found: (1) the merged
+partial cuts kept from both ends of the size range (the first version kept only the smallest, so
+the large cuts wide pieces need never reached the costing: 17 nodes kept on the 22-bit compare,
+now 12–13); (2) area recovery (2 passes); (3) a helper weight λ: with λ = 0.3 a cascade helper
+counts a third of a macrocell; (4) the helpers made cheap for real: a PT-free input register's
+macrocell lends its PTs to a chain (F2.8, silicon), so placement now puts the wide cells above
+the pins of such registers (`Options::share_helpers`, `PlaceState::plan_shared_helpers`, spec
+F4.5 rule 7) and packs the registers there without the fan-in check, which counted their pad
+although the fast path bypasses the UIM; (5) the dense strategies' vendor-style collapse no
+longer undoes the cover; (6) for the area goal, the ABC LUT mappings as a fallback when gates and
+words fail (`flow::fallback_modes`); (7) a no-foldback retry for the shared-helper fits (foldbacks
+cost macrocells, chains over input registers do not). The strategies (spec F4.2a): λ 0.3 up to
+30 PTs (with and without spread pins), λ 1 at the default limit, and that followed by the
+vendor-style collapse; with shared helpers and the rescue; in the capacity strategies (after a
+capacity failure, every goal) and at the end of the density/speed scans.
+
+Results on the final build:
+
+| set | result |
+|---|---|
+| 22-bit compare, ATF1504AS-TQFP100 | fails before; **62 of 64 MCs, 23.8 MHz** (area, density, speed), PROVEN |
+| `tools/flow/structures.py` benchmark, 61 design/part pairs, area goal | 31 better, 0 worse, 30 the same (new fits: `cmp12` and `mux24` on the 1502, `cmp22` on the 1504; e.g. `cmp20` 1504 62 → 54 MCs, `mux32` 1504 48 → 39) |
+| the same, density goal | 22 better, 0 worse, 39 the same |
+| Verilog regression (23 builds, area) | 17 identical, 6 fewer MCs: `cmpreg` 19 → 16 (38.5 → 43.5 MHz), `cmpwide` 1504 62 → 54, 1508 65 → 61, `mux16` 14 → 13 (both parts), `parity` 8 → 7 |
+| corpus, area | 39/39 PROVEN; against the vendor 12 smaller, 23 same, 0 worse, 477 vs 509 MCs |
+| corpus, density | 39/39 PROVEN; 14 smaller, 22 same, 0 worse, 526 vs 555 MCs |
+
+**First version (2026-11-29).** `atf15xx-fit/src/cuts.rs`:
 priority cuts (K = 10, 8 per node) over the imported netlist's buried combinatorial nodes, truth
 tables through the node cone, Minato–Morreale ISOP of the function and its complement, cost =
 macrocells of the smaller (one per 5 PTs, infinite over the cell's product limit), area-flow
@@ -225,7 +252,7 @@ covers against E1's lower bound to know how far off they are.
 | E2 ABC LUT mapping (cuts, choice networks) as candidates | 7 designs smaller or faster under density/speed; all proven | yes |
 | E3 negotiated congestion | no rescue; 1.5–2× slower | reverted |
 | E4 wide-cell split, wide-first placement | as a second search pass: 2 new fits, 5 smaller, 0 worse; proven | yes |
-| E5 macrocell-cost mapper | proposal, targets measured | — |
+| E5 macrocell-cost mapper | 22-bit compare fits the ATF1504AS; benchmark 31 (area) / 22 (density) of 61 better, 0 worse; proven | yes (capacity strategies, scans) |
 
 Every failure analysed here, in E1, E3 and the hard cases of E4, was a mapping or macrocell
 failure and not a placement one. Placement methods (exact, negotiated) find assignments no

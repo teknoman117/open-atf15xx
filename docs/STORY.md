@@ -960,3 +960,15 @@ called `atf15xx-yosys`. The only real design question was a dependency cycle: th
 sits on top of the flow, but the flow writes programming files, whose code lived in the
 command-line crate. It moved down into the architecture crate, next to the JEDEC writer it
 continues. Every output of every regression design came out byte for byte the same.
+
+The 22-bit compare had been the project's standing "almost": on the ATF1504 the 44 registered
+inputs and 2 outputs leave 18 macrocells, and every mapping we had needed 20 or more. The cut
+mapper, which weighs a piece of logic by the macrocells it will occupy instead of by its gate
+count, got to 17 and stalled there, until it turned out to be throwing away exactly the large
+cuts it needed. With those kept it found 12 or 13 cells, but wide cells need cascade helpers, and
+helpers are macrocells too. The way out was a fact we had measured on silicon months of work
+ago: a register fed straight from its pin leaves its macrocell's product terms unused, and a
+cascade can borrow them. So the placer now puts each wide cell directly above the pins of such
+registers. After four more small fixes (one of them a fan-in check that counted a wire the fast
+path bypasses), the compare fits in 62 of 64 macrocells, proven equal to its Verilog, and on a
+new set of 61 benchmark builds the default goal improved 31 of them and made none worse.
