@@ -214,7 +214,14 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
         Some(t) => format!("hierarchy -check -top {t};"),
         None => "hierarchy -check -auto-top;".into(),
     };
-    let cmd = format!("{} {hier} script {}; stat; write_json -compat-int {}", reads.join(" "), shell_word(&script), shell_word(&json));
+    // the design after hierarchy written out and read back with plain names in sorted order
+    // (spec F9.7): Yosys 0.71 interns names in creation order and some passes follow that order,
+    // so this makes the result a function of the design's text alone; the plugin does the same
+    // after making the names path-independent, so both give the same fits
+    let rtl = out.join(format!("rtl{tag}.il"));
+    let canon = format!("write_rtlil -sort -readable {0}; design -reset; read_rtlil {0};", shell_word(&rtl));
+    let cmd =
+        format!("{} {hier} {canon} script {}; stat; write_json -compat-int {}", reads.join(" "), shell_word(&script), shell_word(&json));
     let st = Command::new(yosys)
         .current_dir(&base)
         .args(["-q", "-l"])

@@ -10,6 +10,7 @@
 #include "atf15xx-synth/src/plugin.rs.h"
 #include "kernel/sigtools.h"
 #include <fstream>
+#include <set>
 #include <sstream>
 
 USING_YOSYS_NAMESPACE
@@ -153,6 +154,87 @@ rust::String json_text(Design &design) {
 
 void run_pass(Design &design, rust::Str command) { Pass::call(&design, std::string(command)); }
 
+size_t canonical_names(Design &design) {
+    // the files named by `src` attributes ("file:line.col-line.col", several joined by '|')
+    std::set<std::string> files;
+    auto note = [&](const std::string &src) {
+        size_t a = 0;
+        while (a < src.size()) {
+            size_t b = src.find('|', a);
+            if (b == std::string::npos) b = src.size();
+            std::string one = src.substr(a, b - a);
+            size_t colon = one.rfind(':');
+            if (colon != std::string::npos && colon > 0) files.insert(one.substr(0, colon));
+            a = b + 1;
+        }
+    };
+    for (auto m : design.modules()) {
+        note(m->get_src_attribute());
+        for (auto w : m->wires()) note(w->get_src_attribute());
+        for (auto c : m->cells()) note(c->get_src_attribute());
+        for (auto &it : m->processes) note(it.second->get_src_attribute());
+    }
+    if (files.empty()) return 0;
+    // their common directory, with its trailing '/'
+    std::string dir = *files.begin();
+    for (auto &f : files) {
+        size_t k = 0;
+        while (k < dir.size() && k < f.size() && dir[k] == f[k]) k++;
+        dir.resize(k);
+    }
+    size_t slash = dir.rfind('/');
+    if (slash == std::string::npos) return 0;
+    dir.resize(slash + 1);
+    auto fix = [&](std::string s) {
+        for (size_t p = s.find(dir); p != std::string::npos; p = s.find(dir, p)) s.erase(p, dir.size());
+        return s;
+    };
+    size_t n = 0;
+    for (auto m : design.modules()) {
+        if (m->has_attribute(ID::src)) m->set_src_attribute(fix(m->get_src_attribute()));
+        std::vector<Wire *> wires(m->wires().begin(), m->wires().end());
+        for (auto w : wires) {
+            if (w->has_attribute(ID::src)) w->set_src_attribute(fix(w->get_src_attribute()));
+            std::string name = design.twines().str(w->name);
+            if (name[0] == '$' && name.find(dir) != std::string::npos) {
+                m->rename(w, fix(name));
+                n++;
+            }
+        }
+        std::vector<Cell *> cells(m->cells().begin(), m->cells().end());
+        for (auto c : cells) {
+            if (c->has_attribute(ID::src)) c->set_src_attribute(fix(c->get_src_attribute()));
+            std::string name = design.twines().str(c->name);
+            if (name[0] == '$' && name.find(dir) != std::string::npos) {
+                m->rename(c, fix(name));
+                n++;
+            }
+        }
+        std::vector<std::pair<std::string, RTLIL::Process *>> procs;
+        for (auto &it : m->processes) procs.push_back({design.twines().str(it.first), it.second});
+        for (auto &[name, p] : procs) {
+            if (p->has_attribute(ID::src)) p->set_src_attribute(fix(p->get_src_attribute()));
+            // the decision tree's case and switch rules carry src attributes too
+            std::vector<RTLIL::CaseRule *> todo{&p->root_case};
+            while (!todo.empty()) {
+                RTLIL::CaseRule *cr = todo.back();
+                todo.pop_back();
+                if (cr->has_attribute(ID::src)) cr->set_src_attribute(fix(cr->get_src_attribute()));
+                for (auto sw : cr->switches) {
+                    if (sw->has_attribute(ID::src)) sw->set_src_attribute(fix(sw->get_src_attribute()));
+                    for (auto c : sw->cases) todo.push_back(c);
+                }
+            }
+            if (name[0] == '$' && name.find(dir) != std::string::npos) {
+                m->addProcess(fix(name), p);
+                m->remove(p);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
 size_t annotate(Design &design, rust::Str module, const rust::Vec<Annot> &annots) {
     std::string want(module);
     size_t n = 0;
@@ -232,6 +314,21 @@ struct SynthAtf15xxPass : public Pass {
         }
     }
 } SynthAtf15xxPass;
+
+// The path independence of synth_atf15xx on its own (spec F9.7), for scripts of one's own.
+struct CanonicalNamesPass : public Pass {
+    CanonicalNamesPass() : Pass("atf15xx_canonical_names", "strip the sources' common directory from private names and src attributes") {}
+    void help() override {
+        log("\n    atf15xx_canonical_names\n\n");
+        log("Rewrite the private names of wires, cells and processes, and every src attribute, without\n");
+        log("the directory the sources have in common, so that what follows does not depend on the path\n");
+        log("they were read by (synth_atf15xx does this itself, after hierarchy).\n\n");
+    }
+    void execute(std::vector<std::string> args, RTLIL::Design *design) override {
+        extra_args(args, 1, design);
+        log("atf15xx_canonical_names: %zu names changed\n", canonical_names(*design));
+    }
+} CanonicalNamesPass;
 } // namespace
 
 } // namespace atf15xx

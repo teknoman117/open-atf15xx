@@ -943,3 +943,12 @@ the real chip: a design built to run out of macrocells, eight of its nodes livin
 macrocells, 72 input patterns driven over boundary scan, every output right; flip one fuse of one
 lender and exactly the output that reads it goes wrong. The chip agreed with the model, and the
 experiment found two bugs of ours on the way, neither of them in the silicon.
+
+Some bugs are about where you stand when you ask. The Yosys plugin gave different fits for the
+same file depending on whether it had been read as `/work/designs/spi.v` or as `spi.v`: Yosys
+puts the path into its internal names and sorts by them. Cutting the directory out of the names
+looked like the fix and was not: the new Yosys stores names as shared fragments with numbers in
+the order they were made, and renaming hands out new numbers, which some passes follow. What
+finally worked was the bluntest thing: write the design out as plain sorted text and read it
+back in, so every name is born again in the same order. The command-line flow does the same now,
+so the plugin and the command line still agree fuse for fuse.

@@ -192,6 +192,25 @@ is green.
 
 ## Journal
 
+* **2026-11-29** (branch `hygiene`) — **Path-independent plugin results** (HANDOFF item 4, spec
+  F9.7). Measured first: the 15 test designs through the plugin, read by absolute path from `/work`
+  and by file name from their directory (`.scratch/pathcheck.sh` in the Yosys image), differed on
+  `spi`. Renaming alone (the sources' common directory out of private names and `src` attributes,
+  `canonical_names` / pass `atf15xx_canonical_names`) still left `spi` different: Yosys 0.71
+  interns names as twines with ids in creation order, the renamed names get new ids, and passes
+  iterating in id-hash order then diverge (`$auto$ff.cc:337:slice$152` vs `$153`). A round trip
+  through the default RTLIL text did not help (it carries the twine pool with its ids); `write_rtlil
+  -readable` alone neither (unsorted, so in hash order); `write_rtlil -sort -readable` +
+  `design -reset` + `read_rtlil` does: both reads give the same netlist. The CLI does the same
+  round trip so that plugin = CLI. Results: plugin path check 15/15 fuse-identical; plugin vs CLI
+  39/39 (`check_corpus.sh` on `.scratch/flow/area`); the CLI's own results changed on 8 of 23
+  regression builds (same macrocells and fmax, other placements): shift_register, spi ×3,
+  latchsr/tribus/twoclk on the 1504 TQFP100 PROVEN, motioncontroller BOUNDED 20 (as before), spm
+  BOUNDED 28 (`--single-change --reset p1=0:2`, 4000 simulated steps). Both corpora rebuilt and
+  refitted by the vendor: default builds 487 vs 518 macrocells, density builds 471 vs 498, none
+  worse than the vendor, all 39 + 39 PROVEN. Dead end on the way: zsh does not split an unquoted
+  `$a` holding `-- --optimize density`, so the first density rebuild passed it as one argument.
+
 - **2026-11-29** (branch `coverage`) — **`examples/motioncontroller`, tri-states, pin sources.**
   * Port of the user's CUPL `motioncontroller` to Verilog (user's request; pins as `LOC`
     attributes, options in `.acf`). Built: 60/64 macrocells, fmax 43.5 MHz at -10. Checks

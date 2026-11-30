@@ -100,6 +100,7 @@ mod ffi {
         fn run_pass(design: Pin<&mut Design>, command: &str);
         fn annotate(design: Pin<&mut Design>, module: &str, annots: &Vec<Annot>) -> usize;
         fn log_message(text: &str);
+        fn canonical_names(design: Pin<&mut Design>) -> usize;
     }
 
     extern "Rust" {
@@ -197,6 +198,20 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
         // line, from the same saved RTLIL (`design -save/-load`), each fitted in-process
         let hier = if a.top.is_empty() { "hierarchy -check -auto-top".to_string() } else { format!("hierarchy -check -top {}", a.top) };
         ffi::run_pass(design.as_mut(), &hier);
+        // names as the CLI's (sources read by relative path from their common directory), so that
+        // the result does not depend on the path the sources were read by (spec F9.7)
+        let renamed = ffi::canonical_names(design.as_mut());
+        if renamed > 0 {
+            ffi::log_message(&format!("synth_atf15xx: {renamed} names made path-independent\n"));
+        }
+        // and, as the CLI does, written out and read back with plain names in sorted order, so
+        // that Yosys interns them in one order whatever happened before (spec F9.7)
+        std::fs::create_dir_all(&a.out_dir).map_err(|e| format!("{}: {e}", a.out_dir))?;
+        let rtl = std::path::Path::new(&a.out_dir).join("rtl.il");
+        let rtl = format!("\"{}\"", rtl.display());
+        ffi::run_pass(design.as_mut(), &format!("write_rtlil -sort -readable {rtl}"));
+        ffi::run_pass(design.as_mut(), "design -reset");
+        ffi::run_pass(design.as_mut(), &format!("read_rtlil {rtl}"));
         let modes: Vec<MapMode> = match a.map.as_str() {
             "" | "auto" => vec![MapMode::None, MapMode::Words],
             "gates" | "none" => vec![MapMode::None],

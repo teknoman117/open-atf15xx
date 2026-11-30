@@ -28,9 +28,11 @@ identical.
 Checked (2026-11-24): `-check-json` passes on all 34 open-flow corpus builds and on
 SELFPROGRAMBOARD, and every JED is fuse-identical to `atf15xx-synth build`'s
 (`check_corpus.sh`). Yosys's internal names embed the source path as given, and the fit follows
-names, so the CLI runs Yosys in the sources' directory and reads them by file name; read them
-the same way in Yosys (`cd` there, `read_verilog -sv design.v`) for results identical to the CLI's
-(spec F9.7).
+names; since 2026-11-29 `synth_atf15xx` removes the sources' common directory from them and
+re-reads the design with its names in sorted order (pass `atf15xx_canonical_names`, then
+`write_rtlil -sort -readable` / `read_rtlil`; the CLI does the same), so the result no longer
+depends on how the sources were read: absolute or relative paths, from any directory, give the
+CLI's fuses (spec F9.7).
 
 
 ## Feasibility probe

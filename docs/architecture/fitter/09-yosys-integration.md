@@ -178,8 +178,28 @@ keeps. **Fixed at the source (2026-11-25):** the order flips because path-carryi
 (`$/work/…`, `$crates/…`) sort against Yosys's path-free ones (`$auto$…`) differently depending
 on the path's first character, and that sort happens inside Yosys. So the CLI now runs Yosys in
 the sources' common directory and reads them by relative path (`flow::synth`). The same design
-named by an absolute or a relative path gives byte-identical JEDs. In the plugin, read sources
-by file name from their directory for CLI-identical results (`check_corpus.sh` does).
+named by an absolute or a relative path gives byte-identical JEDs.
+**Plugin, fixed 2026-11-29 (canonical names).** A plugin cannot choose how the user read the
+sources, so `synth_atf15xx` makes the design path-independent itself, right after `hierarchy`:
+1. `canonical_names` (`src/plugin/rtlil.cc`, also the pass `atf15xx_canonical_names`) removes
+   the sources' common directory (from the files named by `src` attributes) from the private
+   names of wires, cells and processes and from every `src` attribute (also on processes' case
+   and switch rules). Alone this is not enough: Yosys 0.71 interns names as *twines* with ids in
+   creation order, a renamed object gets a new id, and passes that iterate in id-hash order then
+   run in another order (seen on `spi`: `$auto$ff.cc:337:slice$152` vs `$153`, other fits).
+2. The design is written out and read back: `write_rtlil -sort -readable` (plain names, sorted;
+   the default RTLIL output carries the twine pool with its ids, so reading it back keeps them),
+   `design -reset`, `read_rtlil`. Every name is then interned in one order, a function of the
+   design's text alone.
+The CLI does step 2 too (its names are already path-free), so plugin and CLI stay identical: the
+round trip leaves no trace on a relative read's netlist for `spi`, but changes the fits of 8 of
+23 regression builds (same macrocells and fmax, other placements; all PROVEN or, for the
+loop-bound `motioncontroller` and `spm`, BOUNDED 20 and 28 as before). Result: the 15 test
+designs through the plugin read by absolute path from elsewhere and by file name from their
+directory give fuse-identical JEDs (`.scratch/pathcheck.sh`; before, `spi` differed), and the 39
+corpus builds are fuse-identical between plugin and CLI (`check_corpus.sh`). The CLI writes the
+round-tripped design as `rtl.il` (`rtl-words.il` for the word-level mapping) in its output
+directory, the plugin as `rtl.il` in `-o`.
 
 **What it enables next (R4 and beyond), in order:**
 
@@ -248,7 +268,7 @@ cannot show, such as word grouping for placement clusters.
 
 **Follow-ups** (not part of R4): the typed netlist IR (F9.7 item 1, done 2026-11-26), the mapping–placement loop
 inside the plugin (F9.7 item 3), and a canonical cell order so results do not depend on the
-source path (F9.7 open issue).
+source path (F9.7 open issue; done 2026-11-29, canonical names above).
 
 ## F9.9 Tighter integration: word-level mapping, both mappings in one process, a failure-driven loop (2026-11-25)
 

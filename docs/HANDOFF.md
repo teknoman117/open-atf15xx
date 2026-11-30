@@ -257,9 +257,10 @@ LUT candidates and the retry of failed fits (§7).
    used only when no macrocell or pin is left; test `atf15xx-fit/tests/lender.rs`. Left: using it
    as a preference in `--optimize density` (it would change fits that succeed today). The
    reported macrocells now count cascade helpers and foldback-only macrocells (F8.7).
-4. **Canonical cell order** for the plugin: results there still depend on the path a source was
-   read by (Yosys orders cells by path-carrying names, F9.7); the CLI avoids it by reading
-   relative paths. Housekeeping.
+4. ~~**Canonical cell order**~~ **done 2026-11-29** (branch `hygiene`, F9.7 "canonical names"):
+   the plugin strips the sources' directory from Yosys's names and both plugin and CLI re-read
+   the design with sorted plain names; plugin results no longer depend on the read path, and
+   plugin = CLI on all 39 corpus builds.
 5. **Crate hygiene** (plan §5): `Result<_, String>` in the library crates (typed errors where a
    caller needs to tell failures apart), and an upstream fix for `jedec` 0.1.0's default-only
    files (worked around in `atf15xx_arch::jedec::read_bytes`). Housekeeping.
