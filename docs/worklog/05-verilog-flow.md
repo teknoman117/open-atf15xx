@@ -192,6 +192,17 @@ is green.
 
 ## Journal
 
+* **2026-11-29** (branch `bdd-budget`) — **Accumulators no longer hang the build.** The
+  `structures.py` benchmark's `acc24` and `acc32` never finished (300 s timeout, `main` too):
+  toggle recovery's BDD analysis (`opt::bdd_toggle`, spec F9.8 item 1) keeps the leaves in sorted
+  order, all `q*` before all `rx*`, which is exponential for an adder (0.01 s at bit 9, 25.6 s at
+  bit 19, tripling per bit; measured with timing in the `ATF15XX_FLOW_DEBUG` line). A BDD beyond
+  2^18 nodes now gives that bit up, as a cover over the limit does. Results (area): `acc24` 1504
+  fits in 64 of 64 macrocells (18 s), 1508 in 68 (10 s), `acc32` 1508 in 92 (173 s: still over the
+  30 s aim, open), all PROVEN; nothing else changed (23 regression builds identical, 58 benchmark
+  results the same, 88 tests). A depth-first variable order would keep the BDDs linear, but it
+  can change the covers of designs that convert today; not done.
+
 * **2026-11-29** (branch `plugin-modes`) — **The plugin's candidate mappings = the CLI's.**
   Answering the user's question whether to drop the JSON route and be only a plugin "so we get
   word mode all the time": word mode is not plugin-only (the CLI's `netlist-words.json` carries

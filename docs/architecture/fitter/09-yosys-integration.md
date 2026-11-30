@@ -240,7 +240,11 @@ lookahead tree (counter16: 4 extra nodes). Wider counters also exceed a block's 
    (linear in size for carry and compare chains), with the clock enable folded in
    (`D' = e·D + !e·Q`). The toggle function is `T = D' ⊕ Q`, and its cover comes from the BDD's
    optimised DNF, made irredundant by `Sop::minimize`. It is used only where flattening fails,
-   so every design that converted before is unchanged.
+   so every design that converted before is unchanged. The variables are in sorted order, which
+   is linear for a counter but exponential for an adder whose operands sort apart (an
+   accumulator: `q*` before `rx*`); a BDD beyond 2^18 nodes (`opt::BDD_NODES`) gives up that bit,
+   as a cover over the limit does (2026-11-29: a 24-bit accumulator's analysis took 25 s at bit 19,
+   tripling per bit, so the build never finished; now 14 s in all, 73 macrocells).
 2. **Carry-chain factoring** (`opt::factor_wide`). A cell reading more than `MAX_SUPPORT` (32)
    signals has its longest product split. Its most widely shared literals (up to 31) become a node
    (`carryN`), substituted into every product that contains them; this repeats until all cells

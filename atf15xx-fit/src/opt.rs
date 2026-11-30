@@ -290,7 +290,14 @@ struct BddNet<'a> {
     var_of: std::collections::BTreeMap<Signal, biodivine_lib_bdd::BddVariable>,
     sig_of: Vec<Signal>,
     memo: std::collections::BTreeMap<String, biodivine_lib_bdd::Bdd>,
+    /// A BDD grew past [`BDD_NODES`]: the answer is given up (the variables are in sorted
+    /// order, exponential for an adder whose operands' bits sort apart: a 24-bit accumulator took
+    /// 25 s at bit 19, tripling per bit, 2026-11-29).
+    blown: bool,
 }
+
+/// Nodes a [`BddNet`] BDD may have before its analysis is given up.
+const BDD_NODES: usize = 1 << 18;
 
 fn substitutable<'a>(d: &'a Design, s: &Signal) -> Option<&'a Cell> {
     match s {
@@ -323,7 +330,7 @@ impl<'a> BddNet<'a> {
         let sig_of: Vec<Signal> = leaves.into_iter().collect();
         let vars = biodivine_lib_bdd::BddVariableSet::new_anonymous(sig_of.len() as u16);
         let var_of = vars.variables().into_iter().zip(sig_of.iter().cloned()).map(|(v, s)| (s, v)).collect();
-        Some(BddNet { d, vars, var_of, sig_of, memo: Default::default() })
+        Some(BddNet { d, vars, var_of, sig_of, memo: Default::default(), blown: false })
     }
 
     fn lit(&mut self, s: &Signal, pos: bool) -> biodivine_lib_bdd::Bdd {
@@ -356,9 +363,16 @@ impl<'a> BddNet<'a> {
         for p in &f.0 {
             let mut t = self.vars.mk_true();
             for (s, pos) in p {
+                if self.blown {
+                    return self.vars.mk_false();
+                }
                 t = t.and(&self.lit(s, *pos));
             }
             acc = acc.or(&t);
+            if acc.size() > BDD_NODES {
+                self.blown = true;
+                return self.vars.mk_false();
+            }
         }
         acc
     }
@@ -400,7 +414,7 @@ fn bdd_toggle(d: &Design, c: &Cell, max: usize) -> Option<(Sop, usize)> {
         dn = eb.and(&dn).or(&eb.not().and(&qb));
     }
     let t = dn.xor(&qb);
-    if t.is_false() {
+    if net.blown || t.is_false() {
         return None;
     }
     net.cover(&t, max)
@@ -545,12 +559,19 @@ pub fn toggle_analysis(d: &Design) -> Vec<Option<ToggleCand>> {
             let qp = Sop(vec![vec![(q.clone(), true)]]);
             let qn = Sop(vec![vec![(q.clone(), false)]]);
             let data = if c.active_low { c.data.complement() } else { c.data.clone() };
-            let Some(dflat) = flatten(d, &data, budget) else {
+            let t0 = std::time::Instant::now();
+            let flat = flatten(d, &data, budget);
+            let t_flat = t0.elapsed().as_secs_f64();
+            let Some(dflat) = flat else {
                 // too large as a cover (a carry-lookahead network): compute the toggle function
                 // exactly with BDDs instead (R4, spec F9.5)
                 let r = bdd_toggle(d, c, crate::capacity::MAX_CHAIN_PTS).map(|(t, raw)| ToggleCand::Bdd { t, raw });
                 if dbg && r.is_none() {
-                    eprintln!("toggles: {}: D does not flatten within {budget} products (BDD: no small T)", c.name);
+                    eprintln!(
+                        "toggles: {}: D does not flatten within {budget} products (BDD: no small T; flatten {t_flat:.2} s, BDD {:.2} s)",
+                        c.name,
+                        t0.elapsed().as_secs_f64() - t_flat
+                    );
                 }
                 return r;
             };
