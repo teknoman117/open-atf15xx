@@ -259,6 +259,11 @@ piece forms (F9.12) and `flow::better` across mappings):
    chain) within the fit time. `optimize density` (2026-11-27) takes the fewest macrocells, then
    the highest fmax, from every strategy within the fit time, the same scan as `speed`: the
    maximum-density mode, where `area` is the quick one (first fit plus one alternative).
+   *Macrocells* here and in the flow's summary line are `search::macrocells_used`: those that
+   hold a cell or have a product term on, so cascade helpers and foldback expanders on otherwise
+   free macrocells count (2026-11-29). Before, only the macrocells holding a cell were counted:
+   figures in the logs before that date leave the helpers out (the 20-bit `cmpwide` on the
+   ATF1504AS: 54 then, 63 of 64 counted this way).
    Measured on the 21 benchmark designs that fit (both mappings each, `fit-json`): density beats
    area on 10 of them (36-bit compare 118 → 98 macrocells, 10-bit compare 27 → 25, `spi` 35 → 34
    at 66.7 instead of 55.6 MHz), in at most 55 s; speed with shuffles beats speed without on the

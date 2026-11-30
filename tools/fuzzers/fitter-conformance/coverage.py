@@ -12,11 +12,17 @@ designs ours fails, grouped by the first line of our error with up to N examples
 
 `--flow`: the Verilog corpus (`tools/flow/corpus.py --stage build`, then `vendor_oracle.sh`,
 which fits each run's emitted `.tt2` with the vendor): per run whether ours and the vendor fit,
-and the macrocells of each (ours from the flow's log, the vendor's from its `.fit`).
+and the macrocells of each, counted the same way for both from the JED and the placement: the
+macrocells that hold a cell or have a product term on (cascade helpers and foldback expanders
+included; `atf15xx_fit::search::macrocells_used`). The vendor's own "Total Logic cells used" is
+not that count (it leaves out foldback-only macrocells and, on the WinCUPL samples, can exceed
+the device's macrocells); it is printed alongside. Needs `atf15xx-tool` (`--bin-dir`).
 
 Exit status 1 if any design the vendor fits fails in ours.
 """
-import argparse, collections, glob, json, os, re, sys
+import argparse, collections, glob, json, os, re, subprocess, sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
 
 def kind(err):
@@ -28,20 +34,34 @@ def kind(err):
     return re.sub(r'\d+', 'N', e)
 
 
-def flow(root):
-    rows = []
+def pt_mcs(tool, jed):
+    """Macrocells of a JED with a product term on (`atf15xx-tool config show`)."""
+    t = subprocess.run([tool, 'config', 'show', jed], capture_output=True, text=True, check=True).stdout
+    return {int(re.match(r'\[mc\.(\d+)\]', m).group(1)) for m in re.split(r'\n(?=\[mc\.)', t)[1:] if re.search(r'^pt[1-5] = ', m, re.M)}
+
+
+def flow(root, tool):
+    rows, vfig = [], {}
     for d in sorted(glob.glob(os.path.join(root, '*-*'))):
         b = os.path.join(d, 'build.json')
         if not os.path.exists(b):
             continue
         r = json.load(open(b))
-        m = re.search(r'(\d+) of \d+ macrocells used', r.get('flow_log', ''))
-        ours = int(m.group(1)) if r.get('fit') and m else None
+        ours = None
+        jed, mp = glob.glob(os.path.join(d, '*.jed')), glob.glob(os.path.join(d, '*.map.json'))
+        if r.get('fit') and jed and mp:
+            ours = len(pt_mcs(tool, jed[0]) | {c['mc'] for c in json.load(open(mp[0]))['cells']})
         st, vendor = os.path.join(d, 'vendor', 'status'), None
-        vfit = glob.glob(os.path.join(d, 'vendor', '*.fit'))
-        if os.path.exists(st) and open(st).read().strip() == '0' and glob.glob(os.path.join(d, 'vendor', '*.jed')) and vfit:
-            m = re.search(r'Total Logic cells used\s+(\d+)/', open(vfit[0], errors='replace').read())
-            vendor = int(m.group(1)) if m else None
+        vfit, vjed = glob.glob(os.path.join(d, 'vendor', '*.fit')), glob.glob(os.path.join(d, 'vendor', '*.jed'))
+        if os.path.exists(st) and open(st).read().strip() == '0' and vjed and vfit:
+            # the vendor's cells: the .tt2's outputs and nodes, at the macrocells its .fit names
+            fit = open(vfit[0], errors='replace').read()
+            ob = re.search(r'^\.ob\s+(.*)$', open(glob.glob(os.path.join(d, '*.tt2'))[0], errors='replace').read(), re.M)
+            cells = {o.split('.')[0] for o in ob.group(1).split()} if ob else set()
+            mcs = {int(mc) for n, mc in re.findall(r'^(\S+) is placed at .*\(MC (\d+)\)', fit, re.M) if n in cells}
+            vendor = len(pt_mcs(tool, vjed[0]) | mcs)
+            m = re.search(r'Total Logic cells used\s+(\d+)/', fit)
+            vfig[os.path.basename(d)] = int(m.group(1)) if m else None
         rows.append((os.path.basename(d), ours, vendor))
     both = [(n, o, v) for n, o, v in rows if o is not None and v is not None]
     print('runs %d; vendor fits %d, ours fits %d, both %d' % (len(rows), sum(v is not None for _, _, v in rows),
@@ -51,7 +71,7 @@ def flow(root):
              sum(o for _, o, _ in both), sum(v for _, _, v in both)))
     for n, o, v in both:
         if o != v:
-            print('  %-36s ours %3d  vendor %3d' % (n, o, v))
+            print('  %-36s ours %3d  vendor %3d  (vendor\'s own figure %s)' % (n, o, v, vfig.get(n)))
     gap = [n for n, o, v in rows if o is None and v is not None]
     print('only ours: %s' % ' '.join(n for n, o, v in rows if o is not None and v is None))
     print('only the vendor (the gap): %s' % (' '.join(gap) or '-'))
@@ -64,9 +84,10 @@ def main():
     ap.add_argument('results', nargs='*')
     ap.add_argument('--list', type=int, default=3, help='examples per error kind')
     ap.add_argument('--flow', nargs='?', const='.scratch/flow/corpus', help='Verilog corpus directory')
+    ap.add_argument('--bin-dir', default=os.path.join(ROOT, 'target', 'release'), help='where atf15xx-tool is (--flow)')
     a = ap.parse_args()
     if a.flow:
-        return flow(a.flow)
+        return flow(a.flow, os.path.join(a.bin_dir, 'atf15xx-tool'))
     rows = [r for f in a.results for r in json.load(open(f))]
     fams = sorted({r['family'] for r in rows})
     gap = 0

@@ -736,13 +736,23 @@ fn spread_pins(d: &mut Design, dev: &atf15xx_arch::Device, opts: &Options) {
     }
 }
 
-/// Macrocells holding a cell (pins used only as inputs are not counted).
+/// Macrocells used: those holding a cell, and those whose product terms serve others (cascade
+/// helpers, foldback expanders on otherwise free macrocells). Pins used only as inputs are not
+/// counted. This is the vendor's "Total Logic cells used": on all 56 designs of the cascade
+/// corpus (`tools/fuzzers/fitter-cascade`) it equals the macrocells with a product term on
+/// (*oracle-verified*, 2026-11-29); before, the helpers were left out.
 pub fn macrocells_used(r: &FitResult) -> usize {
     let cells: std::collections::BTreeSet<&str> = r.design.cells.iter().map(|c| c.name.as_str()).collect();
     let mut mcs: std::collections::BTreeSet<u16> = Default::default();
     for (n, p) in &r.placement {
         if let (true, Place::Pin { mc, .. } | Place::Node { mc }) = (cells.contains(n.as_str()), p) {
             mcs.insert(*mc);
+        }
+    }
+    let dec = atf15xx_arch::decode::decode(r.device.family, &r.fuses.bits);
+    for m in &dec.macrocells {
+        if m.pts.iter().any(Option::is_some) {
+            mcs.insert(m.mc);
         }
     }
     mcs.len()

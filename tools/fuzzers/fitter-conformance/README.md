@@ -31,8 +31,11 @@ the non-identical ones checked against their `.tt2` (`tools/sim/check_design.py 
 136 of `feat`/`ptcol2` and 20 random `pinroles` ones PROVEN.
 Before the PQFP160 pin-110 fix (`../fitter-pins`), 3 pinroles designs failed. The Verilog corpus
 (`tools/flow/corpus.py` + `vendor_oracle.sh`, `coverage.py --flow`): the vendor fits 35 of the 40
-runs' `.tt2`, ours all 35 plus 4 more (cmpwide ×2, counter64 ×2); never more macrocells, 12
-fewer-macrocell runs, 486 vs 520 macrocells in total.
+runs' `.tt2`, ours all 35 plus 4 more (cmpwide ×2, counter64 ×2). Macrocells, recounted the
+same way for both (2026-11-29, `coverage.py --flow`: those holding a cell or with a PT on): ours
+fewer on 7 runs, the same on 26, more on 2 (`spi` on the ATF1504AS 36 vs 32, `counter16` on the
+ATF1502AS 17 vs 16), 498 vs 518 in total. The first count (never more, 486 vs 520) left our
+cascade helpers out and took the vendor's own figure, which counts differently.
 
 ## Results (2026-11-25)
 

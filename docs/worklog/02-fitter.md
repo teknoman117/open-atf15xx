@@ -107,6 +107,21 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-11-29** (branch `xor-ext`) — **Macrocells counted with the cascade helpers.**
+  `search::macrocells_used` (the flow's summary, the `area`/`density` ranking) counted only the
+  macrocells holding a cell. It now counts those and every macrocell with a product term on
+  (cascade helpers, foldback expanders on free macrocells; spec F8.7). The vendor's own figure
+  counts the helpers too (all 56 cascade-corpus designs: its figure = the macrocells with a PT
+  on) but not foldback-only macrocells (`counter16`: figure 16, 17 with a PT on, the 17th a
+  foldback expander), and on the WinCUPL samples it is no macrocell count at all (`led32ser` on
+  the 32-macrocell ATF1502AS: 64), so `coverage.py --flow` now counts both fits the same way from
+  JED and placement. The Verilog corpus recounted: ours smaller on 7 runs, the same on 26, larger
+  on 2 (`spi` 1504 36 vs 32, `counter16` 1502 17 vs 16), 498 vs 518 (before: "never larger",
+  486 vs 520). Verilog builds with the new count: 22 of 23 identical; `cmpwide` on the 1508 now
+  ranks a different fit first (66 macrocells, ≥ 69 before, 38.5 instead of 43.5 MHz), PROVEN
+  against its Verilog (`equiv.py --budget 300`). Reported counts rise where chains exist:
+  `cmpwide` 1504 54 → 63/64, `mux16` 11 → 14, `counter64` 65 → 66, `spi` 35 → 36.
+
 * **2026-11-29** (branch `xor-ext`) — **Lender cells** (HANDOFF item 3, spec F4.3): a cascade
   helper's macrocell also holds a cell that needs one product and no special PT; its product
   goes to PT2 (`Pt2Mux` = 1), the helper's PTs 1, 3, 4, 5 to the cascade (`CasMux` = 1), and the
