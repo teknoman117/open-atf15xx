@@ -200,8 +200,13 @@ is green.
   2^18 nodes now gives that bit up, as a cover over the limit does. Results (area): `acc24` 1504
   fits in 64 of 64 macrocells (18 s), 1508 in 68 (10 s), `acc32` 1508 in 92 (173 s: still over the
   30 s aim, open), all PROVEN; nothing else changed (23 regression builds identical, 58 benchmark
-  results the same, 88 tests). A depth-first variable order would keep the BDDs linear, but it
-  can change the covers of designs that convert today; not done.
+  results the same, 88 tests). Dead ends measured after it (`fit-json` of the benchmark netlists):
+  a smaller budget (2^14 to 2^17) is fast (7 s) but loses the T flip-flops of the low bits that the
+  2^18 BDDs still find (`acc32` 112 macrocells instead of 92, `acc24` no longer fits the 1504); a
+  depth-first variable order keeps the BDDs small and fast too, but `_to_optimized_dnf` then
+  extracts larger covers and the result is the same as the small budget. Both reverted; `acc32`'s
+  171 s (170 s of it in these BDDs) stays open: what would fix it is computing the toggle cover
+  without the BDD's DNF extraction (e.g. from the carry structure directly).
 
 * **2026-11-29** (branch `plugin-modes`) — **The plugin's candidate mappings = the CLI's.**
   Answering the user's question whether to drop the JSON route and be only a plugin "so we get
