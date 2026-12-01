@@ -34,15 +34,16 @@ github.com/teknoman117/open-atf15xx (public; push only when the user asks); the 
 is the local branch `pre`, never pushed.
 
 **Branch state (2026-11-30):**
-* `main` is pushed to `origin/main` (2026-11-30; push only when the user asks). This push
-  (2d312d3..74f94b5, 27 commits): the ATMISP chapters moved, `atf15xx-tt2`, the configuration
-  model (C1–C3), wide cascades and sums, the motioncontroller port, coverage of every
-  vendor-fitted corpus design and the WinCUPL samples, lender cells, the vendor-comparable
-  macrocell count, one command line (`atf15xx-yosys`, `atf15xx-tool build`), plugin parity, typed
-  fit errors, E5 (the cut mapper; the 22-bit compare on the ATF1504AS), the BDD budget and its
-  speed-up, the write-back, the pin search, and the periodic silicon check
-  (`tools/silicon/check.sh`). The previous push (2026-11-29) ended at 2d312d3 (placement speed,
-  `--optimize density`, the structural-methods exploration E1–E5).
+* `main` is pushed to `origin/main` (2026-11-30; push only when the user asks). The last push
+  (ec83f36..969da38): Yosys before 0.71 works again (CLI and plugin), one `docker build` for the
+  whole toolchain (and target `dev` for the checks), the README for users (building, usage,
+  Docker, contents; detailed usage in the crate READMEs), the Docker wrapper scripts retired,
+  prjbureau over HTTPS, `atf15xx-tt2` a library. Before it the same day (2d312d3..74f94b5): the
+  ATMISP chapters moved, `atf15xx-tt2`, the configuration model (C1–C3), wide cascades and sums,
+  the motioncontroller port, coverage of the vendor-fitted corpora and the WinCUPL samples, lender
+  cells, the vendor-comparable macrocell count, one command line, plugin parity, typed fit
+  errors, E5 (the cut mapper), the BDD budget and its speed-up, the write-back, the pin search,
+  and the periodic silicon check (`tools/silicon/check.sh`).
 * The exploration was merged from branch `explore/structural` (fast-forward, 2026-11-29; the
   branch is kept locally, never pushed). Regression-clean against the commit before it: the
   12,624 vendor designs, the 39 corpus designs, the examples, the benchmark JEDs and the 146 host
