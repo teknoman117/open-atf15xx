@@ -208,6 +208,9 @@ struct Strategy {
     /// Wide cells above PT-free input registers, whose macrocells lend their PTs to the chain
     /// (`Options::share_helpers`).
     share: bool,
+    /// The cell order the fitter places in (spec F9.12): 0 the structural chain, 1 the natural
+    /// order of the names, 2 the chain reversed; each independent of the netlist's order.
+    order: u8,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -217,8 +220,92 @@ pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Repo
     Ok(atf15xx_sim::timing::analyse(&m, &p, atf15xx_sim::timing::Vccio::V5))
 }
 
-/// Fit `d` with the strategies of spec F7.4/F9.9 and keep the best (spec F8.7).
-pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
+/// Fit `d` with the strategies of spec F7.4/F9.9 in each of the flow's cell orders (spec F9.12)
+/// and keep the best (spec F8.7).
+pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
+    // test hook: the cells in another order, as another Yosys run might number them; with it
+    // set, a fit should change nothing (spec F9.12)
+    if let Some(seed) = std::env::var("ATF15XX_SHUFFLE_CELLS").ok().and_then(|v| v.parse().ok()) {
+        shuffle(&mut d.cells, seed);
+    }
+    // the netlist passes and the fitter see the cells in an order of the netlist's own making
+    order_cells(&mut d, 0);
+    let t0 = std::time::Instant::now();
+    let wants_timing = so.targets.any() || so.targets.goal == Goal::Speed;
+    // the rank of a fit (larger is better): as each order's search ranks its strategies
+    let rank = |r: &FitResult| -> Result<(bool, f64, f64, f64), String> {
+        let used = macrocells_used(r);
+        if wants_timing {
+            let (ok, f, _, short) = judge(r, &so.targets, &so.grade, &so.clocks)?;
+            Ok(fit_key(so.targets.goal, ok, short, used, f))
+        } else {
+            let f = timing_of(r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
+            Ok((true, 0.0, -(used as f64), f))
+        }
+    };
+    let mut best: Option<((bool, f64, f64, f64), Found)> = None;
+    let mut first_err = None;
+    let shared = Shared::default();
+    // a test hook keeping the netlist's order has only that one order
+    let orders = if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") { 1 } else { 3 };
+    for order in 0..orders {
+        // the orders share the fit time; a later order starts only within it
+        if order > 0 && t0.elapsed().as_secs() >= so.fit_time {
+            if let Some((_, f)) = best.as_mut() {
+                f.warnings.push(format!("fit time budget of {} s used up after {order} of 3 cell orders (--fit-time)", so.fit_time));
+            }
+            break;
+        }
+        // (the netlist passes run once, on the structural order, and the orders share them:
+        // passes per order cost ×2.5–3 build time for little gain, log 05)
+        match search_in_order(dev, &d, opts, so, order, t0, &shared) {
+            Ok(f) => {
+                let k = rank(&f.result)?;
+                if best.as_ref().map_or(true, |(b, _)| k > *b) {
+                    best = Some((k, f));
+                }
+            }
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    match best {
+        Some((_, f)) => Ok(f),
+        None => Err(first_err.unwrap_or_else(|| "no fit".into())),
+    }
+}
+
+type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
+type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
+
+/// What the cell orders' searches share (spec F9.11, F9.12): every order starts from the same
+/// netlist, so the netlist passes and the fits of equal netlists are computed once.
+#[derive(Default)]
+struct Shared {
+    /// Toggle recovery's analysis does not depend on max_products: once per search, on the
+    /// netlist every pass starts from.
+    toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>>,
+    /// The netlist passes up to the split, by the knobs they depend on.
+    prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8), Prefix>>,
+    /// Different strategies often hand the fitter the same netlist (their knobs change nothing
+    /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
+    /// as the key) is computed once and reused; the fitter is deterministic and all strategies
+    /// share one deadline.
+    fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>>,
+}
+
+/// One cell order's search (`order`, [`Strategy::order`]): the strategies of spec F7.4/F9.9, the
+/// best kept (spec F8.7); `t0` starts the fit time.
+fn search_in_order(
+    dev: &'static Device,
+    d: &Design,
+    opts: &Options,
+    so: &SearchOptions,
+    order: u8,
+    t0: std::time::Instant,
+    shared: &Shared,
+) -> Result<Found, String> {
     let targets = &so.targets;
     let wants_timing = targets.any() || targets.goal == Goal::Speed;
     // the density goal fits every strategy (within the fit time) instead of stopping early
@@ -240,6 +327,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         cuts: std::env::var_os("ATF_CUTS").is_some(),
         cut_lambda: std::env::var("ATF_CUTS_LAMBDA").ok().and_then(|v| v.parse::<f64>().ok()).map_or(10, |l| (l * 10.0).round() as u8),
         share: std::env::var_os("ATF_SHARE_HELPERS").is_some(),
+        order,
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -356,7 +444,6 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
     let mut best: Option<(usize, FitResult, Option<String>, String)> = None;
     let mut first_err = None;
     let mut tt2 = None;
-    let t0 = std::time::Instant::now();
     // with --fmax: keep trying strategies until one meets it (best fmax kept meanwhile)
     let mut met = false;
     let mut best_key: Option<(bool, f64, f64, f64)> = None;
@@ -372,18 +459,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         n_pins_in: usize,
         fit: Result<FitResult, crate::fit::FitError>,
     }
-    let base = &d;
-    // toggle recovery's analysis does not depend on max_products: once per search, on the netlist
-    // every pass starts from
-    let toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>> = std::cell::OnceCell::new();
-    type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
-    let prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8), Prefix>> = Default::default();
-    // different strategies often hand the fitter the same netlist (their knobs change nothing on
-    // it): the fit of each distinct netlist (the full netlist and the one option that varies, as
-    // the key) is computed once and reused; the fitter is deterministic and all strategies share
-    // one deadline
-    type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
-    let fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>> = Default::default();
+    let base = d;
+    let Shared { toggle_analysis, prefix_cache, fit_cache } = shared;
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
         let Strategy {
@@ -401,6 +478,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             cuts,
             cut_lambda,
             share,
+            order,
         } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
@@ -419,7 +497,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
             let mut tp = std::time::Instant::now();
             let mut lap = |what: &str| {
                 if dbg {
-                    eprintln!("pass {what}: {:.2} s", tp.elapsed().as_secs_f64());
+                    eprintln!("pass {what}: {:.2} s (order {order}, max_products {mp}, toggles {toggles}, enables {enables}, ties {ties}, cuts {cuts})", tp.elapsed().as_secs_f64());
                 }
                 tp = std::time::Instant::now();
             };
@@ -549,6 +627,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         if timing {
             eprintln!("pass absorb: {ta:.2} s, legalize: {:.2} s", tq.elapsed().as_secs_f64() - ta);
         }
+        // the placement order from the netlist the fitter gets (the passes add and merge cells)
+        order_cells(&mut d, order);
         if seed > 0 {
             shuffle(&mut d.cells, seed);
         }
@@ -594,7 +674,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         if std::env::var_os("ATF15XX_FLOW_TIMING").is_some() {
             let ((mh, mm), (ch, cm)) = crate::logic::memo_stats();
             eprintln!(
-                "timing: strategy {si}: passes {passes_s:.2} s, fit {:.2} s ({}); memo minimize {mh}/{} complement {ch}/{} (hits/calls, this thread)",
+                "timing: order {order} strategy {si}: passes {passes_s:.2} s, fit {:.2} s ({}); memo minimize {mh}/{} complement {ch}/{} (hits/calls, this thread)",
                 t_fit.elapsed().as_secs_f64(),
                 if fit.is_ok() { "ok" } else { "failed" },
                 mh + mm,
@@ -644,7 +724,7 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         tried.push(st);
         let was_pending = capacity_pending.contains(&st);
         capacity_pending.retain(|c| *c != st);
-        let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, .. } = st;
+        let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, order, .. } = st;
         if best.is_some()
             && !scan_all
             && (!wants_timing || (met && targets.goal == Goal::Area))
@@ -669,10 +749,19 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
+        // the other cell orders re-place the netlists the first order's passes produced, and
+        // run no pass of their own: their point is the placement, and so their cost stays
+        // that of the fits
+        if order > 0 {
+            let key = (st.mp, st.toggles, st.enables, st.ties, st.cuts, st.cut_lambda);
+            if !prefix_cache.lock().expect("prefix cache").get(&key).is_some_and(|s| s.get().is_some()) {
+                continue;
+            }
+        }
         let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit } = run(st, si)?;
         if si == 0 {
             tt2 = t.clone();
-            if let (Some(t), Some(dir)) = (&t, &so.debug_dir) {
+            if let (Some(t), Some(dir), 0) = (&t, &so.debug_dir, order) {
                 // written before fitting, so that a failed fit can be inspected (and given to the
                 // vendor fitter: <top>.vendor-cmd is its command line)
                 let _ = std::fs::create_dir_all(dir);
@@ -689,7 +778,8 @@ pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOption
                     eprintln!("strategy {si}: fits, {used} macrocells, fmax {f:.1} MHz ({st:?})");
                 }
                 let desc = format!(
-                    "strategy {si} (ties {ties}, enables {enables}, spread {spread}, seed {seed}{}{}{}): {}",
+                    "strategy {si} (ties {ties}, enables {enables}, spread {spread}, seed {seed}{}{}{}{}): {}",
+                    ["", ", names' order", ", reversed order"][order as usize],
                     if toggles { "" } else { ", no toggles" },
                     if special_foldback { ", foldback signals" } else { "" },
                     if fold_one_level { " (one level)" } else { "" },
@@ -777,6 +867,22 @@ pub fn vendor_cmd(top: &str, dev: &atf15xx_arch::Device, opts: &Options) -> Stri
         }
     }
     a.join(" ") + "\n"
+}
+
+/// The flow's cell order `variant` (spec F9.12, [`Strategy::order`]); test hook
+/// `ATF15XX_CELL_ORDER=netlist` keeps the order as given (the flow before 2026-11-30).
+fn order_cells(d: &mut Design, variant: u8) {
+    if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") {
+        return;
+    }
+    match variant {
+        1 => crate::order::natural_order(d),
+        2 => {
+            crate::order::structural_order(d);
+            d.cells.reverse();
+        }
+        _ => crate::order::structural_order(d),
+    }
 }
 
 /// Deterministic shuffle for placement restarts (seeded ChaCha8: reproducible across versions).

@@ -350,6 +350,13 @@ equivalent to their `.tt2`.
 
 ## Open issues
 
+- **`latchsr`: formal check ends in a Yosys ERROR** (found 2026-12-01, on `main` 71c61d9 and on
+  branch `order-indep` alike; PROVEN on 2026-11-29): `write_aiger` stops with "Design contains
+  'x' or 'z' bits" (`formal.log`), so the guarantee falls back to SIMULATED. Neither `gold.v` nor
+  `gate.v` contains an x or z constant: they appear in Yosys's processing of the latches in
+  `formal.ys`. To do: find the change since 2026-11-29 (Yosys flow, `atf15xx-sim verilog`, or
+  the formal script) and add `latchsr` to a test that requires PROVEN.
+
 - **Register power-up value** (0 vs `Invert`/`reset` fuse): inferred; needs a silicon power-on test
   (a JED with `Invert` = 1 registers on pins, read right after power-on). Until then, a design
   that relies on power-up state should be checked under both `--power-up 0` and `--power-up fuse`.

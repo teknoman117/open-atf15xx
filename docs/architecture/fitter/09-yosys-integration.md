@@ -502,3 +502,63 @@ Regression design: `atf15xx-yosys/tests/designs/cmpwide.v` (20 bits, both TQFP10
 PROVEN). fmax is lower than the flat cover's where that fitted (two logic levels: 35–43 MHz vs
 38–55 MHz); a timing target (`fmax` / `--fmax`) makes `better` prefer the faster fit.
 
+
+## F9.12 The flow's cell order (2026-11-30)
+
+The fitter places in cell order: unconstrained outputs fill the blocks in that order (the
+vendor's lowest-block-first, the first strategy) or are spread by fan-in with ties in that order,
+and buried cells follow it. A block holds at most 40 distinct UIM inputs, so which cells come
+together decides whether a strategy fits and how fast the fit is. The order the importer produces
+is the string order of Yosys's cell names, and those carry Yosys's generated numbers
+(`$auto$ff.cc:337:slice$88`): another Yosys version, the plugin's second mapping in one session,
+or any change upstream in the script renumbers them, and a counter whose numbers cross 99 → 100
+arrives as bits 12…63, 0…11. Measured (log 05, 2026-11-30): the same `counter64` netlist with only
+its register names changed fitted in 65 macrocells at 100 MHz, in 67 at 38.5–55.6 MHz, or not at
+all; over 140 builds, 136 JEDs changed with the incoming order and 45 changed macrocells or fmax.
+
+**Rule.** The flow's search (`atf15xx_fit::search`) makes the result a function of the netlist's
+structure and names only:
+1. On entry the cells are put into the structural order (below); the netlist passes run on it.
+2. The strategies (F7.4, F9.9) run once per **placement order**, each a full search over the
+   same netlist passes: (0) the structural order, (1) the natural order of the names (`q2`
+   before `q10`), (2) the structural order reversed. The best fit of the three is kept, ranked as
+   each search ranks its strategies (F8.7). The orders share the fit time (`--fit-time`, from the
+   start of the search); a later order starts only within it.
+3. The later orders re-place the netlists the first order's passes produced and run no netlist
+   pass of their own: a strategy whose passes the first order did not compute is skipped there.
+   Their point is the placement, and their cost stays that of the fits.
+4. The strategies with a seed shuffle the order they run in (seeded, so still deterministic).
+
+The `.tt2` path (`fit`, `fit150x`) keeps the file's order: there the order is the source's, and
+the vendor's fits follow it (F6).
+
+**The structural order.** A chain: the first cell is the one with the fewest inputs; each next
+cell is the one that adds the fewest signals not read by the last 16 cells of the chain (a
+block's macrocells), then the one that shares the most with them, then the one with the fewest
+inputs; the natural order of the names decides only between cells equal in all of these. Inputs
+are all signals a cell's functions read (data, clock, enable, reset, preset, OE). On a counter the
+chain is the bit order (bit i+1 adds one signal, bit i).
+
+**The cut mapper's signal ids** (`cuts::map_cuts`, F4.2a) are numbered in the signals' own order,
+not in the order the cells first read them: the cuts kept at the per-node cap tie on their ids,
+so with ids in cell order its result and its time depended on the cell order (a 24-bit compare:
+0.8 s in Yosys's order, 19.5 s in the structural one; 2.7 s in both now).
+
+**Measured** (log 05; pinned Yosys 0.71; the 18 regression builds and the E5 benchmark's 61 area
+and 61 density builds, against `main` before the change):
+* every build gives the same JED in three incoming orders (the given one and two shuffles);
+* 28 better, 5 with one macrocell more but faster, 103 the same, **4 worse**: `cmp8` on the
+  ATF1504AS (area and density, 21 macrocells instead of 20), `acc24` on the ATF1508AS (density, 65
+  instead of 63), `acc16` on the ATF1508AS (area, 44 macrocells at 9.7 MHz instead of 21.3). Each
+  of the four also changed with the incoming order before (`main`'s three orders: 20/22/21,
+  63/63/65, 21.3/21.3/9.7 MHz): the old figure was that order's luck;
+* build time ×1.4 (area), ×1.6 (density), ×1.3 (regression builds); the largest single
+  increase 0.6 → 4.3 s.
+
+**Checks.**
+* `atf15xx-yosys/tests/order.rs`: a 32-bit counter netlist with its flip-flops numbered from 88
+  and from 1618 gives the same fuses (it fails with the netlist order).
+* Test hooks (environment): `ATF15XX_SHUFFLE_CELLS=<seed>` shuffles the cells on entry to the
+  search (another order, as another Yosys run might give); `ATF15XX_CELL_ORDER=netlist` keeps
+  the given order and runs one placement order (the flow before 2026-11-30, apart from the cut
+  mapper's ids), for comparisons.

@@ -1038,3 +1038,23 @@ has the option, and the plugin's build reads the installed headers to choose bet
 the new way Yosys stores names. The container stayed, as a convenience rather than the only way
 in: one `docker build` makes an image with the pinned Yosys, the tools and the plugin, and in it
 the flow gives the same fuses as before, byte for byte.
+
+## Chapter 32: The order lottery (2026-11-30 – 2026-12-01)
+
+A puzzle from two Yosys versions: with the older one the plugin fitted a 64-bit counter in 65
+macrocells at 100 MHz, the command line in 67 at 55.6, from netlists that were identical except
+for Yosys's internal serial numbers. The plugin runs two mappings in one session, so its numbers
+had four digits; the command line's ran from 88 to 151, and sorted as text, 100 sorts before 88.
+The counter's bits reached the fitter as 12…63, then 0…11, and a placer that fills blocks in the
+order it is handed cells packed the wrong bits together.
+
+Renaming nothing but the registers of one netlist gave 65 macrocells at 100 MHz, 67 at 38.5, or
+no fit at all. Over 140 builds, 136 changed with the order. The fitter had been playing a
+lottery, and Yosys's numbering bought the tickets.
+
+The fix makes the order the netlist's own: a chain that puts cells reading the same signals
+together (on a counter, bit order), with names only to break ties, and three such orders
+searched, the best kept. Every build is now the same whatever Yosys numbers. The surprise came
+on the way: one netlist pass, the cut mapper, took 19.5 seconds in one order and 0.8 in
+another, because it numbered signals in the order it met them. Some old results were
+lucky draws, and four builds lose their luck.

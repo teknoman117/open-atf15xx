@@ -165,7 +165,8 @@ Strategies: the flow fits with a sequence of strategies and keeps the first that
 * collapse ties (a node becoming a cascade neighbour) allowed or not;
 * unconstrained output pins spread over the blocks by fan-in, or left to the fitter;
 * `max_products` 5 (no cascades);
-* shuffled cell orders (8 seeds).
+* shuffled cell orders (8 seeds) of the structural cell order (F9.12), in which every strategy
+  gets the cells.
 
 Dense designs (more cells than macrocells) first try the fitter's vendor-style collapse of
 combinatorial nodes (the flow's own collapse markers are cleared for it), whose wider sums are

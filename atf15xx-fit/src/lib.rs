@@ -14,6 +14,7 @@ pub mod jed;
 pub mod logic;
 pub mod netlist;
 pub mod opt;
+pub mod order;
 pub mod report;
 pub mod search;
 pub mod tt2out;

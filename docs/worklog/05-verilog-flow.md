@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-01** (branch `order-indep`, not merged): a fit no longer depends on the order Yosys
+lists its cells in (spec F9.12): 140 of 140 builds give the same JED in every incoming order.
+Against `main`: 28 better, 5 one macrocell more but faster, 103 the same, 4 worse; build time
+×1.4 (area). Journal 2026-12-01.
+
 **2026-11-30**: every build also writes the fitted implementation (`<top>.fitted.v`; plugin
 `-write-back`); the accumulators of the benchmark build in seconds (`acc32` 172 s → 8 s, results
 unchanged). Journal.
@@ -195,6 +200,49 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-01** (branch `order-indep`) — **Order-independent placement (spec F9.12).**
+  Implementation: `atf15xx_fit::order` (`structural_order`: a chain by shared inputs over a
+  16-cell window, names only on exact ties; `natural_order`); `search` orders the cells on entry,
+  then runs the strategies once per placement order (structural, names', structural reversed)
+  on shared netlist passes and keeps the best; the later orders run no netlist pass of their own.
+  The cut mapper numbers its signals in their own order (its result and time depended on the
+  cell order). Test hooks `ATF15XX_SHUFFLE_CELLS=<seed>`, `ATF15XX_CELL_ORDER=netlist`; test
+  `atf15xx-yosys/tests/order.rs` (fails with the netlist order).
+  Measured in the dev image (pinned Yosys 0.71; the 18 regression builds and the E5 benchmark's
+  61 area and 61 density builds; each with the given order and two shuffles):
+  ```
+  for s in "" 1 2; do ATF15XX_SHUFFLE_CELLS=$s atf15xx-tool build D.v -d PART -o out$s; done   # one JED
+  ATF15XX_CELL_ORDER=netlist atf15xx-tool build D.v -d PART -o old                              # main's order
+  ```
+  * `main`: 136 of 140 JEDs change with the incoming order, 45 change macrocells or fmax, one
+    (`acc24` 1504 area) does not fit in one order. Branch: 0 of 140 change.
+  * Against `main`'s figures: 28 better, 5 one macrocell more but faster (`cmpreg` 1504,
+    `cmpwide` 1508, `cmp6` 1504, `cmp8` 1502, `cmp20` 1508), 103 the same, **4 worse**: `cmp8`
+    1504 area and density (21 macrocells, was 20), `acc24` 1508 density (65, was 63), `acc16`
+    1508 area (44 at 9.7 MHz, was 21.3). All four varied with the order on `main` too (its three
+    orders: 20/22/21, 63/63/65, 21.3/21.3/9.7 MHz).
+  * Build time: area ×1.4, density ×1.6, regression ×1.3; largest single increase `mux24` 1502
+    area 0.6 → 4.3 s.
+  * Proofs: 10 changed fits (counter64, cmpwide, mux16, cmp24, mux24, add8, cmp16, acc16, cmp22,
+    cmp10) PROVEN (`equiv.py --budget 60`). Verilog corpus (`tools/flow/corpus.py -j 6`, dev
+    image) against `main` the same day: 40 of 40 fit as before, one changed: `cmpwide` 1508 61 →
+    62 macrocells (faster; the vendor does not fit it); all PROVEN except `latchsr` ×3, whose
+    formal check ends in a Yosys ERROR on `main` too (log 04, open issue).
+  * `cargo test --release --workspace`: 92 passed.
+  Dead ends, in order:
+  1. The structural order alone (one order): order-independent, but 17 better / 10 worse.
+  2. Seven orders, each a full search, best of a few (offline): `chain16` + names' + reversed left
+     2 worse; the window size (4, 8, 16, 32) mattered little; a "nodes last" order did not
+     recover `acc24`; a "start from the widest cell" variant was a no-op (the first pick has no
+     shared inputs, so the narrowest wins anyway).
+  3. The other orders only as alternatives of the best strategy (cheap): 25 better, 6 worse; the
+     wins of the other orders come from other strategies.
+  4. Each order also before the netlist passes: 35 better / 2 worse, but ×2.5–3 time (a
+     collapse pass of 20 s on `cmp24` 1508).
+  5. Shared passes: ×1.7, still 22 s on `cmp24` 1508 area: the cut mapper (max_products 30) took
+     19.5 s in the structural order, 0.8 s in Yosys's, because it numbered signals in cell
+     order. Numbered in their own order: 2.7 s in both, build 22.4 → 6.0 s.
 
 * **2026-11-30** (branch `inv-yosys069`) — **Why the plugin's `counter64` fit was better with
   Yosys 0.69 (65 macrocells, 100 MHz, against the CLI's 67, 55.6 MHz): cell order.** The two

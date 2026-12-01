@@ -224,6 +224,15 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
     // fanins (signal ids) of every cell's data, and the nodes forced to stay: those any special
     // function reads
     let n_cells = d.cells.len();
+    // the ids in the signals' own order, not in the cells' (the cuts kept at the per-node cap tie
+    // on their ids: with ids in cell order the result and the time depended on the order Yosys
+    // listed the cells, 0.8 s or 20 s on a 24-bit compare; spec F9.12)
+    let mut all: Vec<Signal> = d.cells.iter().flat_map(|c| c.data.signals()).collect();
+    all.sort();
+    all.dedup();
+    for s in &all {
+        id(s, &mut ids, &mut sigs);
+    }
     let mut fanins: Vec<Vec<u32>> = vec![vec![]; n_cells];
     let mut forced: BTreeSet<usize> = BTreeSet::new();
     let mut fanout: Vec<usize> = vec![0; n_cells];
