@@ -215,6 +215,18 @@ is green.
   The finding is the order sensitivity: a fit depends on incidental cell order, which Yosys's
   numbering decides. Open: make it independent and keep the better of orders (e.g. the natural
   and Yosys's order as strategy variants, the best kept, never worse than either).
+  **Follow-up: the sensitivity is our fitter's, whatever the Yosys version.** Only the 64 register
+  cells of the 0.71 word netlist (pinned image, `.scratch/natreg/base/reg-counter64-…`) renamed to
+  impose an order (`.scratch/inv/perm.py IN OUT rot:K|rev|rand:S`), fitted by `fit-json --map
+  words` with an empty `PATH` (no Yosys): bit order 65 at 100 MHz (strategy 0); rotated by 12 (the
+  0.69 CLI's order) 67 at 55.6 (strategy 3); rotated by 16 or 48, 65 at 100; by 32, or reversed,
+  65 at 55.6; six random orders: five 67 at 38.5–55.6 (strategies 3–23), one **no fit** (UIM
+  routing, block D, 64 inputs). Under 0.71 the register cells are `slice$17…80` (two digits, bit
+  order), which is why neither 0.71 path was hit. Vendor (`vendor_oracle.sh` on our `.tt2` of the
+  0.69 builds, 2026-11-30): `counter64` on the 1508 PLCC84 does not fit (`Grouping fail`, pass 2
+  `INTERNAL ERROR`, exit 7; the same as the 2026-11-29 corpus run on both packages); `blink` fits
+  in 28 macrocells but FAILs against `blink.v` (counterexample at step 1, also with `--power-up
+  fuse`: the LED `Invert` defect, logs 04 and 06); ours 32, PROVEN.
 
 * **2026-11-30** (branch `build-docs`) — **Yosys before 0.71 works again; one `docker build`.**
   Building with the host's Yosys 0.69 (the user: the build instructions must not presume Docker)
