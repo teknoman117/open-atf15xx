@@ -497,7 +497,7 @@ def calibrate(work, regs, gold_bits, gate_idx, named):
     col = lambda i: ''.join(r[i] for r in rows)
     inv = lambda s: s.translate(str.maketrans('01', '10'))
     classes, used_t, report = [], set(), []
-    g_unmatched, conflicts = [], 0
+    g_unmatched, conflicts, diverged = [], 0, []
     for gi, name, bit, w in gold_bits:
         gs = col(gi)
         ts = []
@@ -509,6 +509,12 @@ def calibrate(work, regs, gold_bits, gate_idx, named):
                 ts.append((ti, 1))
             else:
                 conflicts += 1
+                # neither the same nor the complement: the register differs from its namesake in
+                # the source during the calibration run, a functional difference unless the
+                # names are wrong
+                first = lambda ref: next((k for k, (x, y) in enumerate(zip(ref, t)) if x != y), len(t))
+                step = max(first(gs) if pol in (None, 0) else -1, first(inv(gs)) if pol in (None, 1) else -1)
+                diverged.append('%s at step %d' % (gold_bit_name(name, bit, w, 'v') or name, step))
         if ts:
             classes.append((gi, ts))
             used_t.update(t for t, _ in ts)
@@ -536,6 +542,8 @@ def calibrate(work, regs, gold_bits, gate_idx, named):
     report = ('%d source register bits, %d JED registers: %d classes (%d by name), %d source bits and %d JED '
               'registers unmatched, %d name conflicts' % (len(gold_bits), len(gate_idx), len(classes), len(named),
                                                          len(still), len(t_left), conflicts))
+    if diverged:
+        report += ' (registers that diverge from the source in the calibration run: %s)' % ', '.join(diverged)
     return (classes if complete else []), report + ('' if complete else ' -> injection disabled')
 
 

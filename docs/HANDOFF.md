@@ -298,6 +298,11 @@ LUT candidates and the retry of failed fits (§7).
    functional model: `<top>.fitted.v` from every build, `synth_atf15xx -write-back` in the
    plugin; a `$__ATF15XX_MC` cell type that `stat` would count is not done).
 
+7. **Placement order sensitivity** (found 2026-11-30, log 05): the same netlist fits differently
+   depending on the order of its cells, which follows the string order of Yosys's generated names
+   (`counter64` on Yosys 0.69: 65 or 67 macrocells). A natural name order alone is no net gain;
+   next: try orders as strategy variants and keep the best.
+
 Blocked, not for an agent to start alone:
 * Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD
   `atf15xx` PLD driver — each only with the user's go-ahead.

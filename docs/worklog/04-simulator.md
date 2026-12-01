@@ -196,6 +196,21 @@ equivalent to their `.tt2`.
 
 ## Journal
 
+- **2026-11-30** (branch `inv-yosys069`) — **The "blink register conflict" with Yosys 0.69 was the
+  test, not the harness or the names.** `run_tests.sh` broke a macrocell by number (`--mc 63`),
+  which holds `counter26` in the 0.71 fit (a fault only reachable ~2^26 cycles from power-up,
+  which state injection finds) but `counter12` in the 0.69 fit (placement differs). The broken
+  `counter12` and the `counter13` it carries into diverge from the source during the calibration
+  run (steps 12282 and 12314), `vcompare` counted them as "name conflicts" and disabled injection,
+  and the outputs (`leds = ~counter[27:24]`) only differ after ~2^24 cycles: BOUNDED 40 +
+  SIMULATED within 60 s instead of FAIL. The unbroken 0.69 `blink` has 0 conflicts (28 classes,
+  injection on) and its map's names are right (simulated). Fixes: `make_broken.py --name REG
+  --map MAP.json` breaks a register by its name (the test now breaks `counter26` and `top2`,
+  whatever the placement); on the 0.69 build it then FAILs from an injected state after 6
+  injections, as designed. `vcompare` now names the registers that diverge from the source in
+  the calibration run and the step (`registers that diverge …: counter12 at step 12282, …`)
+  instead of only counting conflicts.
+
 - **2026-11-30** (branch `retire-wrappers`) — The harness without its image. `tools/sim/run.sh`
   and the sim image are retired: the tools run on the host's Yosys and iverilog or Verilator, or
   in the dev image (root `Dockerfile`, target `dev`, the same pinned versions as before:

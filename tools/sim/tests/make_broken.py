@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make a deliberately broken JED: drop one literal from one product term of a chosen macrocell.
 
-  python3 tools/sim/tests/make_broken.py IN.jed --device D --mc N -o OUT.jed [--seed S]
+  python3 tools/sim/tests/make_broken.py IN.jed --device D (--mc N | --name REG --map MAP.json) -o OUT.jed [--seed S]
 
 Flips the fuses of macrocell N's five PT rows one at a time and keeps the first flip (in seeded
 random order) whose decoded equations differ from the original in exactly one product term of
@@ -43,10 +43,22 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('jed')
     ap.add_argument('--device', required=True)
-    ap.add_argument('--mc', type=int, required=True)
+    sel = ap.add_mutually_exclusive_group(required=True)
+    sel.add_argument('--mc', type=int, help='the macrocell to break')
+    sel.add_argument('--name', help="the register to break, by its name in the fit's map (--map): the same "
+                                    'register whatever the placement')
+    ap.add_argument('--map', help="the fit's <top>.map.json (with --name)")
     ap.add_argument('-o', '--output', required=True)
     ap.add_argument('--seed', type=int, default=1)
     a = ap.parse_args()
+    if a.name is not None:
+        if not a.map:
+            ap.error('--name needs --map')
+        import json
+        cells = [c for c in json.load(open(a.map))['cells'] if c['name'] == a.name]
+        if len(cells) != 1:
+            ap.error('%s: %d cells named %s in %s' % (a.jed, len(cells), a.name, a.map))
+        a.mc = cells[0]['mc']
     eq0 = subprocess.run([sim_bin(), 'equations', a.jed, '-d', a.device], capture_output=True, text=True, check=True).stdout
     base = pts_of(eq0, a.mc)
     bits = mutate.read_bits(a.jed)

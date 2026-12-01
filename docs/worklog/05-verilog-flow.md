@@ -196,6 +196,26 @@ is green.
 
 ## Journal
 
+* **2026-11-30** (branch `inv-yosys069`) — **Why the plugin's `counter64` fit was better with
+  Yosys 0.69 (65 macrocells, 100 MHz, against the CLI's 67, 55.6 MHz): cell order.** The two
+  word-level netlists are the same structure; only Yosys's generated numbers differ (the plugin
+  runs both mappings in one session, so the counter is higher: `$auto$ff.cc:337:slice$1618…1681`
+  against the CLI's `slice$88…151`). The importer keeps cells in a `BTreeMap` (string order), so
+  the CLI's numbers, crossing 99 → 100, scramble the registers (`q12…q63`, then `q0…q11`) while the
+  plugin's (all four digits) keep bit order. The greedy placement follows that order: with the
+  scrambled one, strategy 0 fails UIM routing (block G, 48 inputs) and the search ends at
+  strategy 3 (no `vcollapse`): 67, 55.6 MHz; in bit order strategy 0 fits: 65, 100 MHz (the same
+  as both under 0.71). Fitting the two JSON netlists directly reproduces both results. Prototype,
+  not adopted: registers in the natural order of their names (`q2` before `q10`) gives 65 at
+  100 MHz for both under 0.69, but under the pinned 0.71 it is no net gain (18 regression builds:
+  8 JEDs change, figures only `cmpwide` 1508, 61 at 38.5 MHz → 62 at 55.6; E5 benchmark, 122
+  builds: 65 JEDs change; area better 4 (`add8` ×2, `add12`, `cmp16`: −1 macrocell each), worse 2
+  (`cmp20` 1508 +1 but faster, `acc16` 1508 slower); density better 3 (`acc16` 1504 −1, `cmp16`
+  −1, `add8` 1504 faster), worse 4 (`acc24` +2, `acc8` 1502 +1, `add16`, `add8` 1502 slower)).
+  The finding is the order sensitivity: a fit depends on incidental cell order, which Yosys's
+  numbering decides. Open: make it independent and keep the better of orders (e.g. the natural
+  and Yosys's order as strategy variants, the best kept, never worse than either).
+
 * **2026-11-30** (branch `build-docs`) — **Yosys before 0.71 works again; one `docker build`.**
   Building with the host's Yosys 0.69 (the user: the build instructions must not presume Docker)
   failed on every design: the canonical-names round trip (2026-11-29, spec F9.7) wrote

@@ -10,7 +10,8 @@
 #   * the user's blink.v (28-bit counter) from $PLD_XILINX (default ~/Projects/pld/cpld/xilinx),
 #     copied to .scratch/sim/tests/ (user designs are not committed);
 #   * broken variants made by tools/sim/tests/make_broken.py (one literal dropped from a product
-#     term of a high counter bit: wrong only in states ~2^60 / ~2^26 cycles from power-up);
+#     term of a high counter bit, chosen by name: wrong only in states ~2^60 / ~2^26 cycles from
+#     power-up, whichever macrocell the fit put it in);
 #   * the vendor-fitted user designs in .scratch/sim/real/ and .scratch/sim/vflow/ (made by
 #     tools/sim/run_designs.sh and the vendor fit of blink.v, see docs/worklog/04-simulator.md).
 # Exit status 1 if any check gives the wrong verdict or exceeds its budget.
@@ -26,8 +27,8 @@ C=$T/flow/counter64-ATF1508AS-PLCC84; BL=$T/flow/blink-ATF1508AS-PLCC84
     --only counter64 --device ATF1508AS-PLCC84 --extra tools/sim/tests/counter64.v=ATF1508AS-PLCC84 >/dev/null
 [ -f $BL/blink.jed ] || python3 tools/flow/corpus.py --stage build --out $T/flow \
     --only blink --device ATF1508AS-PLCC84 --extra $T/blink.v=ATF1508AS-PLCC84 >/dev/null
-[ -f $T/counter64_broken.jed ] || python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --mc 13 -o $T/counter64_broken.jed
-[ -f $T/blink_broken.jed ] || python3 tools/sim/tests/make_broken.py $BL/blink.jed --device P1508C84 --mc 63 -o $T/blink_broken.jed
+[ -f $T/counter64_broken.jed ] || python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --name top2 --map $C/counter64.map.json -o $T/counter64_broken.jed
+[ -f $T/blink_broken.jed ] || python3 tools/sim/tests/make_broken.py $BL/blink.jed --device P1508C84 --name counter26 --map $BL/blink.map.json -o $T/blink_broken.jed
 cp $C/counter64.map.json $T/counter64_broken.map.json; cp $BL/blink.map.json $T/blink_broken.map.json
 bad=0
 check() {   # NAME EXPECT(regex on the GUARANTEE/verdict line) TOOL ARGS...
