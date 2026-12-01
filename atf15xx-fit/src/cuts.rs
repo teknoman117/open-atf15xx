@@ -226,7 +226,7 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
     let n_cells = d.cells.len();
     // the ids in the signals' own order, not in the cells' (the cuts kept at the per-node cap tie
     // on their ids: with ids in cell order the result and the time depended on the order Yosys
-    // listed the cells, 0.8 s or 20 s on a 24-bit compare; spec F9.12)
+    // listed the cells, 0.8 s or 20 s on a 24-bit compare; spec F9.13)
     let mut all: Vec<Signal> = d.cells.iter().flat_map(|c| c.data.signals()).collect();
     all.sort();
     all.dedup();
@@ -352,6 +352,7 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
             + usize::from(c.ap.is_some())
             + usize::from(c.oe.is_some() && !single_pad(&c.oe))
     };
+    let isop_memo: std::cell::RefCell<HashMap<(usize, Tt), usize>> = Default::default();
     let cost_of = |i: usize, leaves: &[u32], native: bool| -> Option<usize> {
         let c = &d.cells[i];
         let pts = if native || leaves.len() > o.k {
@@ -366,8 +367,11 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
             if tt_zero(&t) || t == mask {
                 0
             } else {
-                let (f, g) = isop_sizes(&t, n);
-                f.len().min(g.len())
+                // the same functions recur (a compare's bit slices): their cover sizes once
+                *isop_memo.borrow_mut().entry((n, t)).or_insert_with_key(|(n, t)| {
+                    let (f, g) = isop_sizes(t, *n);
+                    f.len().min(g.len())
+                })
             }
         };
         mcs(pts + special_pts(i), limit_of(i) + special_pts(i))
@@ -402,8 +406,16 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
                     }
                 }
             }
-            next.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+            next.sort();
             next.dedup();
+            // by size, then by area flow (the node leaves' best cost shared among their
+            // readers; inputs and registers cost nothing), then the ids: the cuts kept at the cap
+            // are the cheaper ones of a size, not those with the smaller ids (spec F9.13)
+            let flow =
+                |c: &[u32]| -> f64 { c.iter().filter_map(|&l| is_node_id(l, &sigs)).map(|u| best_af[u] / fanout[u].max(1) as f64).sum() };
+            let mut keyed: Vec<(usize, f64, Vec<u32>)> = next.drain(..).map(|c| (c.len(), flow(&c), c)).collect();
+            keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+            next = keyed.into_iter().map(|(_, _, c)| c).collect();
             // too many partial cuts: the smallest and the largest (a few large cuts are what a
             // wide function needs to fill a macrocell and its helpers; the smallest keep the
             // cheap ones)
@@ -426,15 +438,44 @@ pub fn map_cuts(d: &mut Design, o: &CutOptions) -> CutReport {
                 }
             }
         }
-        for c in cands.iter_mut() {
+        // costs (a truth table and two covers each) only where they can matter: a cut's area flow
+        // is its cost's weight (at least 1) plus its leaves' share, known beforehand; in the order
+        // of that bound, once `per_node` cuts have a cost and the next bound exceeds the largest
+        // of their area flows, no other cut can be among the kept ones (the result is that of
+        // costing every cut; the native cut is always costed, it is the fallback)
+        let leaf_flow: Vec<f64> = cands
+            .iter()
+            .map(|c| c.leaves.iter().filter_map(|&l| is_node_id(l, &sigs)).map(|u| best_af[u] / fanout[u].max(1) as f64).sum())
+            .collect();
+        let mut by_bound: Vec<usize> = (0..cands.len()).collect();
+        by_bound.sort_by(|&a, &b| leaf_flow[a].total_cmp(&leaf_flow[b]).then(a.cmp(&b)));
+        let mut finite: Vec<f64> = vec![];
+        let mut costed = vec![false; cands.len()];
+        for &k in std::iter::once(&0usize).chain(by_bound.iter()) {
+            if costed[k] {
+                continue;
+            }
+            if k != 0 && finite.len() >= o.per_node {
+                finite.sort_by(|a, b| a.total_cmp(b));
+                if 1.0 + leaf_flow[k] > finite[o.per_node - 1] {
+                    break;
+                }
+            }
+            costed[k] = true;
+            let c = &mut cands[k];
             c.cost = cost_of(v, &c.leaves, c.native);
             c.af = match c.cost {
                 None => f64::INFINITY,
-                Some(m) => {
-                    weigh(m)
-                        + c.leaves.iter().filter_map(|&l| is_node_id(l, &sigs)).map(|u| best_af[u] / fanout[u].max(1) as f64).sum::<f64>()
-                }
+                Some(m) => weigh(m) + leaf_flow[k],
             };
+            if c.af.is_finite() {
+                finite.push(c.af);
+            }
+        }
+        for (k, c) in cands.iter_mut().enumerate() {
+            if !costed[k] {
+                c.af = f64::INFINITY;
+            }
         }
         cands.sort_by(|a, b| a.af.partial_cmp(&b.af).unwrap().then(a.leaves.len().cmp(&b.leaves.len())));
         // keep the native cut whatever its rank: the fallback

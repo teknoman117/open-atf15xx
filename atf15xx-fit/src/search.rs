@@ -208,7 +208,7 @@ struct Strategy {
     /// Wide cells above PT-free input registers, whose macrocells lend their PTs to the chain
     /// (`Options::share_helpers`).
     share: bool,
-    /// The cell order the fitter places in (spec F9.12): 0 the structural chain, 1 the natural
+    /// The cell order the fitter places in (spec F9.13): 0 the structural chain, 1 the natural
     /// order of the names, 2 the chain reversed; each independent of the netlist's order.
     order: u8,
 }
@@ -220,11 +220,11 @@ pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Repo
     Ok(atf15xx_sim::timing::analyse(&m, &p, atf15xx_sim::timing::Vccio::V5))
 }
 
-/// Fit `d` with the strategies of spec F7.4/F9.9 in each of the flow's cell orders (spec F9.12)
+/// Fit `d` with the strategies of spec F7.4/F9.9 in each of the flow's cell orders (spec F9.13)
 /// and keep the best (spec F8.7).
 pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
     // test hook: the cells in another order, as another Yosys run might number them; with it
-    // set, a fit should change nothing (spec F9.12)
+    // set, a fit should change nothing (spec F9.13)
     if let Some(seed) = std::env::var("ATF15XX_SHUFFLE_CELLS").ok().and_then(|v| v.parse().ok()) {
         shuffle(&mut d.cells, seed);
     }
@@ -246,19 +246,23 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     let mut best: Option<((bool, f64, f64, f64), Found)> = None;
     let mut first_err = None;
     let shared = Shared::default();
-    // a test hook keeping the netlist's order has only that one order
-    let orders = if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") { 1 } else { 3 };
-    for order in 0..orders {
-        // the orders share the fit time; a later order starts only within it
-        if order > 0 && t0.elapsed().as_secs() >= so.fit_time {
-            if let Some((_, f)) = best.as_mut() {
-                f.warnings.push(format!("fit time budget of {} s used up after {order} of 3 cell orders (--fit-time)", so.fit_time));
-            }
-            break;
-        }
-        // (the netlist passes run once, on the structural order, and the orders share them:
-        // passes per order cost ×2.5–3 build time for little gain, log 05)
-        match search_in_order(dev, &d, opts, so, order, t0, &shared) {
+    // a test hook keeping the netlist's order has only that one order; ATF15XX_ORDERS (test
+    // hook) lists the orders to run, e.g. `0,2`
+    let orders: Vec<u8> = if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") {
+        vec![0]
+    } else if let Ok(v) = std::env::var("ATF15XX_ORDERS") {
+        v.split(',').filter_map(|x| x.trim().parse().ok()).filter(|&x: &u8| x < 3).collect()
+    } else {
+        vec![0, 1, 2]
+    };
+    // the orders' searches run side by side (each a pure function of the netlist and its order;
+    // the netlist passes run once, on the structural order, and the orders share them: passes
+    // per order cost ×2.5–3 build time for little gain, log 05)
+    use rayon::prelude::*;
+    let found: Vec<Result<Found, String>> =
+        orders.into_par_iter().map(|order| search_in_order(dev, &d, opts, so, order, t0, &shared)).collect();
+    for f in found {
+        match f {
             Ok(f) => {
                 let k = rank(&f.result)?;
                 if best.as_ref().map_or(true, |(b, _)| k > *b) {
@@ -279,13 +283,13 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
 type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
 
-/// What the cell orders' searches share (spec F9.11, F9.12): every order starts from the same
+/// What the cell orders' searches share (spec F9.11, F9.13): every order starts from the same
 /// netlist, so the netlist passes and the fits of equal netlists are computed once.
 #[derive(Default)]
 struct Shared {
     /// Toggle recovery's analysis does not depend on max_products: once per search, on the
     /// netlist every pass starts from.
-    toggle_analysis: std::cell::OnceCell<Vec<Option<opt::ToggleCand>>>,
+    toggle_analysis: std::sync::OnceLock<Vec<Option<opt::ToggleCand>>>,
     /// The netlist passes up to the split, by the knobs they depend on.
     prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8), Prefix>>,
     /// Different strategies often hand the fitter the same netlist (their knobs change nothing
@@ -537,9 +541,10 @@ fn search_in_order(
                     recover: env("ATF_CUTS_RECOVER").and_then(|v| v.parse().ok()).unwrap_or(2),
                     ..Default::default()
                 };
+                let tcut = std::time::Instant::now();
                 let r = crate::cuts::map_cuts(&mut d, &co);
                 if dbg {
-                    eprintln!("cuts: {r:?}");
+                    eprintln!("cuts: {r:?} ({:.2} s)", tcut.elapsed().as_secs_f64());
                 }
                 log.push(format!("cut mapping: {} of {} nodes kept", r.nodes_after, r.nodes_before));
                 // what the cuts leave, the greedy inlining may still merge
@@ -749,15 +754,6 @@ fn search_in_order(
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
-        // the other cell orders re-place the netlists the first order's passes produced, and
-        // run no pass of their own: their point is the placement, and so their cost stays
-        // that of the fits
-        if order > 0 {
-            let key = (st.mp, st.toggles, st.enables, st.ties, st.cuts, st.cut_lambda);
-            if !prefix_cache.lock().expect("prefix cache").get(&key).is_some_and(|s| s.get().is_some()) {
-                continue;
-            }
-        }
         let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit } = run(st, si)?;
         if si == 0 {
             tt2 = t.clone();
@@ -869,7 +865,7 @@ pub fn vendor_cmd(top: &str, dev: &atf15xx_arch::Device, opts: &Options) -> Stri
     a.join(" ") + "\n"
 }
 
-/// The flow's cell order `variant` (spec F9.12, [`Strategy::order`]); test hook
+/// The flow's cell order `variant` (spec F9.13, [`Strategy::order`]); test hook
 /// `ATF15XX_CELL_ORDER=netlist` keeps the order as given (the flow before 2026-11-30).
 fn order_cells(d: &mut Design, variant: u8) {
     if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") {

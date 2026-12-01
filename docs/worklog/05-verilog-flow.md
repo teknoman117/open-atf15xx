@@ -3,9 +3,10 @@
 ## Status
 
 **2026-12-01** (branch `order-indep`, not merged): a fit no longer depends on the order Yosys
-lists its cells in (spec F9.12): 140 of 140 builds give the same JED in every incoming order.
-Against `main`: 28 better, 5 one macrocell more but faster, 103 the same, 4 worse; build time
-×1.4 (area). Journal 2026-12-01.
+lists its cells in (spec F9.13): 140 of 140 builds give the same JED in every incoming order.
+Against `main`: 29 better, 2 one macrocell more but faster, 107 the same, 2 worse; wall time
+one build at a time ×0.96 (area), ×1.08 (density), CPU ×2.1–2.4. Journal 2026-12-01 (two
+entries).
 
 **2026-11-30**: every build also writes the fitted implementation (`<top>.fitted.v`; plugin
 `-write-back`); the accumulators of the benchmark build in seconds (`acc32` 172 s → 8 s, results
@@ -201,7 +202,49 @@ is green.
 
 ## Journal
 
-* **2026-12-01** (branch `order-indep`) — **Order-independent placement (spec F9.12).**
+* **2026-12-01** (branch `order-indep`, second round; the user: "win back the builds and the
+  build time") — **Two of the four builds won back; wall time back to `main`'s.**
+  Changes (spec F9.13): the three placement orders' searches run side by side (rayon) on shared
+  netlist passes and a shared fit cache (the rule that later orders skip passes the first had
+  not computed is gone: in parallel it would depend on timing); the cut mapper keeps, at its
+  per-node cap, the equal-size cuts with the smaller area flow (was: the smaller ids) and costs
+  a cut only while it can still be kept (exact; cover sizes cached by truth table); the greedy
+  inlining computes a node's complement only for negated readers and rejects, unminimised, a
+  substitution of more than 64 × the reader's product limit.
+  Measured in the dev image, one build at a time (`JOBS=1`; the 140 builds):
+  ```
+  docker run --rm -e JOBS=1 -u "$(id -u):$(id -g)" -v "$PWD":/work -w /work open-atf150x-dev \
+      bash .scratch/cfg.sh NAME main:X=1 new:X=1      # (scratch script: main's and this build)
+  ```
+  * 29 better, 2 one macrocell more but faster (`cmpreg` 1504, `cmp6` 1504), 107 the same,
+    **2 worse**: `acc16` 1508 area (44 at 9.7 MHz, was 21.3), `acc24` 1508 density (65, was 63).
+    `cmp8` 1504 (area and density) won back by the cut mapper's area-flow ties.
+  * Wall time ×0.96 (area), ×1.08 (density), ×0.76 (regression builds); CPU ×2.07, ×2.40,
+    ×2.10. Largest single increases `mux24` 1502 area 0.6 → 1.5 s (the structural entry order:
+    Yosys's order 0.6 s), `acc32` 1508 area 8.9 → 21.7 s (the structural placement order alone
+    21.8 s, the others 10–11 s); largest decreases `par24` (1504 and 1502, area
+    and density) 4.0–4.7 → 1.1–1.6 s; `cmp20` 1504 area 8.3 → 4.8 s (the inlining bound: one
+    substitution of 37,620 products had cost 19 s).
+  * Every build the same JED in three incoming orders and equal to the timed run's (cfg with
+    shuffles); 12 changed fits PROVEN (`equiv.py --budget 60`: counter64, cmpwide ×2, mux16,
+    cmp20 ×2, cmp8, acc16 1504, cmp16, add12, cmp22, acc32); Verilog corpus against `main`: 3
+    fewer macrocells (`cmpreg` ×2 18 → 17, `cmpwide` 1504 54 → 52), the rest the same;
+    `ATF_COLLAPSE_CHECK` on the 140 builds: no rejected substitution would have fitted;
+    `cargo test --release --workspace` 92 passed.
+  * Each placement order alone: about `main`'s CPU, 4–6 worse; any two: 2–3 worse; all three: 2.
+  Dead ends: more cuts per node (`per_node` 16, 32: ×1.4, ×3.1 time, the same two worse);
+  natural or topological (logic-level) entry orders for the netlist passes (no better, as slow);
+  orders with registers first and nodes last (acc16 47–49); 32 shuffle seeds (acc24 no
+  better); one-product cells into cascade helpers' macrocells first (no change). The two left
+  need placement that hosts cascade helpers and foldbacks on macrocells other cells already use
+  (`atf15xx-sim stats`: one more foldback-only macrocell and one more cascade than `main`'s
+  lucky order); the inlining pass's ×2.4 slowdown on `mux24` comes from the structural entry
+  order handing the passes netlists that fail slower.
+  Measurement pitfall: builds run 4 at a time each spawn 3 searches, oversubscribing the 32
+  cores (one 20-bit compare: 5 s alone, 40 s in the batch); and `ATF_COLLAPSE_CHECK` minimises
+  what the bound skips, so its runs are not timings.
+
+* **2026-12-01** (branch `order-indep`) — **Order-independent placement (spec F9.13).**
   Implementation: `atf15xx_fit::order` (`structural_order`: a chain by shared inputs over a
   16-cell window, names only on exact ties; `natural_order`); `search` orders the cells on entry,
   then runs the strategies once per placement order (structural, names', structural reversed)

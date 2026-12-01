@@ -503,7 +503,7 @@ PROVEN). fmax is lower than the flat cover's where that fitted (two logic levels
 38–55 MHz); a timing target (`fmax` / `--fmax`) makes `better` prefer the faster fit.
 
 
-## F9.12 The flow's cell order (2026-11-30)
+## F9.13 The flow's cell order (2026-11-30)
 
 The fitter places in cell order: unconstrained outputs fill the blocks in that order (the
 vendor's lowest-block-first, the first strategy) or are spread by fan-in with ties in that order,
@@ -522,12 +522,11 @@ structure and names only:
 2. The strategies (F7.4, F9.9) run once per **placement order**, each a full search over the
    same netlist passes: (0) the structural order, (1) the natural order of the names (`q2`
    before `q10`), (2) the structural order reversed. The best fit of the three is kept, ranked as
-   each search ranks its strategies (F8.7). The orders share the fit time (`--fit-time`, from the
-   start of the search); a later order starts only within it.
-3. The later orders re-place the netlists the first order's passes produced and run no netlist
-   pass of their own: a strategy whose passes the first order did not compute is skipped there.
-   Their point is the placement, and their cost stays that of the fits.
-4. The strategies with a seed shuffle the order they run in (seeded, so still deterministic).
+   each search ranks its strategies (F8.7). The three searches run side by side (rayon) and share
+   the netlist passes and the fits of equal netlists (computed once, by whichever search needs
+   them first: deterministic either way); each honours the fit time (`--fit-time`) from the start
+   of the search.
+3. The strategies with a seed shuffle the order they run in (seeded, so still deterministic).
 
 The `.tt2` path (`fit`, `fit150x`) keeps the file's order: there the order is the source's, and
 the vendor's fits follow it (F6).
@@ -539,26 +538,43 @@ inputs; the natural order of the names decides only between cells equal in all o
 are all signals a cell's functions read (data, clock, enable, reset, preset, OE). On a counter the
 chain is the bit order (bit i+1 adds one signal, bit i).
 
-**The cut mapper's signal ids** (`cuts::map_cuts`, F4.2a) are numbered in the signals' own order,
-not in the order the cells first read them: the cuts kept at the per-node cap tie on their ids,
-so with ids in cell order its result and its time depended on the cell order (a 24-bit compare:
-0.8 s in Yosys's order, 19.5 s in the structural one; 2.7 s in both now).
+**The netlist passes, made independent of the order and cheaper** (they decided results and time
+through arbitrary choices):
+* The cut mapper (`cuts::map_cuts`, F4.2a) numbers its signals in their own order, not in the
+  order the cells first read them, and at its per-node cap of partial cuts it keeps, of cuts of
+  equal size, those with the smaller area flow (the node leaves' best cost shared among their
+  readers), the ids deciding only after that. It costs a cut (a truth table, two covers) only
+  while the cut can still be among the kept ones: in the order of the area-flow bound (cost
+  weight ≥ 1 plus the leaves' share), it stops once `per_node` cuts have a cost and the next bound
+  exceeds the largest of their area flows; the kept cuts are those of costing every cut. Cover
+  sizes are cached by truth table.
+* The greedy inlining (`opt::collapse_limited`) computes a node's complement only when a reader
+  reads the node negated, and does not minimise a substitution of more than 64 × the reader's
+  product limit (`RAW_EXPANSION`): such a substitution is rejected. Measured: a 20-bit compare's
+  carry into `lt` expanded to 37,620 products and took 19 s to minimise to the same 37,620. On the
+  140 benchmark builds the check hook (`ATF_COLLAPSE_CHECK`, which minimises those substitutions
+  anyway) found no rejected one that would have fitted.
 
-**Measured** (log 05; pinned Yosys 0.71; the 18 regression builds and the E5 benchmark's 61 area
-and 61 density builds, against `main` before the change):
+**Measured** (log 05, 2026-12-01; pinned Yosys 0.71; the 18 regression builds and the E5
+benchmark's 61 area and 61 density builds, against `main` before the change):
 * every build gives the same JED in three incoming orders (the given one and two shuffles);
-* 28 better, 5 with one macrocell more but faster, 103 the same, **4 worse**: `cmp8` on the
-  ATF1504AS (area and density, 21 macrocells instead of 20), `acc24` on the ATF1508AS (density, 65
-  instead of 63), `acc16` on the ATF1508AS (area, 44 macrocells at 9.7 MHz instead of 21.3). Each
-  of the four also changed with the incoming order before (`main`'s three orders: 20/22/21,
-  63/63/65, 21.3/21.3/9.7 MHz): the old figure was that order's luck;
-* build time ×1.4 (area), ×1.6 (density), ×1.3 (regression builds); the largest single
-  increase 0.6 → 4.3 s.
+* 29 better, 2 with one macrocell more but faster, 107 the same, **2 worse**: `acc16` on the
+  ATF1508AS (area: 44 macrocells at 9.7 MHz instead of 21.3; the gates mapping gives 47 at 21.3
+  where `main`'s order gave 44) and `acc24` on the ATF1508AS (density: 65 macrocells instead of
+  63); in both the extra macrocells are a cascade helper and a foldback host that the placement
+  does not share with another cell. Both also changed with the incoming order on `main`;
+* build time, one build at a time (32 cores): wall ×0.96 (area), ×1.08 (density), ×0.76
+  (regression builds); CPU ×2.1–2.4 (three searches). Single builds range from 3.6× faster (a
+  24-bit parity, 4.0 → 1.1 s; a 20-bit compare 8.3 → 4.8 s, the inlining bound) to 2.5× slower (`mux24` 0.6 → 1.5 s, `acc32` area 8.9 →
+  21.7 s: the structural order makes their netlist passes or their first strategies' fits
+  slower);
+* Verilog corpus (40 builds): 3 fewer macrocells, otherwise the same.
 
 **Checks.**
 * `atf15xx-yosys/tests/order.rs`: a 32-bit counter netlist with its flip-flops numbered from 88
   and from 1618 gives the same fuses (it fails with the netlist order).
 * Test hooks (environment): `ATF15XX_SHUFFLE_CELLS=<seed>` shuffles the cells on entry to the
   search (another order, as another Yosys run might give); `ATF15XX_CELL_ORDER=netlist` keeps
-  the given order and runs one placement order (the flow before 2026-11-30, apart from the cut
-  mapper's ids), for comparisons.
+  the given order and runs one placement order (the flow before 2026-11-30, apart from the
+  netlist passes' changes above); `ATF15XX_ORDERS=0,1,2` chooses the placement orders;
+  `ATF_COLLAPSE_CHECK` reports a substitution the inlining bound rejected that would have fitted.

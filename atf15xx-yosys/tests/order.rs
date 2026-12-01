@@ -1,4 +1,4 @@
-//! A fit does not depend on how Yosys numbered the cells (spec F9.12). The same N-bit counter
+//! A fit does not depend on how Yosys numbered the cells (spec F9.13). The same N-bit counter
 //! netlist (a Yosys JSON written here, no Yosys needed) twice, its flip-flops named as two Yosys
 //! runs might name them: `slice$88…` (crossing 99 → 100, so the name order is q12…, q0…q11) and
 //! `slice$1618…` (bit order). Both must give the same fuses.

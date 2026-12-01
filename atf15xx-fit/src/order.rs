@@ -1,4 +1,4 @@
-//! The flow's cell orders (spec F9.12): functions of the netlist's structure and names, so that a
+//! The flow's cell orders (spec F9.13): functions of the netlist's structure and names, so that a
 //! fit does not depend on the order in which the synthesis tool happened to list (or number) the
 //! cells.
 //!
@@ -68,7 +68,7 @@ pub fn structural_order(d: &mut Design) {
 }
 
 /// The cells in the natural order of their names (`q2` before `q10`): the flow's second cell
-/// order (spec F9.12).
+/// order (spec F9.13).
 pub fn natural_order(d: &mut Design) {
     d.cells.sort_by_cached_key(|c| natural_key(&c.name));
 }

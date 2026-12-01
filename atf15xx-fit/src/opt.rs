@@ -182,6 +182,10 @@ fn readers_of(d: &Design, name: &str) -> Vec<usize> {
 /// products). Nodes that cannot be inlined are kept (marked with node number 0 so that the fitter
 /// does not collapse them either). Unlike `Design::collapse_comb_nodes` (the vendor's
 /// unconditional collapse) this cannot blow up XOR-heavy logic exponentially.
+/// [`collapse_limited`] does not minimise a substitution of more than this many products per
+/// product of the reader's limit (spec F9.13).
+const RAW_EXPANSION: usize = 64;
+
 pub fn collapse_limited(d: &mut Design, max_products: usize, ties: bool) {
     let mut rejected: std::collections::BTreeSet<String> = Default::default();
     loop {
@@ -201,12 +205,24 @@ pub fn collapse_limited(d: &mut Design, max_products: usize, ties: bool) {
             let Some(i) = d.cell_index(&name) else { continue };
             let node = d.cells[i].clone();
             let s = Signal::Fb(name.clone(), false);
-            let (f, fnot) = if node.active_low {
-                (node.data.complement(), node.data.minimize())
-            } else {
-                (node.data.minimize(), node.data.complement())
-            };
             let readers = readers_of(d, &name);
+            // each polarity only where a reader reads it (`substitute` takes the complement for
+            // the negated references only): a wide node's complement is costly and often unused
+            let reads = |pos: bool| {
+                readers.iter().any(|&r| {
+                    let c = &d.cells[r];
+                    [Some(&c.data), c.clk.as_ref(), c.ce.as_ref(), c.ar.as_ref(), c.ap.as_ref(), c.oe.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|x| x.0.iter().any(|p| p.iter().any(|(g, v)| *g == s && *v == pos)))
+                })
+            };
+            let (as_written, other) = (|| node.data.minimize(), || node.data.complement());
+            let (f, fnot) = if node.active_low {
+                (if reads(true) { other() } else { Sop::zero() }, if reads(false) { as_written() } else { Sop::zero() })
+            } else {
+                (if reads(true) { as_written() } else { Sop::zero() }, if reads(false) { other() } else { Sop::zero() })
+            };
             // tentative substitution; macrocell balance: the node's own macrocell is saved, each
             // reader may need more (a cascade neighbour) when its cover outgrows one macrocell
             let mut ok = true;
@@ -224,8 +240,21 @@ pub fn collapse_limited(d: &mut Design, max_products: usize, ties: bool) {
                     ok = false;
                     break;
                 }
-                let data = sub(&c.data);
-                if cost(&data) > data_limit(c, max_products) {
+                // a substitution that expands far beyond the limit is not minimised (a 20-bit
+                // compare's carry into `lt`: 37,620 products, 19 s to minimise to the same 37,620;
+                // spec F9.13: on the 140 benchmark builds no such expansion minimised to within
+                // the limit, `ATF_COLLAPSE_CHECK` reports one)
+                let limit = data_limit(c, max_products);
+                let raw = c.data.substitute(&s, &f, &fnot);
+                if raw.0.len() > RAW_EXPANSION * limit {
+                    if std::env::var_os("ATF_COLLAPSE_CHECK").is_some() && cost(&raw.minimize()) <= limit {
+                        eprintln!("collapse check: {name} into {} fits after all ({} raw products)", c.name, raw.0.len());
+                    }
+                    ok = false;
+                    break;
+                }
+                let data = raw.minimize();
+                if cost(&data) > limit {
                     ok = false;
                     break;
                 }

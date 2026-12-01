@@ -1058,3 +1058,13 @@ searched, the best kept. Every build is now the same whatever Yosys numbers. The
 on the way: one netlist pass, the cut mapper, took 19.5 seconds in one order and 0.8 in
 another, because it numbered signals in the order it met them. Some old results were
 lucky draws, and four builds lose their luck.
+
+The user asked for both back: the four builds and the time. Two came back once the cut mapper
+ranked its tied candidates by cost instead of by serial number. The time came back by running
+the three orders side by side and by finding where it went: one inlining attempt substituted a
+20-bit compare's carry into its reader, got 37,620 products, and spent 19 seconds minimising
+them to the same 37,620 before giving up. It now gives up before minimising, and a check run
+over all 140 builds found no case where minimising would have helped. One build at a time, the
+new flow takes as long as the old one and uses about twice the processor time. The last two
+builds lose a macrocell or two because the old order happened to put a cascade helper and a
+foldback in macrocells that other cells already used; winning them back is placement work.
