@@ -824,6 +824,14 @@ is green.
 
 ## Open issues
 
+* **Builds that use up the fit time are not reproducible** (2026-12-02): every goal now scans
+  within `--fit-time` (25 s), so on the largest designs the strategies reached depend on the
+  machine and its load. Seen in the plugin check of the day (the plugin built against Yosys 0.71
+  in the dev image, `tools/yosys-plugin/check_corpus.sh` on the area runs): 140 of 141 fits
+  fuse-identical to the command line's, `alu8` on the ATF1508AS differs, one of the 6 runs that
+  used up the budget. To consider: a budget in strategies instead of seconds, or the
+  refinements before the shuffled orders.
+
 Gaps for production use:
 1. **Placement/UIM routing** is the limit on dense or wide-fan-in designs.
    * The fitter fills blocks in order, and its UIM repair moves one floating cell per retry.
