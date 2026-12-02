@@ -24,8 +24,9 @@ target/release/atf15xx-tool svf -d ATF1508AS:verify:blink.jed -o blink-verify.sv
 ## The periodic silicon check
 
 `tools/silicon/check.sh` checks in one run that what the current tools build still works on the
-chip: it builds every bench design (`designs/`: the Verilog ones through the Yosys flow, `vblink`
-timing-driven for the 66.6 MHz oscillator; the `.tt2` ones through the fitter), proves each against
+chip: it builds every bench design (the Verilog ones, `tests/rtl/v*.v`, also part of the RTL
+tests, through the Yosys flow, `vblink` timing-driven for the 66.6 MHz oscillator; the `.tt2`
+ones in `designs/` through the fitter), proves each against
 its source (`tools/sim/equiv.py`), then programs and exercises them one by one on the bench: the
 Verilog flow (`exp_verilog.py`), the 40-bit carry chain over boundary scan (`exp_vcnt40.py`) and
 driven over EXTEST (`exp_dbg_seq_vcnt40.py`), XOR synthesis (`exp_vxor.py`), OE1 as a global output

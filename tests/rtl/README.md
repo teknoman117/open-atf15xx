@@ -24,6 +24,10 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
   * On the ATF1504AS-TQFP100 and the ATF1508AS-TQFP100.
   * Fitter changes are judged on these first: a change that helps one structure and not them
     is suspect.
+* The silicon bench's Verilog designs (`SILICON` in the Makefile, `v*.v`): what
+  `tools/silicon/check.sh` programs and exercises on the chip, and the designs of the bench
+  experiments. Their pins are the bench's wiring (`LOC` attributes), their part the
+  ATF1508AS-PLCC84. JTAG stays enabled in all of them.
 * Parts a design is known not to fit (`NAME_NOFIT`): still built, so that fitting there shows up
   as an improvement; failing to fit anywhere else is a regression.
 

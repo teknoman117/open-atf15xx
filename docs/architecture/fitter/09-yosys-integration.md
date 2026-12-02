@@ -316,7 +316,7 @@ lookahead tree (counter16: 4 extra nodes). Wider counters also exceed a block's 
 | counter64 | ATF1508AS-PLCC84 | 70 | **65** (64 + 1 carry node) | 43.5 → **100** MHz |
 | counter64 | ATF1508AS-TQFP100 | 87 | **65** | 23.8 → **55.6** MHz |
 
-Silicon: `tools/silicon/designs/vcnt40.v` (40-bit counter, 41 MCs: 39 T flip-flops, 2 output
+Silicon: `tests/rtl/vcnt40.v` (40-bit counter, 41 MCs: 39 T flip-flops, 2 output
 registers, 1 carry node), loaded just below the 40-bit wrap and counted across it: all 40
 registers read back over boundary scan, 36/36 checks (`bench/exp_vcnt40.py`).
 

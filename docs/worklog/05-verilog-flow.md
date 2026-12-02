@@ -209,6 +209,22 @@ is green.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: every design we fit belongs in the RTL
+  tests) — **The silicon bench's Verilog designs moved into `tests/rtl`.**
+  Checked first: the 69 designs of the day's scans are each a file in `tests/rtl` and each in
+  its Makefile (no file without a run, no run without a file). Outside it were the ten Verilog
+  designs of the bench (`tools/silicon/designs/v*.v`), which `tools/silicon/check.sh` and the
+  bench experiments fit. They are now `tests/rtl/v*.v`, the one copy (group `SILICON` in the
+  Makefile, ATF1508AS-PLCC84, pins by their `LOC` attributes), and `check.sh` builds them from
+  there; the bench's `.tt2` designs stay in `tools/silicon/designs/`. 79 designs, 153 runs.
+  Under the three goals the 10 new runs fit and are PROVEN (150 of 153 tests pass; the 3 that
+  fail are `latchsr`'s known check error). `vedges` (a register on each edge of one pin) is
+  checked by the formal engine only (`vedges_EQUIV := --no-sim`): both simulation engines
+  give a register on an inverted clock net a false first edge (log 04, open issues; the tools
+  of 2026-12-01 show the same). The other 143 runs: identical to the run before.
+  Not in the RTL tests: the designs under `examples/` (their own builds; `spi` is in), and
+  the fitter crates' `.tt2` test designs.
+
 * **2026-12-02** (branch `fitter-next`; the user: try the identical-fuses stop for the `rnd`
   designs) — **The `rnd` designs fitted everything twice; the fit cache is now the build's**
   (spec F10.2).

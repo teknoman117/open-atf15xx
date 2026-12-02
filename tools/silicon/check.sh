@@ -16,7 +16,7 @@ cargo build -q -p atf15xx-tool || exit 2    # the bench scripts' sample / seq (t
 # Verilog designs through the Yosys flow (vblink timing-driven: it runs from the 66.6 MHz GCLK1)
 for n in vblink vcount vcnt40 vxor voe1; do
   extra=(); [ $n = vblink ] && extra=(--fmax 66.6)
-  target/release/atf15xx-tool build tools/silicon/designs/$n.v --top $n \
+  target/release/atf15xx-tool build tests/rtl/$n.v --top $n \
     -d ATF1508AS-PLCC84 "${extra[@]}" -o $S/$n --timestamp X > $S/$n.log 2>&1 \
     || echo "build $n: FAIL ($S/$n.log)"
 done
@@ -32,7 +32,7 @@ note() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((
 # every image proven against its source before it is programmed
 for n in vblink vcount vcnt40 vxor voe1 inreg_cascade fold3 fold4; do
   case $n in inreg_cascade|fold3|fold4) src=(--tt2 tools/silicon/designs/$n.tt2);;
-                                       *) src=(--verilog tools/silicon/designs/$n.v --top $n);; esac
+                                       *) src=(--verilog tests/rtl/$n.v --top $n);; esac
   g=$(timeout 600 python3 tools/sim/equiv.py $S/$n/$n.jed --device P1508C84 "${src[@]}" \
       --fit $S/$n/$n.fit --budget 120 --work .scratch/sim/silicon_$n 2>&1 | grep -oE 'GUARANTEE: [A-Z]+( [0-9]+)?')
   [ "$g" = "GUARANTEE: PROVEN" ]; note $? "prove $n ($g)"

@@ -1,4 +1,4 @@
-"""OE1 (P84, bench A5) as a global output enable: tools/silicon/designs/voe1.v (P4 = 0, P5 = d = P81,
+"""OE1 (P84, bench A5) as a global output enable: tests/rtl/voe1.v (P4 = 0, P5 = d = P81,
 both enabled by OE1). High impedance is detected by driving the line from the bench through its
 1 kOhm to 0 and to 1 and releasing it: an undriven line (held by the bus keeper) reads back what the
 bench drove, a driven line reads the CPLD's value. (Pull-up or hum tests mislead with the keeper on.)

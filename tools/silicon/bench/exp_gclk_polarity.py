@@ -1,4 +1,4 @@
-"""Global clock network source mux and invert, on silicon (designs/vpol.v + patched JEDs):
+"""Global clock network source mux and invert, on silicon (tests/rtl/vpol.v + patched JEDs):
 base: a on GCLK2 (P2), b on GCLK3 (P81). v1: GCLK3 network sourced from the GCLK2 pin (config
 C+18,19 = 1,0). v2: v1 + GCLK3 invert (C+17 = 1). Toggles P2 edge by edge (P81 held low) and
 records (a, b) after each edge."""

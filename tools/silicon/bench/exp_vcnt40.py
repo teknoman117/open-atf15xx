@@ -1,4 +1,4 @@
-"""Silicon test of the carry-chain mapping (designs/vcnt40.v, R4): load 0xFF_FFFF_FFFA, count
+"""Silicon test of the carry-chain mapping (tests/rtl/vcnt40.v, R4): load 0xFF_FFFF_FFFA, count
 random bursts on GCLK2 across the 40-bit wrap, and compare all 40 registers (boundary-scan
 SAMPLE through `atf15xx-tool sample --map`) and P4 = c[39], P5 = c[31] with the expected count;
 then check that the count holds with enable low.

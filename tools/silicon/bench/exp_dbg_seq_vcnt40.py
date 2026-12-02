@@ -1,4 +1,4 @@
-"""Bench check of `atf15xx-tool seq` (docs/worklog/08-debugger.md, spec D1.6): with designs/vcnt40.v
+"""Bench check of `atf15xx-tool seq` (docs/worklog/08-debugger.md, spec D1.6): with tests/rtl/vcnt40.v
 programmed (see exp_vcnt40.py; this script does not program), drive the design's inputs ld (P81)
 and en (P80) over JTAG EXTEST instead of from the Uno, clock GCLK2 from the Uno (a dedicated input
 cannot be driven by EXTEST), and read all 40 counter registers back through the same session.

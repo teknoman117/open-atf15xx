@@ -1,4 +1,4 @@
-"""Silicon test of XOR synthesis (designs/vxor.v): y = d^e^a^b (P4), z <= ~(d^e^a) on GCLK2 (P5),
+"""Silicon test of XOR synthesis (tests/rtl/vxor.v): y = d^e^a^b (P4), z <= ~(d^e^a) on GCLK2 (P5),
 for all 16 inputs."""
 import itertools, os, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))

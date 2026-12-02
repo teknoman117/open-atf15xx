@@ -370,6 +370,18 @@ equivalent to their `.tt2`.
 
 ## Open issues
 
+* **A false first edge on inverted clock nets in the simulation engines** (2026-12-02; found
+  when the bench design `vedges` joined the RTL tests): `b` toggles on the falling edge of a
+  pin, which the fit clocks from a second global network, inverted. `equiv.py`: formal PROVEN,
+  simulation FAIL at step 0 (Verilator: source 0, JED 1; iverilog: source 1, JED 0), with the
+  tools of 2026-12-01 too. In the Verilator harness the gate model's inverted clock net is 0
+  before the first evaluation and 1 after it, which counts as a rising edge; in iverilog the
+  source's pin goes X → 0, which counts as a falling edge. `atf15xx-sim`'s own simulator has
+  it right (the settled level is the previous level). `vedges` runs with `--no-sim` in the RTL
+  tests. To fix: restore the registers' power-up values after the first evaluation in
+  `vcompare.py`'s harness (keeping `initial` values), or write an inverted global clock in the
+  gate model as the other edge of its pin.
+
 * **Pad feedback delay on silicon** (2026-12-02, spec F8.5 item 2): the tOD + tIO of a register
   read back through its pin is inferred. A ring oscillator through a pad against one through the
   macrocell feedback, divided down on chip and counted by the Arduino, would measure it.

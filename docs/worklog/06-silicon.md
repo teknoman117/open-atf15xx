@@ -99,6 +99,15 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`) — **The bench's Verilog designs are `tests/rtl/v*.v`
+  now** (also RTL tests; log 05), and `check.sh` builds them from there. The check after the
+  move, with the shared fit cache and the pruned scan: 18 of 19; the one failure is
+  "Verilog flow (vblink at 66.6 MHz, vcount)", which passed twice when run directly on the
+  same images right after (`exp_verilog.py`: `vblink` 33.3 Hz on both outputs, `vcount` 500
+  random steps without a mismatch): the known intermittent effect of `vcount`'s hand-toggled
+  clock (2026-11-30). The check does not keep that experiment's output, so which of its two
+  parts failed in the run is not recorded.
+
 * **2026-12-02** (branch `fitter-next`) — **The periodic check with the day's fitter:
   19 of 19 pass.** `tools/silicon/check.sh` (7 min). What it put on the chip that is new:
   `vcnt40` built with block-sized groups and retiming (39 T flip-flops and 2 group registers,
