@@ -116,7 +116,138 @@ pub(super) fn host_foldbacks(
             }
         }
     }
+    if std::env::var_os("ATF_FOLD_DEBUG").is_some() {
+        let blocks: BTreeSet<usize> = fold_mc.keys().map(|(_, b)| *b).collect();
+        for b in blocks {
+            let here: Vec<String> = fold_mc
+                .iter()
+                .filter(|((_, bb), _)| *bb == b)
+                .map(|((k, _), m)| format!("{k}@MC{m}{}", if uses[*m as usize].cell.is_none() { "(free)" } else { "" }))
+                .collect();
+            eprintln!("fold block {}: {}", "ABCDEFGH".as_bytes()[b] as char, here.join(" "));
+            for m in b * 16 + 1..=b * 16 + 16 {
+                let what = match uses[m].cell {
+                    None if uses[m].helper_for.is_some() => "helper".to_string(),
+                    None => "free".into(),
+                    Some(j) => format!(
+                        "{} sum PTs {} movable {} fold_host {}",
+                        design.cells[j].name,
+                        plans[j].in_sum.len(),
+                        fold_movable(&plans[j]).is_some(),
+                        plans[j].fold_host
+                    ),
+                };
+                eprintln!("   MC{m}: {what}");
+            }
+        }
+    }
     let fold_at: BTreeMap<u16, Vec<(Signal, bool)>> = fold_mc.iter().map(|((k, _), &m)| (m, fold_products[k].clone())).collect();
 
     Ok(Folds { fold_mc, fold_at })
 }
+
+/// Foldbacks hosted on a macrocell that holds no cell (each one a macrocell more): per such
+/// host, its block and the cells of that block that read it, the reading cell of a cascade
+/// helper being the cell its chain feeds (spec F4.6a).
+pub(super) fn free_fold_hosts(r: &FitResult) -> Vec<(u16, u16, Vec<String>)> {
+    use atf15xx_arch::decode::{Literal, PtUse};
+    let names: BTreeSet<&str> = r.design.cells.iter().map(|c| c.name.as_str()).collect();
+    let mut cell_at: BTreeMap<u16, &str> = BTreeMap::new();
+    for (n, p) in &r.placement {
+        if let (true, Place::Pin { mc, .. } | Place::Node { mc }) = (names.contains(n.as_str()), p) {
+            cell_at.entry(*mc).or_insert(n.as_str());
+        }
+    }
+    let dec = atf15xx_arch::decode::decode(r.device.family, &r.fuses.bits);
+    let cfg: BTreeMap<u16, &atf15xx_arch::decode::MacrocellConfig> = dec.macrocells.iter().map(|m| (m.mc, m)).collect();
+    // the cell a macrocell's product terms serve: its own, or (a cascade helper) the next one's
+    let owner = |mut m: u16| -> Option<&str> {
+        for _ in 0..16 {
+            if let Some(n) = cell_at.get(&m) {
+                return Some(n);
+            }
+            if !cfg.get(&m).is_some_and(|c| c.cascade_out) {
+                return None;
+            }
+            m += 1;
+        }
+        None
+    };
+    let mut out = vec![];
+    for m in &dec.macrocells {
+        if m.pt_use[0] != PtUse::Foldback || cell_at.contains_key(&m.mc) {
+            continue;
+        }
+        let b = (m.mc - 1) / 16;
+        let local = ((m.mc - 1) % 16) as u8;
+        let mut readers: BTreeSet<String> = BTreeSet::new();
+        for o in dec.macrocells.iter().filter(|o| (o.mc - 1) / 16 == b) {
+            let reads = o.pts.iter().flatten().any(|p| p.iter().any(|l| *l == Literal::Foldback { local }));
+            if reads {
+                if let Some(n) = owner(o.mc) {
+                    readers.insert(n.to_string());
+                }
+            }
+        }
+        out.push((b, m.mc, readers.into_iter().collect()));
+    }
+    out
+}
+
+/// Foldback hosting repair (spec F4.6a): while a fit hosts foldbacks on macrocells of their own,
+/// fit again with a reader of those foldbacks kept out of their block (the reader that reads the
+/// most of them first; cells with a pin constraint stay), and keep a fit that uses fewer
+/// macrocells. At most [`FOLD_REPAIR_ROUNDS`] rounds of [`FOLD_REPAIR_TRIES`] attempts.
+pub(super) fn repair_fold_hosting(
+    r: FitResult,
+    avoid: &BTreeSet<(String, u16)>,
+    attempt: impl Fn(&BTreeSet<(String, u16)>) -> Result<FitResult, FitError>,
+    deadline: Option<std::time::Instant>,
+) -> FitResult {
+    let mut best = r;
+    let mut used = crate::search::macrocells_used(&best);
+    let mut av = avoid.clone();
+    for _ in 0..FOLD_REPAIR_ROUNDS {
+        let free = free_fold_hosts(&best);
+        if free.is_empty() {
+            break;
+        }
+        // candidates: (block, reader) by the number of free-hosted foldbacks it reads there
+        let mut count: BTreeMap<(u16, String), usize> = BTreeMap::new();
+        for (b, _, readers) in &free {
+            for n in readers {
+                if best.design.cell(n).is_some_and(|c| c.pin.is_none() && c.node.is_none()) && !av.contains(&(n.clone(), *b)) {
+                    *count.entry((*b, n.clone())).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut cands: Vec<((u16, String), usize)> = count.into_iter().collect();
+        cands.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut improved = false;
+        for ((b, n), _) in cands.into_iter().take(FOLD_REPAIR_TRIES) {
+            if deadline.is_some_and(|t| std::time::Instant::now() >= t) {
+                return best;
+            }
+            let mut a2 = av.clone();
+            a2.insert((n, b));
+            if let Ok(r2) = attempt(&a2) {
+                let u2 = crate::search::macrocells_used(&r2);
+                if u2 < used {
+                    best = r2;
+                    used = u2;
+                    av = a2;
+                    improved = true;
+                    break;
+                }
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+    best
+}
+
+/// [`repair_fold_hosting`]'s bounds: rounds, and attempts per round.
+const FOLD_REPAIR_ROUNDS: usize = 4;
+const FOLD_REPAIR_TRIES: usize = 6;

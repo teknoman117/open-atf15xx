@@ -4,9 +4,9 @@
 
 **2026-12-01** (branch `order-indep`, not merged): a fit no longer depends on the order Yosys
 lists its cells in (spec F9.13): 140 of 140 builds give the same JED in every incoming order.
-Against `main`: 29 better, 2 one macrocell more but faster, 107 the same, 2 worse; wall time
-one build at a time ×0.96 (area), ×1.08 (density), CPU ×2.1–2.4. Journal 2026-12-01 (two
-entries).
+Against `main`: 31 better, 2 one macrocell more but faster, 107 the same, none worse; wall
+time one build at a time ×0.96 (area), ×1.08 (density), CPU ×2.1–2.4. Journal 2026-12-01
+(three entries).
 
 **2026-11-30**: every build also writes the fitted implementation (`<top>.fitted.v`; plugin
 `-write-back`); the accumulators of the benchmark build in seconds (`acc32` 172 s → 8 s, results
@@ -201,6 +201,30 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-01** (branch `order-indep`, third round; the user: "do the helper and foldback
+  sharing placement first") — **Foldback hosting repair (spec F4.6a): the last two back.**
+  Diagnosis (`atf15xx-sim equations`, macrocells with product terms and no cell): `acc16`'s gate
+  netlist on the 1508 had 3 cascade helpers in every fit, and `main`'s order 0 macrocells used
+  for foldbacks alone, ours 2–4 (block B: the adder's per-bit `q_i & rx_i` / `!q_i & !rx_i`
+  foldbacks, ten of them, more than the block's cells could host on a free PT). Helpers were not
+  the problem (lender-first placement changed nothing). Over the 140 final fits only `acc24`
+  1508 density had foldback-only macrocells (2), and `acc16` lost through its gates mapping.
+  Repair: after a successful fit (`Options::density`), the hosts are read back from the fuses
+  (`fold::free_fold_hosts`), and the fit is repeated with one reader of those foldbacks kept out
+  of their block (the avoid list), the one reading most of them first; a fit with fewer
+  macrocells is kept; ≤ 4 rounds × 6 attempts.
+  Measured (dev image, one build at a time, against `main`): 31 better, 2 one macrocell more but
+  faster, 107 the same, **none worse**; the repair changed 6 builds, all better (`acc16` 1508
+  area 44 at 21.3 MHz as `main`, `acc24` 1508 density 63 as `main`, `cmp16` 1508 area 46 → 45,
+  `add12` 1508 area 47 → 46 and faster, `add12` 1504 density 44 → 43, `add8` 1502 density
+  faster); wall time unchanged (×0.96 area, ×1.08 density, ×0.80 regression), CPU ×2.1–2.4.
+  Every build the same JED in three incoming orders and equal to the timed run; the six and
+  `cmp8`, `counter64` PROVEN; Verilog corpus 3 fewer macrocells than `main`, the rest the same;
+  92 tests pass. The two with one more macrocell (`cmpreg`, `cmp6` 1504: 16 at 43.5 → 17 at
+  55.6 MHz) come from the cut mapper: only `main`'s exact behaviour (signals numbered as first
+  met and ties by those numbers) keeps 1 of 27 nodes instead of 2; the costing bound and the
+  inlining bound change nothing there (checked with each switched off).
 
 * **2026-12-01** (branch `order-indep`, second round; the user: "win back the builds and the
   build time") — **Two of the four builds won back; wall time back to `main`'s.**

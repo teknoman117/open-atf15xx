@@ -1068,3 +1068,10 @@ over all 140 builds found no case where minimising would have helped. One build 
 new flow takes as long as the old one and uses about twice the processor time. The last two
 builds lose a macrocell or two because the old order happened to put a cascade helper and a
 foldback in macrocells that other cells already used; winning them back is placement work.
+
+The last two were not about helpers at all. Reading each fit's fuses back showed the extra
+macrocells held nothing but a foldback: an adder's per-bit carry terms, ten of them in one block,
+more than that block's cells had product terms to spare. The fitter now notices this after a fit,
+moves one of the readers to another block, fits again and keeps the result if it is smaller. It
+changed six of the 140 builds, all for the better, and the two that had lost their luck got it
+back without needing it.

@@ -558,12 +558,12 @@ through arbitrary choices):
 **Measured** (log 05, 2026-12-01; pinned Yosys 0.71; the 18 regression builds and the E5
 benchmark's 61 area and 61 density builds, against `main` before the change):
 * every build gives the same JED in three incoming orders (the given one and two shuffles);
-* 29 better, 2 with one macrocell more but faster, 107 the same, **2 worse**: `acc16` on the
-  ATF1508AS (area: 44 macrocells at 9.7 MHz instead of 21.3; the gates mapping gives 47 at 21.3
-  where `main`'s order gave 44) and `acc24` on the ATF1508AS (density: 65 macrocells instead of
-  63); in both the extra macrocells are a cascade helper and a foldback host that the placement
-  does not share with another cell. Both also changed with the incoming order on `main`;
-* build time, one build at a time (32 cores): wall ×0.96 (area), ×1.08 (density), ×0.76
+* 31 better, 107 the same, 2 with one macrocell more but faster (`cmpreg` and `cmp6` on the
+  ATF1504AS: 16 at 43.5 MHz → 17 at 55.6 MHz; `main`'s cut mapper, signals numbered as first met
+  and ties by those numbers, happened to keep one node fewer), none worse. The last two that
+  were worse (`acc16` 1508 area, `acc24` 1508 density) came back with the foldback hosting repair
+  (F4.6a): their extra macrocells were foldbacks hosted on macrocells of their own;
+* build time, one build at a time (32 cores): wall ×0.96 (area), ×1.08 (density), ×0.80
   (regression builds); CPU ×2.1–2.4 (three searches). Single builds range from 3.6× faster (a
   24-bit parity, 4.0 → 1.1 s; a 20-bit compare 8.3 → 4.8 s, the inlining bound) to 2.5× slower (`mux24` 0.6 → 1.5 s, `acc32` area 8.9 →
   21.7 s: the structural order makes their netlist passes or their first strategies' fits

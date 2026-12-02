@@ -688,6 +688,26 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
             match attempt {
                 Ok(r) => {
                     log_repairs(true, repairs, max_stale, first_need, best_need);
+                    // the fewest macrocells (area and density): foldbacks the fit had to host
+                    // on macrocells of their own are worth a few more attempts
+                    let r = if opts.density {
+                        repair_fold_hosting(
+                            r,
+                            &avoid,
+                            |av| {
+                                let a = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, av, Placer::Greedy);
+                                match a {
+                                    Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity() => {
+                                        fit_attempt(dev, design.clone(), &demand, opts, limit, extra, av, second)
+                                    }
+                                    a => a,
+                                }
+                            },
+                            opts.deadline,
+                        )
+                    } else {
+                        r
+                    };
                     return Ok(r);
                 }
                 Err(e) if matches!(e.reason, Reason::Uim { .. }) && repairs < 96 => {

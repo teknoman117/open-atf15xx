@@ -303,9 +303,8 @@ LUT candidates and the retry of failed fits (§7).
    macrocells at 100 MHz, 67 at 38.5–55.6, or no fit). **Branch `order-indep` (2026-12-01, not
    merged, spec F9.13):** structural cell orders, three placement orders searched side by side,
    the best kept; the cut mapper and the inlining pass made order-independent and cheaper: every
-   build the same whatever the order; against `main` 29 better, 2 worse (`acc16` 1508 area fmax,
-   `acc24` 1508 density +2; both varied with the order before), wall time as `main`'s, CPU
-   ×2.2. The two need placement that shares cascade helpers and foldback hosts (log 05).
+   build the same whatever the order; with the foldback hosting repair (F4.6a) against `main` 31
+   better, none worse (2 one macrocell more but faster), wall time as `main`'s, CPU ×2.2.
 
 Blocked, not for an agent to start alone:
 * Upstream: prjbureau contributions (1508 database, BE programming, silicon facts), OpenOCD

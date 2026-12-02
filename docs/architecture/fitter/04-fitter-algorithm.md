@@ -278,6 +278,19 @@ non-identical 1508 output (**open**).
   own fits do both where ours did not: it hosts `counter16`'s foldback on a register's macrocell
   (16 macrocells, ours 17), and fits `spi` on the ATF1504AS with 8 doubled macrocells (32, ours
   36; now 30). The `.tt2` path (`fit`) keeps the vendor's order (off).
+* **Foldback hosting repair** (`Options::density`, ours, 2026-12-01, `fold::repair_fold_hosting`).
+  A foldback expander lives in PT1 of a macrocell in the block of the cells that read it; when
+  no cell there leaves a PT free, it takes a macrocell of its own. Which cells share a block is
+  the placement's doing, so after a fit that hosts foldbacks on macrocells of their own, the
+  fitter fits again with one reader of those foldbacks kept out of that block (the avoid list of
+  the UIM repairs; the reader of the most of them first; a cascade helper's reads count for the
+  cell its chain feeds; cells with a pin or node constraint stay) and keeps a fit that uses fewer
+  macrocells; up to 4 rounds of 6 attempts, deterministic, only when such a host exists. The
+  hosts are read back from the fuses (`fold::free_fold_hosts`: PT1 a foldback, no cell in the
+  macrocell). Measured (log 05, 2026-12-01, the 140 benchmark builds): 6 builds change, all for
+  the better (`acc24` 1508 density 65 → 63 macrocells, `cmp16` 1508 and `add12` 1504/1508 one
+  fewer, `acc16` 1508 area 9.7 → 21.3 MHz at 44, `add8` 1502 density faster), wall time
+  unchanged.
 * **Logic doubling** (`-strategy logic_doubling on`, the vendor's option name): a buried
   register with a single-product D, a global clock, an optional CE product and AR (global and/or
   one product) shares the macrocell of a combinatorial pin output: D comes from PT2 through the fast
