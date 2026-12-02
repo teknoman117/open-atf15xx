@@ -209,6 +209,32 @@ is green.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: try the identical-fuses stop for the `rnd`
+  designs) — **The `rnd` designs fitted everything twice; the fit cache is now the build's**
+  (spec F10.2).
+  * A fresh trace of the pruned scan (313 strategy runs per build, 1704 s of work, the `rnd`
+    designs 395 s of it). In a `rnd` scan the first 10 fits of an order (1508) or 19 (1504)
+    give identical fuses, then placement variants give other fuses with the same result.
+  * *Simulated on all 143 runs:* "the first N fits of an order give the same fuses" with N up
+    to 10 triggers in 67 runs and ends 5 worse (`cnt16`, `mux8` ×2, `uart_rx` ×2: netlist
+    variants that change nothing first, a later placement variant wins); N = 11 or 12 triggers
+    in 5 runs (the `rnd` ones on the ATF1504AS) and loses none; from N = 14 it never triggers.
+    "The same result" and "the first fit is still the best after N strategies" were no better
+    (the latter always lost runs).
+  * *Built and measured* (`ATF15XX_SAME_FUSES=12`, the three goals): no result changed; sum of
+    build times area 555 → 518 s (`rnd` 98 → 67 s), density 931 → 871 s, speed 832 → 777 s.
+    Left off: 7 % for a rule that holds between 11 and 12.
+  * *What the breakdown showed instead:* the two candidate mappings of a `rnd` design (Yosys's
+    gates and our word-level lowering) enter as different netlists and leave the netlist passes
+    as the same one under every strategy: 45 of 45 netlists, every fit computed twice. The fit
+    cache was per candidate. Now one cache for a build's candidates (`search::FitCache`; the
+    key carries the part and the base options). Across the set this was 10 % of the work.
+  * *Measured* (`rtl_compare.py`, before → after the shared cache): every run identical under
+    the three goals; sum of build times area 583 → 555 s, density 1026 → 931 s, speed 915 →
+    832 s; builds that use up the fit time: density 8 → 4, speed 6 → 2 (area 0).
+  * What still makes a `rnd` build slow: its fits themselves (1.3–1.5 s each on the 1508; on
+    the 1504 every spread-pins strategy fails on routing after about 1.5 s).
+
 * **2026-12-02** (branch `fitter-next`; the user: explore the early stop, and whether we
   duplicate work) — **The search's cost measured; a third of it removed; no early stop**
   (spec F10.2).

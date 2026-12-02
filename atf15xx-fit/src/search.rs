@@ -172,13 +172,14 @@ pub fn search_all(dev: &'static Device, candidates: Vec<Candidate>) -> Vec<Resul
     use rayon::prelude::*;
     let keys: Vec<u64> = candidates.iter().map(|c| hash_of(&format!("{:?}|{:?}|{:?}|{}", c.design, c.opts, c.so, c.part))).collect();
     let first: Vec<usize> = (0..keys.len()).map(|i| keys.iter().position(|k| *k == keys[i]).expect("its own key")).collect();
+    let fits = FitCache::default();
     let found: Vec<Option<Result<Found, String>>> = candidates
         .into_par_iter()
         .enumerate()
         .map(|(i, c)| {
             (first[i] == i).then(|| {
                 check_bounds(&c.design, dev, &c.opts, &c.part)?;
-                search(dev, c.design, &c.opts, &c.so)
+                search_sharing(dev, c.design, &c.opts, &c.so, &fits)
             })
         })
         .collect();
@@ -357,7 +358,12 @@ pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Repo
 
 /// Fit `d` with the strategies of spec F7.4/F9.9 in each of the flow's cell orders (spec F9.13)
 /// and keep the best (spec F8.7).
-pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
+pub fn search(dev: &'static Device, d: Design, opts: &Options, so: &SearchOptions) -> Result<Found, String> {
+    search_sharing(dev, d, opts, so, &FitCache::default())
+}
+
+/// [`search`] with the fit cache of the build (`fits`).
+pub fn search_sharing(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOptions, fits: &FitCache) -> Result<Found, String> {
     // test hook: the cells in another order, as another Yosys run might number them; with it
     // set, a fit should change nothing (spec F9.13)
     if let Some(seed) = std::env::var("ATF15XX_SHUFFLE_CELLS").ok().and_then(|v| v.parse().ok()) {
@@ -370,7 +376,13 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     let mut first_err = None;
     let mut front: Vec<(usize, f64)> = vec![];
     static SEARCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let shared = Shared { id: SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..Default::default() };
+    let shared = Shared {
+        id: SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        fit_cache: fits.clone(),
+        // what else a fit depends on: the part and the options every strategy starts from
+        fit_scope: hash_of(&format!("{}|{opts:?}", dev.name)),
+        ..Default::default()
+    };
     // a test hook keeping the netlist's order has only that one order; ATF15XX_ORDERS (test
     // hook) lists the orders to run, e.g. `0,2`
     let orders: Vec<u8> = if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") {
@@ -407,6 +419,13 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
 type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
 
+/// The fits of a build by netlist and options ([`Shared::fit_cache`]), shared by the cell
+/// orders of a search and, in [`search_all`], by the candidates: two mappings of a design often
+/// come out of the netlist passes as the same netlist under every strategy (2026-12-02: for the
+/// routing-stress designs all 45 netlists of a scan, half their work; 10 % of the work of the
+/// 143 RTL runs).
+pub type FitCache = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, FitSlot>>>;
+
 /// What the cell orders' searches share (spec F9.11, F9.13): every order starts from the same
 /// netlist, so the netlist passes and the fits of equal netlists are computed once.
 #[derive(Default)]
@@ -420,7 +439,9 @@ struct Shared {
     /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
     /// share one deadline.
-    fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>>,
+    fit_cache: FitCache,
+    /// The part and the base options, in every key of `fit_cache`.
+    fit_scope: u64,
     /// The search's number in this process (for `ATF15XX_SEARCH_TRACE`).
     id: usize,
 }
@@ -630,7 +651,7 @@ fn search_in_order(
         trace: ([f64; 5], bool, u64),
     }
     let base = d;
-    let Shared { toggle_analysis, prefix_cache, fit_cache, id: search_id } = shared;
+    let Shared { toggle_analysis, prefix_cache, fit_cache, fit_scope, id: search_id } = shared;
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
         let Strategy {
@@ -717,7 +738,7 @@ fn search_in_order(
         let name = d.name.clone();
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
-        let key = format!("{special_foldback}|{pack_inputs}|{rescue}|{share}|{d:?}");
+        let key = format!("{fit_scope:x}|{special_foldback}|{pack_inputs}|{rescue}|{share}|{d:?}");
         let net = if tracing() { hash_of(&key) } else { 0 };
         let s_key = t_fit.elapsed().as_secs_f64();
         let slot = fit_cache.lock().expect("fit cache").entry(key).or_default().clone();
@@ -763,6 +784,11 @@ fn search_in_order(
     // compares at 66.7 instead of 100 MHz: their best fit is a late cut-mapper strategy, retimed).
     let early_stop: usize = std::env::var("ATF15XX_EARLY_STOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut since_better = 0usize;
+    // identical-fuses stop, off (spec F10.2; `ATF15XX_SAME_FUSES=N`, a test hook): an order's
+    // scan ended when its first N fits all gave the same fuses (the strategies change nothing).
+    let same_fuses: usize = std::env::var("ATF15XX_SAME_FUSES").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut first_fuses: std::collections::BTreeSet<u64> = Default::default();
+    let mut fits_seen = 0usize;
     while let Some(st) = queue.pop_front().or_else(|| {
         // when everything is fitted, the best strategy unpacked once more (the plain strategies
         // were, but the best may be a capacity or dense-design one)
@@ -823,6 +849,9 @@ fn search_in_order(
         let elapsed = t0.elapsed().as_secs();
         let out_of_time = si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME));
         let settled = early_stop > 0 && since_better >= early_stop && best_key.is_some_and(|k| k.0);
+        if same_fuses > 0 && fits_seen == same_fuses && first_fuses.len() == 1 && best_key.is_some_and(|k| k.0) {
+            break;
+        }
         if (out_of_time || settled) && !refining.contains(&st) {
             if out_of_time {
                 warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
@@ -895,6 +924,10 @@ fn search_in_order(
                     hash_of(&r.fuses.bits)
                 ));
                 points.push((m.macrocells, m.delay_ns));
+                if same_fuses > 0 && fits_seen < same_fuses {
+                    fits_seen += 1;
+                    first_fuses.insert(hash_of(&r.fuses.bits));
+                }
                 let k = m.rank;
                 if best_key.map_or(true, |b| k > b) {
                     best_key = Some(k);

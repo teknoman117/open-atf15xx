@@ -44,7 +44,10 @@ render the kept fit (outputs) ◄───────────────�
 2. **Candidate search** (`search::search_all`): every candidate searched side by side; a
    candidate that cannot fit by its cell and pin counts (`search::check_bounds`) fails at once.
    Candidates that are the same netlist with the same options (two mappings or piece forms
-   that came out alike) are searched once and share the outcome.
+   that came out alike) are searched once and share the outcome. All candidates share one
+   cache of fits by netlist and options (`search::FitCache`): two mappings that enter as
+   different netlists often leave the netlist passes as the same one under every strategy (the
+   routing-stress designs: all 45 netlists of a scan).
    `search::best` keeps the first best by `rank`; per mapping the front end notes its best form.
 3. **Strategy search** (`search::search`, F9.13): the cells put into the structural order (the
    passes see it); then three placement orders (structural, the names' natural order, structural
@@ -86,6 +89,12 @@ render the kept fit (outputs) ◄───────────────�
      strategy, retimed. (A simulation on the trace had predicted no loss; it kept the
      refinements of the full scan's best strategy, which a stopped scan never reaches.) The
      hook `ATF15XX_EARLY_STOP=N` turns it on for experiments.
+   * **An identical-fuses stop is not used either** (`ATF15XX_SAME_FUSES=N`: an order's scan
+     ended when its first N fits all gave the same fuses). Built and measured with N = 12: no
+     result changed under any goal, a third off the routing-stress designs' time and 7 % off
+     the whole set's. But it triggers on 5 runs only, and its margin is thin: simulated with N
+     up to 10 it ends 5 other runs worse (their first strategies are netlist variants that
+     change nothing, and a later placement variant wins), and from N = 14 it never triggers.
 
    Every goal fits every strategy of the queue within the fit time (`--fit-time`, 25 s: it ends
    the scan once there is a fit; without one the search goes on for up to 60 s); the goals differ

@@ -597,4 +597,5 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   `ATF_COLLAPSE_CHECK` reports a substitution the inlining bound rejected that would have fitted;
   `ATF15XX_SEARCH_TRACE=1` writes a line per strategy run (its time by part, cache hit, result;
   read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
-  strategies without a better fit (F10.2: measured, not used).
+  strategies without a better fit, `ATF15XX_SAME_FUSES=N` when its first N fits gave the same
+  fuses (F10.2: both measured, not used).
