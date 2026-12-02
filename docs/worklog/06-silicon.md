@@ -2,6 +2,9 @@
 
 ## Status
 
+**2026-12-02.** Periodic check 19/19 with retimed counters (`vcnt40`: two group registers) and
+feedback-first routing on the chip. Journal 2026-12-02.
+
 **2026-11-24 (bench).** With the user's Arduino Uno bench (wiring below) every check is automatic.
 Settled on silicon: reset beats preset (PT and GCLR), registers are 0 after programming regardless of
 `Invert`, GCLR polarity, foldback polarity, T flip-flops / carry chains / cascades, OE1 as an input,
@@ -95,6 +98,15 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`) — **The periodic check with the day's fitter:
+  19 of 19 pass.** `tools/silicon/check.sh` (7 min). What it put on the chip that is new:
+  `vcnt40` built with block-sized groups and retiming (39 T flip-flops and 2 group registers,
+  42 macrocells; spec F9.8a, F4.2b): 36/36 over boundary scan and 18/18 driven over EXTEST;
+  `vblink` with 3 retimed nodes at its 66.6 MHz oscillator; `vxor` with its longest path
+  flattened (F4.2c); every build with outputs routed through their feedback
+  (`Options::feedback_first`) and with lender compaction. The lender test and its negative
+  control as before.
 
 * **2026-11-30** (branch `retire-wrappers`) — `tools/silicon/check.sh` without Docker: it builds
   with the host's Yosys (0.69) and proves with the host's Yosys and Verilator. First run: 16 of 19,

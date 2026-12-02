@@ -128,6 +128,7 @@ The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf1
 |---|---|---|
 | `../tests/rtl/` | the RTL test designs as files (the former corpus and the parametric benchmark: registered compares, muxes, adders, accumulators, loadable counters, parity, decoders, routing stress `rnd`; E5, `docs/plan/structural.md`, the pin search F4.5); one `Makefile` lists the designs, their parts and constraints, builds each with `atf15xx-tool build` and checks it with `sim/equiv.py`; driven by `cargo test` (one test per design and part); usage in `tests/rtl/README.md` | `cargo test --release -p atf15xx-tool --test rtl -- --ignored` |
 | `flow/rtl_summary.py` | the table of a corpus build (`OUT/results.md`, `results.json`, each run's `build.json`); run by `make -C tests/rtl build` / `check` | (by `make`) |
+| `flow/rtl_compare.py` | two builds of the RTL tests compared run by run: fits, macrocells, fmax re-timed from both sides' JEDs with the current analyser, the mixed designs apart; lists the runs that got worse or were traded | `tools/flow/rtl_compare.py BASE NEW [--list]` |
 | `flow/experiment.py` | parameter study (Yosys `--map`, `--max-products`, toggle recovery): fit / macrocells per design | `python3 tools/flow/experiment.py` |
 
 ## Silicon (`tools/silicon/`, see its README)

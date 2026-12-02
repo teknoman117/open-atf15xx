@@ -1075,3 +1075,61 @@ more than that block's cells had product terms to spare. The fitter now notices 
 moves one of the readers to another block, fits again and keeps the result if it is smaller. It
 changed six of the 140 builds, all for the better, and the two that had lost their luck got it
 back without needing it.
+
+## Chapter 33: The level that was not there (2026-12-01 – 2026-12-02)
+
+The question was where the fitter still loses macrocells and speed. The first answer came from
+building all 121 test runs under each of the three goals and counting: of 3146 macrocells, 2613
+were unavoidable (one per register or output), counters and decoders had nothing to give, and
+the losses were in arithmetic. More search time bought nothing: 120 seconds found the same fits
+as 25 on every run. So the proposals were about structure, and the user added two things: judge
+on mixed designs, not on single structures, and think about wide structures that span logic
+blocks, like a 64-bit counter handing one signal from block to block. Eleven mixed designs went
+into the tests first: a UART, a timer, PWM, an ALU slice, a FIFO controller and so on.
+
+The ranking came first. Until then density took one macrocell for any slowdown and speed took
+any number of macrocells for any gain; a 16-bit accumulator was built in 40 macrocells at
+12.7 MHz when 41 gave 21.3. The user had no exchange rate in mind, so the tools got one: a
+fit's cost is its macrocells times its delay to a power, 0.1 for density, 0.5 for the default,
+2 for speed, and every goal now looks at the same fits and prints the trade-offs it saw.
+
+Then two findings that were not on the list. The first: the same design fitted worse on the
+larger chip. The plan blamed the strategy queue. The trace said "11 helper pins planned" and
+then "0 of 32 input registers packed". The larger chip's package has six macrocells per block
+without a pin, the placement fills those first, and it filled them with the input registers
+before their pins were placed, so none of them could lend its product terms to a cascade. One
+condition fixed it and saved 102 macrocells across the runs. Next to it, a mechanism that
+already existed as a last resort, a one-product register living in a cascade helper's
+macrocell, became the normal case: 26 more.
+
+The second finding was a mistake of ours, and it was in the numbers everything else was judged
+by. Reading the 64-bit counter's timing report for the block-partitioning work, its carry path
+was listed under *input setup*, as a path from "the pad of macrocell 128", and the counter was
+reported at 100 MHz. The fitter routes an output's feedback through its pin, as the vendor
+does, and the timing analysis treated every pin as an input from outside. A register read back
+through its pin launched no path at all. Forty of 141 fits had been reported too fast; the
+counter's real figure was 43.5 MHz. The vendor's own simulation model makes the same
+simplification the other way (it takes the feedback before the output buffer while its fuses
+select the pin). Two fixes: time the path honestly, output buffer included, and route the
+macrocell's internal feedback instead, which the chip offers for the same value. That alone was
+10 % in fmax.
+
+With honest timing the wide counter was a two-level design, and no foldback could change that:
+a foldback is local to a block, and the block would still need all 63 lower bits on its 40
+inputs. But the carry node reads registers only, so its value can be computed one clock early
+and stored. That became a general pass: any buried node that depends only on registers of one
+clock turns into a register of the same function over their next-state logic. Together with
+block-sized groups (sixteen neighbouring bits per group, the groups read side by side) the
+64-bit counter is 64 toggle flip-flops and three group registers at 100 MHz, and the checker
+still proves it against the Verilog. The first version of the grouping picked bits by a tie
+broken on names, q0, q1, q10 to q18, and got next-state functions of nine products; counting
+sharing over all cells gave runs of neighbours and two to four. The same retiming pass moved
+the first level of the registered compares in front of their input registers, which is real
+but costs input setup time, a trade the reports now have to make visible.
+
+The day's totals over 143 runs, everything timed by the corrected analysis: the default goal
+from 44.0 to 64.8 MHz (geometric mean) for 8 more macrocells in 4087, density 70 macrocells
+fewer and 59.4 MHz instead of 44.5, speed 191 fewer and 66.6 instead of 50.4, no run worse, no
+run worse than the vendor, and 19 of 19 on the bench with a retimed 40-bit counter on the chip.
+The arithmetic that started the whole exercise is still slow: lookahead adders need the fitter
+to take an XOR operand and foldback propagate terms from the netlist, and that is not built.

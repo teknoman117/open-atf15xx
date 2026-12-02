@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-02.** Fitter: one cost-ranked scan for the three goals, helpers on register
+macrocells, feedback-first routing, retiming, flattening and block-sized groups (logs 02, 05);
+the timing analysis now counts paths through an output's pad (log 04: earlier fmax figures are
+too high where output registers feed logic). Open: lookahead arithmetic (log 02).
+
 **2026-12-01.** Goal: an open, maintainable toolchain for Microchip/Atmel ATF15xx CPLDs
 (ATF1502/1504/1508, AS/ASL/ASV/ASVL, BE, ATF1508RE): **Verilog → Yosys → our fitter → `.jed` →
 SVF → JTAG**, because the vendor toolchain (WinCUPL fitters `fit1502/1504/1508` 1.8.7.8, ATMISP

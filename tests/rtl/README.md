@@ -17,6 +17,13 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
   products over many inputs, so that the blocks run short of UIM inputs).
   * Each on the smallest part whose I/O pins hold its ports and the next larger one.
   * Fitter changes are compared on it under the default goal and under `GOAL=density`.
+* Mixed designs (`MIXED` in the Makefile): a UART transmitter and receiver, a 16-bit timer,
+  three PWM channels, an ALU slice, FIFO control, an oscillator, a stepper controller, a serial
+  CRC, a BCD display clock, a quadrature decoder. Counters, compares, arithmetic, shifters,
+  muxes, decoders and control in one design each, as real designs have them.
+  * On the ATF1504AS-TQFP100 and the ATF1508AS-TQFP100.
+  * Fitter changes are judged on these first: a change that helps one structure and not them
+    is suspect.
 * Parts a design is known not to fit (`NAME_NOFIT`): still built, so that fitting there shows up
   as an improvement; failing to fit anywhere else is a regression.
 
@@ -37,6 +44,18 @@ cargo test --release -p atf15xx-tool --test rtl -- --ignored              # ever
 cargo test --release -p atf15xx-tool --test rtl -- --ignored cmp16        # the runs matching cmp16
 RTL_GOAL=density cargo test --release -p atf15xx-tool --test rtl -- --ignored
 cargo test --release -p atf15xx-tool --test rtl -- --list --ignored       # the runs
+```
+
+## Comparing two builds
+
+* Before and after a fitter change, each goal: build to two directories and compare them.
+* Both sides' fmax is taken again from their JEDs with the current timing analyser.
+
+```
+RTL_GOAL=density cargo test --release -p atf15xx-tool --test rtl -- --ignored
+cp -r target/tmp/rtl-density .scratch/before-density
+# ... the change, then the same test again ...
+tools/flow/rtl_compare.py .scratch/before-density target/tmp/rtl-density --list
 ```
 
 ## The Makefile directly

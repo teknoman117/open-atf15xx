@@ -166,7 +166,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   5. *In the search:* strategy knobs `retime`, `flat`, `groups`; four refinements (retimed;
      with groups; flattened by one; flattened fully) on the first plain strategy and the cut
      mapper's, right after the first strategy, and on the best strategy at the end.
-  6. Measured (`.scratch/compare.py f1 g1`, every fit re-timed):
+  6. Measured (`tools/flow/rtl_compare.py` on the runs `f1` and `g1`, every fit re-timed):
 
      | goal | macrocells | fmax, geometric mean | better / traded / worse |
      |---|---|---|---|
@@ -192,12 +192,12 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   block with every always-enabled output through its feedback if the multiplexers allow, else
   feedback first; the strategy search sets it, the `.tt2` path keeps the vendor's choice
   (conformance) unless `feedback_first on` is given.
-  Measured, all fits re-timed with the corrected analysis (`.scratch/compare.py e4 f1`; it
+  Measured, all fits re-timed with the corrected analysis (`tools/flow/rtl_compare.py` on the runs `e4` and `f1`; it
   re-times every JED with the current `atf15xx-sim`): area 4030 → 4035 macrocells, fmax 49.3 →
   54.5 MHz geometric mean (33 runs better, 3 traded, none worse); density 3929 → 3929, 46.7 →
   51.4 MHz (37 better); speed 4087 → 4098, 50.8 → 56.5 MHz. `counter16` is at 100 MHz again,
   `counter64` at 55.6 (its carry node is a second level: the block-partitioning work).
-  The whole day against the morning's baseline, same analysis (`compare.py base f1`): see
+  The whole day against the morning's baseline, same analysis (`rtl_compare.py`, runs `base` and `f1`): see
   log 05. Against the vendor on the same netlists: no run worse under any goal.
 
 * **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step E) — **Cascade
@@ -211,7 +211,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
      So no register was packed with its pin and no chain could sit on one. Fix: with packing on,
      registers fed by an unplaced input pin wait (`awaits_input_pin`). Also: chains planned with
      only part of their helpers on pins, and cut-mapper strategies for chains of one and two
-     helpers. Result (`.scratch/compare.py a5 e3`): area −102 macrocells (24 runs better, 2
+     helpers. Result (`tools/flow/rtl_compare.py` on the runs `a5` and `e3`): area −102 macrocells (24 runs better, 2
      traded, none worse), density −51, speed −93, fmax slightly up (`cmp16` on the 1508: 42
      macrocells at 55.6 MHz, before 46 at 29.4; `cmp20` 57 → 52).
      Two dead ends on the way: sharing helpers in every strategy (`ATF_SHARE_HELPERS=1`: 5 runs
@@ -222,7 +222,7 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
      one-product register, mostly in the mixed designs. A helper can hold such a cell (lender
      cells, F4.3, silicon), but placement used that only when no macrocell was left. Now, under
      `Options::density`, a second attempt moves them in after placement and is kept if smaller.
-     Result (`compare.py e3 e4`): area −26 macrocells (mixed designs 949 → 927; `quadpos` 44 →
+     Result (`rtl_compare.py`, runs `e3` and `e4`): area −26 macrocells (mixed designs 949 → 927; `quadpos` 44 →
      39), density −28, speed −27, none worse.
   3. Totals for step E, 143 runs, against step A: area 4158 → 4030 macrocells (fmax 55.0 →
      55.4 MHz geometric mean), density 4008 → 3929 (50.7 → 52.5), speed 4207 → 4087 (57.3 →
@@ -949,11 +949,28 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Open issues
 
-* **Carries of adders, accumulators and compares** (2026-12-02): after retiming and flattening
-  these are what limits the mixed designs (`alu8` 17 MHz, `nco12`, `stepper` 24–28 MHz).
-  `docs/plan/density-speed.md` B and C: lookahead from the word-level netlist with propagate
-  terms as foldbacks; needs XOR decomposition for cells that read foldbacks and foldback
-  hosting on cascade helpers in the fitter.
+* **Carries of adders, accumulators and compares: not done** (2026-12-02;
+  `docs/plan/density-speed.md` B and C). After retiming and flattening these limit the mixed
+  designs (`alu8` 17 MHz, `nco12` 26, `stepper` 28, `acc16` 21, `add16` 26). The design, for
+  whoever takes it up:
+  * The Verilog flow has no `.tt2` in the middle (Yosys JSON → importer → `Design`; the `.tt2`
+    is only written for the vendor oracle), and the word-level cells are lowered in the front
+    end (`atf15xx-yosys/src/wordmap.rs`), its forms being candidates the fitter ranks. A
+    lookahead form belongs there, as one more candidate.
+  * The form: per bit a generate product `a·b` (inline) and a propagate `a + b` as a foldback
+    (its complement is one product); the carry into bit i flat over them (i products); an
+    accumulator bit as a T flip-flop `T = b ⊕ c` with `b` on the XOR's product term; an adder
+    bit as `(a ⊕ b) ⊕ c` with an `a ⊕ b` node (which retiming registers where the operands are
+    registers). Two levels and a foldback whatever the width, in groups of a block's inputs.
+  * What the fitter lacks: (1) an XOR operand given by the netlist (`Design::xor` exists as
+    the carrier) for cells of more than 12 signals and cells that read foldbacks
+    (`find_xor_splits` skips both); (2) foldbacks hosted on cascade helpers' PT1, and chains
+    planned so that a block keeps hosts free (the 2026-12-01 experiment failed on this: 13
+    foldbacks, 16 free product terms, all on helpers); (3) the block assignment counting a
+    block's 16 foldbacks.
+  * The 2026-12-01 experiment (an 8-bit accumulator by hand): propagate terms as macrocell
+    nodes 55.6 MHz in 37 macrocells, PROVEN; as foldbacks an estimated 16–18 macrocells at
+    66.7 MHz, not built.
 * **Retiming in front of input registers and input setup** (2026-12-02): the rank does not
   count tSU unless a `tsu` target is given. To consider: a default bound on the setup time a
   retimed fit may add, or reporting the setup time next to fmax in the trade-off list.

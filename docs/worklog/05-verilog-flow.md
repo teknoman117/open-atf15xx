@@ -212,7 +212,7 @@ is green.
 * **2026-12-02** (branch `fitter-next`) — **The day's totals, measured the same way.** The
   timing analysis left out paths through an output's pad until today (log 04), so the
   comparisons made earlier in the day (the entry below) used fmax figures that were too high
-  on 40 of 141 fits. Re-timed with the corrected analysis (`.scratch/compare.py`, which runs
+  on 40 of 141 fits. Re-timed with the corrected analysis (`tools/flow/rtl_compare.py BASE NEW`, which runs
   the current `atf15xx-sim timing` on every JED of both sides), morning baseline → now:
 
   | goal | macrocells | fmax, geometric mean | mixed designs: macrocells, fmax | runs better / traded / worse |
@@ -240,7 +240,7 @@ is green.
     it saw. `Options::density` (foldbacks hosted on logic, the hosting repair) for every goal.
     The capacity strategies and three plain strategies with control terms as foldbacks run in
     every scan.
-  * Measured (dev image; `.scratch/compare.py base a5`): area 4087 → 4158 macrocells, fmax
+  * Measured (dev image; `tools/flow/rtl_compare.py` on the runs `base` and `a5`): area 4087 → 4158 macrocells, fmax
     48.2 → 55.0 MHz geometric mean (mixed designs 38.0 → 46.5: +22 % for +10 macrocells of 941);
     density 4003 → 4008, 49.6 → 50.7 MHz; speed 4364 → 4207 macrocells at the same fmax (50 runs
     better: the fits another goal dominated are gone). The three runs that look worse (`parity`
