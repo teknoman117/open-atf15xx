@@ -1,7 +1,7 @@
 """Parameter study of the open flow: the Yosys logic mapping (--map), --max-products and toggle
 recovery, measured as fit success and macrocells used on every test design.
   python3 tools/flow/experiment.py [--parts P ...] [--out .scratch/flow/exp]
-Writes <out>/experiment.md. No equivalence checking (`make -C tests/rtl/corpus check` does that for the defaults).
+Writes <out>/experiment.md. No equivalence checking (the RTL tests do that for the defaults: `cargo test -p atf15xx-tool --test rtl -- --ignored`).
 """
 import argparse, glob, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor

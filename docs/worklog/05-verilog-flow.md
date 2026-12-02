@@ -202,6 +202,29 @@ is green.
 
 ## Journal
 
+* **2026-12-01** (branch `rtl-merge`; the user: merge the corpus and the benchmark "now that they
+  are all under test", one Makefile in `tests/rtl`, "driven from cargo test") — **One set of RTL
+  test designs, one Makefile, run by `cargo test`.** `tests/rtl/` holds the 58 designs flat (the
+  corpus's `mux16`, a combinational 16:1 mux with an 8-bit compare, renamed `mux16cmp8`; the
+  corpus's `cmpwide` dropped, the same logic on the same parts as the benchmark's `cmp20`, which
+  takes its comment). One non-recursive `tests/rtl/Makefile` lists them with their parts,
+  constraints and known no-fits (`shift32` on the ATF1502AS, `add20` on the ATF1504AS: a fit
+  there passes, failing to fit elsewhere fails) and builds and checks every run; it brings the
+  simulator up to date before the checks and does not keep a crashed check's log (the first
+  cargo run reused 119 of them: stale outputs). `atf15xx-tool/tests/rtl.rs` (libtest-mimic,
+  `harness = false`) asks the Makefile for its runs and makes one test per design and part,
+  ignored by default (they need make, Yosys, Python, a simulator); each runs make with the
+  `atf15xx-tool` cargo built, so the tests check the current build. Run in the dev image:
+  ```
+  cargo test --release -p atf15xx-tool --test rtl -- --ignored --test-threads 8
+  RTL_GOAL=density cargo test --release -p atf15xx-tool --test rtl -- --ignored --test-threads 8
+  ```
+  118 of 121 pass under each goal (38 s and 117 s); the 3 failures are `latchsr`, whose formal
+  check ends in a Yosys ERROR (log 04, open issue), now caught by a test. The JEDs equal the
+  previous runs' past the header line: 37 of the former corpus's runs, the 60 benchmark runs of
+  each goal that the last measurement had. `cargo test --release --workspace`: 92 passed, 121
+  ignored; `tools/sim/tests/run_tests.sh 60` ok.
+
 * **2026-12-01** (branch `tests-rtl`; the user: the common test corpus designs "should be under
   tests/rtl" rather than script-generated, and "use makefiles for describing their build") —
   **The RTL test corpora as files with Makefiles.** `tests/rtl/corpus/` holds the 15 end-to-end
@@ -778,9 +801,9 @@ Gaps for production use:
 ## Artifacts
 
 * `atf15xx-yosys/`: crate, `data/synth_atf15xx.ys`
-* `tests/rtl/`: the RTL test corpora (`corpus/`, `bench/`), each described by a `Makefile`
+* `tests/rtl/`: the RTL test designs and their `Makefile`; `atf15xx-tool/tests/rtl.rs` runs them (`cargo test`)
 * `docker/yosys/`: pinned Yosys v0.71 image
-* `tools/flow/`: `rtl_summary.py` (the corpora's tables), `experiment.py`
+* `tools/flow/`: `rtl_summary.py` (the table of a `make -C tests/rtl` run), `experiment.py`
 * `.scratch/flow/`: corpus runs (`corpus/results.md`), experiments, spi checks, Xilinx designs
   (`xil/`)
 * Fitter changes in `atf15xx-fit/src/fit.rs`:

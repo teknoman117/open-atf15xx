@@ -36,4 +36,11 @@ vcd = { workspace = true, optional = true }
 [dev-dependencies]
 flate2 = { workspace = true }
 jedec = { workspace = true }
+libtest-mimic = { workspace = true }
 serde_json = { workspace = true }
+
+# the RTL test designs (tests/rtl/Makefile), one test per design and part, ignored by default
+[[test]]
+name = "rtl"
+harness = false
+required-features = ["jtag"]

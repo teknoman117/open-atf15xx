@@ -214,7 +214,7 @@ at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see
    a move is kept if it does not raise the cost, or with probability e^(−Δ/T). The lowest-cost
    assignment found is kept (also when it is not 0: the repair below continues from it). Fits
    whose input pads match are unchanged. Results (log 02): the 4 routing-stress designs of
-   the benchmark (`tests/rtl/bench/rnd*.v`) that failed on the ATF1504AS-TQFP100 fit, as small as
+   the benchmark (`tests/rtl/rnd*.v`) that failed on the ATF1504AS-TQFP100 fit, as small as
    the vendor's where it fits them (32 and 24 macrocells) and 2 that the vendor fails, PROVEN.
 6. Cascade helpers (MC−1…) are reserved before floating placement.
 7. **Shared helpers (ours, 2026-11-29, `Options::share_helpers`; the cut mapper's strategies,

@@ -19,7 +19,7 @@ cargo test --release --workspace
 target/release/atf15xx-tool build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
 python3 tools/sim/equiv.py out/design.jed --device P1504C44 --verilog design.v --top design \
     --fit out/design.fit --budget 60
-make -C tests/rtl/corpus -j4          # the RTL test corpus: build every design, check it (tests/rtl/README.md)
+cargo test --release -p atf15xx-tool --test rtl -- --ignored   # the RTL test designs (tests/rtl/README.md)
 docker build -t open-atf150x .        # the toolchain (pinned Yosys 0.71, the plugin, OpenOCD)
 docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog, wine: the checks
 ```

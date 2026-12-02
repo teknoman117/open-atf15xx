@@ -355,7 +355,8 @@ equivalent to their `.tt2`.
   'x' or 'z' bits" (`formal.log`), so the guarantee falls back to SIMULATED. Neither `gold.v` nor
   `gate.v` contains an x or z constant: they appear in Yosys's processing of the latches in
   `formal.ys`. To do: find the change since 2026-11-29 (Yosys flow, `atf15xx-sim verilog`, or
-  the formal script) and add `latchsr` to a test that requires PROVEN.
+  the formal script). Since 2026-12-01 the RTL tests catch it: `latchsr-*` fail (`cargo test -p
+  atf15xx-tool --test rtl -- --ignored`).
 
 - **Register power-up value** (0 vs `Invert`/`reset` fuse): inferred; needs a silicon power-on test
   (a JED with `Invert` = 1 registers on pins, read right after power-on). Until then, a design

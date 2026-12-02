@@ -126,8 +126,8 @@ The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf1
 
 | tool | what it does | run |
 |---|---|---|
-| `../tests/rtl/` (Makefiles) | the RTL test corpora as files: `corpus/` (end-to-end designs, constraints, parts) and `bench/` (the parametric benchmark: registered compares, muxes, adders, accumulators, loadable counters, parity, decoders, routing stress `rnd`; E5, `docs/plan/structural.md`, the pin search F4.5); each `Makefile` lists the designs and their parts, `rules.mk` builds them with `atf15xx-tool build` and checks them with `sim/equiv.py`; usage in `tests/rtl/README.md` | `make -C tests/rtl/corpus -j4` |
-| `flow/rtl_summary.py` | the table of a corpus build (`OUT/results.md`, `results.json`, each run's `build.json`); run by the Makefiles at the end of `build` and `check` | (by `make`) |
+| `../tests/rtl/` | the RTL test designs as files (the former corpus and the parametric benchmark: registered compares, muxes, adders, accumulators, loadable counters, parity, decoders, routing stress `rnd`; E5, `docs/plan/structural.md`, the pin search F4.5); one `Makefile` lists the designs, their parts and constraints, builds each with `atf15xx-tool build` and checks it with `sim/equiv.py`; driven by `cargo test` (one test per design and part); usage in `tests/rtl/README.md` | `cargo test --release -p atf15xx-tool --test rtl -- --ignored` |
+| `flow/rtl_summary.py` | the table of a corpus build (`OUT/results.md`, `results.json`, each run's `build.json`); run by `make -C tests/rtl build` / `check` | (by `make`) |
 | `flow/experiment.py` | parameter study (Yosys `--map`, `--max-products`, toggle recovery): fit / macrocells per design | `python3 tools/flow/experiment.py` |
 
 ## Silicon (`tools/silicon/`, see its README)

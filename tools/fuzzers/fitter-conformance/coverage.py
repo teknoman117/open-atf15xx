@@ -4,13 +4,13 @@ does not, grouped by our error (the goal, 2026-11-29: fit everything the vendor 
 equivalent or better result).
 
   python3 tools/fuzzers/fitter-conformance/coverage.py RESULTS.json [MORE.json ...] [--list N]
-  python3 tools/fuzzers/fitter-conformance/coverage.py --flow [.scratch/rtl/corpus]
+  python3 tools/fuzzers/fitter-conformance/coverage.py --flow [.scratch/rtl]
 
 The `.tt2` corpora: `verify_tt2.py --json` files (designs the vendor failed are not in them).
 Prints per family: vendor-fitted designs, how many ours fits (identical / different), and the
 designs ours fails, grouped by the first line of our error with up to N examples each.
 
-`--flow`: the Verilog corpus (`make -C tests/rtl/corpus build`, then `vendor_oracle.sh`,
+`--flow`: the Verilog corpus (`make -C tests/rtl build`, then `vendor_oracle.sh`,
 which fits each run's emitted `.tt2` with the vendor): per run whether ours and the vendor fit,
 and the macrocells of each, counted the same way for both from the JED and the placement: the
 macrocells that hold a cell or have a product term on (cascade helpers and foldback expanders
@@ -106,7 +106,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('results', nargs='*')
     ap.add_argument('--list', type=int, default=3, help='examples per error kind')
-    ap.add_argument('--flow', nargs='?', const='.scratch/rtl/corpus', help='Verilog corpus directory')
+    ap.add_argument('--flow', nargs='?', const='.scratch/rtl', help='Verilog corpus directory')
     ap.add_argument('--density', action='store_true', help='--flow: the corpus was built with --optimize density')
     ap.add_argument('--bin-dir', default=os.path.join(ROOT, 'target', 'release'), help='where atf15xx-tool and atf15xx-sim are')
     a = ap.parse_args()

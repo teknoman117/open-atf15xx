@@ -129,10 +129,10 @@ yosys -m tools/yosys-plugin/atf15xx.so -p 'read_verilog -sv design.v; synth_atf1
 ## Tests and debugging
 
 * `cargo test -p atf15xx-yosys`: unit tests
-* End to end over the RTL test corpus (`tests/rtl/corpus`, `tests/rtl/README.md`): each design
-  built on its parts and its fit checked against its Verilog
+* End to end over the RTL test designs (`tests/rtl`, `tests/rtl/README.md`): each design built on
+  its parts and its fit checked against its Verilog, one test per design and part
   ```
-  make -C tests/rtl/corpus -j4
+  cargo test --release -p atf15xx-tool --test rtl -- --ignored
   ```
 * `ATF15XX_FLOW_DEBUG=1`: print the strategies, the per-cell covers and the optimisation decisions
 * `ATF15XX_FLOW_TRACE=CELL`: follow one cell through collapse

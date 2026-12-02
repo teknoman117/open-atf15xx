@@ -26,7 +26,7 @@ C=$T/flow/counter64-ATF1508AS-PLCC84; BL=$T/flow/blink-ATF1508AS-PLCC84
 TOOL=${CARGO_TARGET_DIR:-target}/release/atf15xx-tool
 # (counter64 with the corpus design's constraints: the JTAG pins as I/O)
 [ -f $C/counter64.jed ] || $TOOL build tools/sim/tests/counter64.v --top counter64 -d ATF1508AS-PLCC84 \
-    -c tests/rtl/corpus/counter64.acf --timestamp 'Mon Nov 24 10:00:00 2026' --emit-tt2 -o $C >/dev/null 2>&1
+    -c tests/rtl/counter64.acf --timestamp 'Mon Nov 24 10:00:00 2026' --emit-tt2 -o $C >/dev/null 2>&1
 [ -f $BL/blink.jed ] || $TOOL build $T/blink.v --top blink -d ATF1508AS-PLCC84 \
     --timestamp 'Mon Nov 24 10:00:00 2026' --emit-tt2 -o $BL >/dev/null 2>&1
 [ -f $T/counter64_broken.jed ] || python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --name top2 --map $C/counter64.map.json -o $T/counter64_broken.jed

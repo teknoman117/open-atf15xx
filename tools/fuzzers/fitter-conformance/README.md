@@ -30,7 +30,7 @@ fits all (ATF1502AS 1370/1370, ATF1504AS 3199/3199, ATF1508AS 5747/5747); 9,945 
 the non-identical ones checked against their `.tt2` (`tools/sim/check_design.py --no-vendor`): all
 136 of `feat`/`ptcol2` and 20 random `pinroles` ones PROVEN.
 Before the PQFP160 pin-110 fix (`../fitter-pins`), 3 pinroles designs failed. The Verilog corpus
-(`tests/rtl/corpus`, built with `make`, + `vendor_oracle.sh`, `coverage.py --flow`): the vendor fits 35 of the 40
+(the 40 runs of the corpus now in `tests/rtl`, built with its Makefile, + `vendor_oracle.sh`, `coverage.py --flow`): the vendor fits 35 of the 40
 runs' `.tt2`, ours all 35 plus 4 more (cmpwide ×2, counter64 ×2). Macrocells, recounted the
 same way for both (2026-11-29, `coverage.py --flow`: those holding a cell or with a PT on): ours
 fewer on 7 runs, the same on 26, more on 2 (`spi` on the ATF1504AS 36 vs 32, `counter16` on the
@@ -40,10 +40,10 @@ cascade helpers out and took the vendor's own figure, which counts differently. 
 the vendor fitting the same `.tt2`): default builds 12 fewer, 23 the same, none worse (487 vs 518);
 `--optimize density` builds 14 fewer, 21 the same, none more (470 vs 497); all PROVEN.
 ```
-make -C tests/rtl/corpus -j4 build GOAL=density          # into .scratch/rtl/corpus-density
-tools/fuzzers/fitter-conformance/vendor_oracle.sh $(ls -d .scratch/rtl/corpus-density/*-*)
-make -C tests/rtl/corpus -j4 check GOAL=density
-python3 tools/fuzzers/fitter-conformance/coverage.py --flow .scratch/rtl/corpus-density --density
+make -C tests/rtl -j4 build GOAL=density                 # into .scratch/rtl-density
+tools/fuzzers/fitter-conformance/vendor_oracle.sh $(ls -d .scratch/rtl-density/*-*)
+make -C tests/rtl -j4 check GOAL=density
+python3 tools/fuzzers/fitter-conformance/coverage.py --flow .scratch/rtl-density --density
 ```
 
 ## Results (2026-11-25)

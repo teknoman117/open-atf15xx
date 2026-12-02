@@ -411,7 +411,7 @@ Project level (the workstreams' own are in their logs):
 | crates (top-level directories) | `atf15xx-arch` (architecture, generated at build time), `atf15xx-tt2` (the `.tt2` format, F3), `atf15xx-fit` (fitter: netlist optimisation `opt`, strategy search `search`, capacity model `capacity`, fitting `fit/` with one module per pass, `.tt2` in and out; `cli_native` = `atf15xx-tool fit`; binaries `atf15xx-fit`, `fit1502/1504/1508`), `atf15xx-yosys` (Verilog front end: Yosys, import, `wordmap`, constraints, outputs; `ynet` typed netlist; feature `yosys` = the Yosys plugin, built in the Yosys image; no binary), `atf15xx-sim` (simulator, timing), `atf15xx-tool` (the one command line: `build`/`fit-json`/`yosys-script`/`fit`, SVF/chain/JEDEC with its 145 oracle vectors, programming, in-circuit debugger) |
 | `examples/` | `spi` (ATF1504AS + bench ATF1508AS driven over JTAG, Uno firmware), `spm` (SELFPROGRAMBOARD), `shift-register` (breakout-atf1508as demo); each README names its source |
 | `tools/` | `fuzzers/` (every analysis that runs the vendor programs, one workflow per derived fact, each with `README.md` + `CLAUDE.md`; shared wrappers in `fuzzers/common/`), `sim/` (`equiv.py`, `vcompare.py`, the Verilog → `.tt2` route), `flow/` (the corpus summary, parameter studies), `silicon/` (bench). Index: `tools/README.md` |
-| `tests/rtl/` | the RTL test corpora as files, each described by a `Makefile` (`rules.mk`: build with `atf15xx-tool`, check with `equiv.py`): `corpus/` (15 end-to-end designs, 40 runs) and `bench/` (the parametric benchmark, 44 designs); usage in `tests/rtl/README.md` |
+| `tests/rtl/` | the RTL test designs as files (58: the flow's features and the parametric benchmark), one `Makefile` describing how each is built (parts, constraints, known no-fits) and checked; `cargo test -p atf15xx-tool --test rtl -- --ignored` runs it, one test per design and part (121); usage in `tests/rtl/README.md` |
 | `Dockerfile` | `docker build`: the toolchain (default target: pinned Yosys v0.71 with the plugin, the tools, OpenOCD); target `dev`: also Rust, Verilator 5.054 (commit `bbb60a40`), iverilog, z3, boolector, prjbureau's Python packages, wine (vendor fitters mounted at `/vendor`); state in `.scratch/docker/` |
 | `external/` | `external/prjbureau` is a **submodule** from the user's fork `https://github.com/teknoman117/prjbureau.git` (HTTPS since 2026-11-30, so anyone can clone it; pushes go over SSH, the `pushurl` of the submodule's remote `origin`; whitequark's repository is remote `upstream`, push disabled), pinned at branch `atf1508as`; topic-branch worktrees in `.worktrees/prjbureau/` (ignored) track the fork; others git-ignored |
 | `.worktrees/` | git-ignored worktrees (of this repository and of submodules, e.g. `.worktrees/prjbureau/<branch>`) |
@@ -434,14 +434,14 @@ Project level (the workstreams' own are in their logs):
   `motioncontroller` is unfinished), Xilinx Verilog in `~/Projects/pld/cpld/xilinx/` (`blink.v`,
   `spi-experiments-xilinx/spi-controller/spi_controller_mode0.v`). Datasheets: the public Microchip
   ones (the user also keeps a local collection). User-derived files in the repo: the regression test
-  `tests/rtl/corpus/spi.*` and the ports in `examples/` (ISC, with the user's agreement).
+  `tests/rtl/spi.*` and the ports in `examples/` (ISC, with the user's agreement).
 
 ### Checks
 
 ```
 cargo test --release --workspace                          # everything (92 tests on 2026-12-01, incl. the 145 SVF vectors)
 tools/sim/tests/run_tests.sh 60                            # equivalence engine suite (12 checks, ≤60 s each)
-make -C tests/rtl/corpus -j4                               # the RTL test corpus: built and checked (tests/rtl/README.md)
+cargo test --release -p atf15xx-tool --test rtl -- --ignored   # the RTL test designs, built and checked (tests/rtl/README.md)
 tools/sim/run_designs.sh spi                               # user design: vendor + our JED vs .tt2
 python3 tools/fuzzers/atmisp-svf/verify_jeds.py some.jed  # live check of atf15xx-tool vs ATMISP (wine)
 python3 tools/fuzzers/fitter-conformance/verify_tt2.py <dir>                   # our fitter vs vendor fitter (wine)

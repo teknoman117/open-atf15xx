@@ -52,6 +52,8 @@ rayon = "1.10"
 # memoised covers (spec F9.11)
 rustc-hash = "2.1"
 rand_chacha = "0.9"
+# one test per RTL test design and part (atf15xx-tool/tests/rtl.rs)
+libtest-mimic = "0.8.2"
 
 [profile.release]
 opt-level = 3
