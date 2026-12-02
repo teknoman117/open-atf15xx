@@ -1,0 +1,2 @@
+# uart_rx with its pins free: no constraint. uart_rx_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from uart_rx.v (tests/rtl/Makefile, PINNED).

@@ -311,6 +311,14 @@ seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths
    only inputs still to be placed counted, so a design with a fixed pinout got no planned
    chains at all: bound to the pins of its own best fit a 16-bit compare took 42 macrocells at
    66.7 MHz where the free fit had 41 at 100. Test `atf15xx-fit/tests/pinned_inputs.rs`.
+   (d) **Cascade or foldbacks** (2026-12-02, `fit::fit_design`): with shared helpers, a fit
+   whose sums were factored with foldbacks (F4.3) is fitted once more without foldback
+   factoring, and that fit is kept when it uses no more macrocells and fewer foldbacks. Over
+   an input register a cascade costs no macrocell and no delay (tPEXP is 0 at -10), a foldback
+   a product term of some macrocell and tSEXP (5 ns). Until then the cascade fit came about
+   only when the foldback fit failed for lack of a host: by that accident a 16-bit compare had
+   41 macrocells at 100 MHz with its pins free, and 66.7 MHz once its pins were bound and the
+   foldbacks found hosts. Test `cascade_over_a_register_instead_of_foldbacks`.
 
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
 repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`

@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-02 (pinouts)** — A design bound to pins fits as well as with its pins free in all but
+one known case: shared helpers over pinned inputs (rule 7c), a deliberate choice between
+cascade and foldbacks (7d, which also improved 9 free fits), and refits from the best fit's
+pinout in the search. Eight pinned designs are in the RTL tests. Journal 2026-12-02.
+
 **2026-12-02 (levels)** — Three netlist passes that take logic levels out, each a strategy
 knob the search ranks: state-only nodes retimed into registers (spec F4.2b), the longest paths
 flattened (F4.2c), block-sized groups for wide structures (F9.8a). 143 RTL runs: fmax
@@ -139,6 +144,43 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: go after the open issues, always question
+  the placement algorithm) — **Fixed pinouts: cascade or foldbacks, refits from a pinout, two
+  dead ends** (spec F4.5 rule 7d, F10.2, F10.4).
+  1. *Why a design bound to its own pins was still worse* (`cmp16` on the 1504: the same 41
+     cells on the same pins, 15 ns for 10). Not the order of placement: in the free build the
+     first attempt, with foldback factoring, failed for lack of a foldback host, and the retry
+     without foldbacks put `eq`'s 11 products into a cascade over two input registers; bound,
+     the foldbacks found hosts and the slower fit was kept. The better fit was an accident.
+     Now, with shared helpers, a fit with foldbacks is always followed by one without, and the
+     one with no more macrocells and fewer foldbacks kept. This improved the free fits too
+     (140 unconstrained runs, area: 9 better, 2 traded, none worse; `cmp6` and `cmpreg` 19 →
+     17 macrocells, `cmp8` 25 → 21, `quadpos` 28 → 18 ns) for 4 % more time.
+  2. *Bound again, to the pins of the improved fits:* 133 of 140 the same, 3 better
+     (`cmp10` on the 1504 31 → 28 macrocells, `cmp22`, `cmp24` 42 → 10 ns), 2 traded, 2 worse.
+     The better ones say the free search does not find its own best: with the pins placed
+     first the greedy placement decides differently. So the search now refits its best
+     strategy and refinements from the best fit's pinout, twice at most (`search.rs`).
+  3. *Measured, both together* (153 runs, `rtl_compare.py`): area 10 runs better, 2 traded,
+     none worse (4226 → 4218 macrocells, fmax 66.6 → 68.4 MHz geometric mean, the mixed designs
+     42.1 → 44.6); density 7 better, 1 traded (61.1 → 63.2 MHz); speed 12 better, 5 traded
+     (4304 → 4263 macrocells, 68.5 → 69.8 MHz). Sum of build times: area 555 → 612 s, density
+     931 → 1002 s, speed 832 → 909 s. 148 of 153 checks PROVEN as before.
+  4. *Eight pinned designs in the RTL tests* (the designs' own Verilog with `NAME_pinned.acf`: `cmp16`, `acc16`,
+     `alu8`, `uart_rx`, `timer16`, `stepper`, `quadpos`, `mux32`): all fit and are PROVEN
+     under the three goals. Against their free twins under the goal whose fit gave the pinout
+     (area; `rtl_compare.py --pinned`): 6 the same, `alu8` 2 macrocells better, `acc16` on
+     the 1508 one worse (41 for 40).
+  5. *That last one, traced:* the extra macrocell holds only a foldback. In the free fit two
+     small buried nodes sit in that block and host its foldbacks on their free terms; in the
+     pinned fit they land one block further. Two attempts, both taken out again:
+     * a second move for the foldback hosting repair, bringing a cell with a free product term
+       into the block that is short of hosts: did not reach the 40 here, and across the set 2
+       runs better and 2 traded under area for the extra attempts;
+     * hosting a foldback also on a macrocell whose own first product reads a foldback (the
+       planner refuses those): nothing under area, `alu8_pinned` under speed 64 → 74
+       macrocells.
 
 * **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step D and the user's
   request of the day: large structures partitioned across logic blocks, e.g. a 64-bit counter
@@ -948,6 +990,13 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`.scratch/upstream/prjbureau`, 8b8a971) before the prjbureau pause; built `open-atf150x-tools`.
 
 ## Open issues
+
+* **Where small cells go decides foldback hosting** (2026-12-02): `acc16_pinned` on the
+  ATF1508AS takes 41 macrocells for the free fit's 40 because two three-product nodes land in
+  the block that does not need them as foldback hosts. The buried-cell placement is first fit in
+  the vendor's block order; it does not know which blocks will be short of hosts (product-term
+  planning comes after it). To try: an estimate of each block's foldbacks before the buried
+  cells are placed, or the partitioner's cost extended by it.
 
 * **Carries of adders, accumulators and compares: not done** (2026-12-02;
   `docs/plan/density-speed.md` B and C). After retiming and flattening these limit the mixed

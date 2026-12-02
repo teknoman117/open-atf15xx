@@ -16,7 +16,10 @@ const N: usize = 8;
 /// input, so only the planner gets W's helper onto a register.
 const PINS: [u16; N] = [4, 5, 16, 17, 18, 19, 20, 21];
 
-fn tt2() -> String {
+/// `factorable`: W as a sum that foldback factoring shortens (`R0·(R1+R2) + R3·(R4+R5) +
+/// R6·(R7+R1)`: 6 products, 8 in its complement, 3 with three foldbacks); else one it cannot
+/// (8 products).
+fn tt2(factorable: bool) -> String {
     let ilb: Vec<String> = (0..N)
         .map(|i| format!("A{i}"))
         .chain(["K".to_string()])
@@ -48,10 +51,18 @@ fn tt2() -> String {
         rows.push(row(&[&format!("A{i}")], &format!("R{i}.D")));
         rows.push(row(&["K"], &format!("R{i}.C")));
     }
-    // W = Σ R_i·R_(i+1)·!R_(i+3)·!R_(i+5): eight products, more in the complement
-    for i in 0..N {
-        let r = |k: usize| format!("R{}.Q", (i + k) % N);
-        rows.push(row(&[&r(0), &r(1), &format!("!{}", r(3)), &format!("!{}", r(5))], "W"));
+    if factorable {
+        for (l, rest) in [(0, [1, 2]), (3, [4, 5]), (6, [7, 1])] {
+            for k in rest {
+                rows.push(row(&[&format!("R{l}.Q"), &format!("R{k}.Q")], "W"));
+            }
+        }
+    } else {
+        // W = Σ R_i·R_(i+1)·!R_(i+3)·!R_(i+5): eight products, more in the complement
+        for i in 0..N {
+            let r = |k: usize| format!("R{}.Q", (i + k) % N);
+            rows.push(row(&[&r(0), &r(1), &format!("!{}", r(3)), &format!("!{}", r(5))], "W"));
+        }
     }
     rows.push(row(&["W", "R0.Q"], "Y"));
     let pins: Vec<String> = (0..N).map(|i| format!("A{i}+:{}", PINS[i])).chain(["K+:43".to_string(), "Y+".to_string()]).collect();
@@ -75,7 +86,7 @@ fn tt2() -> String {
 #[test]
 fn helper_on_a_pinned_input_register() {
     let dev = Device::by_name("P1502C44").unwrap();
-    let pla = Pla::parse(&tt2()).unwrap();
+    let pla = Pla::parse(&tt2(false)).unwrap();
     let fit = |share: bool| {
         // (W kept as a node: the `.tt2` path would collapse it into Y)
         let opts = Options {
@@ -92,4 +103,32 @@ fn helper_on_a_pinned_input_register() {
     assert_eq!(fit(true), N + 2);
     // without shared helpers the helper is a macrocell of its own
     assert_eq!(fit(false), N + 3);
+}
+
+/// Cascade or foldbacks (spec F4.3, 2026-12-02): with shared helpers a fit whose sums were
+/// factored with foldbacks is fitted without them too, and the one with fewer foldbacks kept
+/// when it is no larger: W's six products go into a cascade over an input register's
+/// macrocell (no macrocell, no foldback delay) instead of three foldback expanders.
+#[test]
+fn cascade_over_a_register_instead_of_foldbacks() {
+    let dev = Device::by_name("P1502C44").unwrap();
+    let pla = Pla::parse(&tt2(true)).unwrap();
+    let fit = |share: bool| {
+        let opts = Options {
+            device: Some(dev.name.to_string()),
+            pack_input_registers: true,
+            share_helpers: share,
+            keep_nodes: vec!["W".into()],
+            ..Options::default()
+        };
+        let r = atf15xx_fit::fit(Family::F1502, &pla, &opts).unwrap_or_else(|e| panic!("{e}"));
+        let dec = atf15xx_arch::decode::decode(Family::F1502, &r.fuses.bits);
+        let folds = dec.macrocells.iter().filter(|m| m.pt_use[0] == atf15xx_arch::decode::PtUse::Foldback).count();
+        (atf15xx_fit::search::macrocells_used(&r), folds)
+    };
+    let (plain_mcs, plain_folds) = fit(false);
+    assert!(plain_folds > 0, "the vendor-like fit factors W with foldbacks");
+    let (mcs, folds) = fit(true);
+    assert_eq!(folds, 0);
+    assert!(mcs <= plain_mcs, "{mcs} macrocells with the cascade, {plain_mcs} with foldbacks");
 }

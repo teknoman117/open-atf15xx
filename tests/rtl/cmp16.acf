@@ -1,0 +1,2 @@
+# cmp16 with its pins free: no constraint. cmp16_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from cmp16.v (tests/rtl/Makefile, PINNED).

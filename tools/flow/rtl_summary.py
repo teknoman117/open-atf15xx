@@ -24,7 +24,9 @@ def run_result(out, run, check):
         return res
     log = open(os.path.join(d, 'build.log'), errors='replace').read() if os.path.exists(os.path.join(d, 'build.log')) else ''
     res['flow_log'] = log.strip()
-    res['fit'] = status == 0 and os.path.exists(os.path.join(d, name + '.jed'))
+    # (the build's files are named after its top module, which a design with a fixed pinout
+    # shares with the design it is the pinout of: NAME_pinned-PART holds NAME.jed)
+    res['fit'] = status == 0 and any(f.endswith('.jed') for f in os.listdir(d))
     if not res['fit']:
         res['error'] = (log.strip().splitlines() or ['exit %d' % status])[-1]
     m = re.search(r'— (\d+) of \d+ macrocells used, (.*?); Yosys', log)

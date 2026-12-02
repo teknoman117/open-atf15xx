@@ -2,6 +2,7 @@
 """Compare two builds of the RTL test designs (tests/rtl), run by run.
 
     tools/flow/rtl_compare.py BASE NEW [--list]
+    tools/flow/rtl_compare.py --pinned DIR
 
 BASE and NEW are output directories of the RTL tests (one NAME-PART directory per run, as
 `make -C tests/rtl OUT=...` or `cargo test -p atf15xx-tool --test rtl -- --ignored` writes them
@@ -9,6 +10,9 @@ under $CARGO_TARGET_TMPDIR/rtl[-GOAL]). Macrocells come from each run's build.lo
 taken again from the JED with the current `atf15xx-sim timing`, so that both sides are timed by
 the same analysis whatever tool version built them (cached in each run directory, keyed by the
 analyser's modification time).
+
+--pinned DIR: within one build, each design with a fixed pinout (NAME_pinned) against the same
+design with its pins free (NAME, same part): a pinout must not cost macrocells or speed.
 
 Prints the totals (fits, macrocells, geometric-mean fmax, also for the mixed designs of
 tests/rtl/Makefile), and the runs that got worse (more macrocells and not faster, or the same
@@ -32,11 +36,19 @@ def retime(d, name):
         k, v = open(cache).read().split()
         if k == key:
             return None if v == '-' else float(v)
-    dev = json.load(open(os.path.join(d, name + '.pins.json')))['device']
-    out = subprocess.run([SIM, 'timing', os.path.join(d, name + '.jed'), '--device', dev], capture_output=True, text=True).stdout
+    jed = jed_of(d)
+    dev = json.load(open(jed[:-4] + '.pins.json'))['device']
+    out = subprocess.run([SIM, 'timing', jed, '--device', dev], capture_output=True, text=True).stdout
     m = re.search(r'fmax: ([\d.]+) MHz', out)
     open(cache, 'w').write('%s %s\n' % (key, m.group(1) if m else '-'))
     return float(m.group(1)) if m else None
+
+
+def jed_of(d):
+    """The fuse map of a run directory, if it fitted (named after the build's top module, which a
+    design with a fixed pinout shares with the design it is the pinout of)."""
+    j = sorted(glob.glob(os.path.join(d, '*.jed')))
+    return j[0] if j else None
 
 
 def load(root):
@@ -47,7 +59,7 @@ def load(root):
         log = os.path.join(d, 'build.log')
         text = open(log, errors='replace').read() if os.path.exists(log) else ''
         m = re.search(r'— (\d+) of \d+ macrocells used', text)
-        if m and os.path.exists(os.path.join(d, name + '.jed')):
+        if m and jed_of(d):
             out[run] = (int(m.group(1)), retime(d, name))
         else:
             out[run] = None
@@ -60,10 +72,16 @@ def gmean(xs):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    if len(args) != 2:
-        sys.exit(__doc__)
     show = '--list' in sys.argv
-    B, N = load(args[0]), load(args[1])
+    if '--pinned' in sys.argv and len(args) == 1:
+        A = load(args[0])
+        N = {r.replace('_pinned-ATF', '-ATF'): v for r, v in A.items() if '_pinned-ATF' in r}
+        B = {r: A.get(r) for r in N}
+        show = True
+    elif len(args) == 2:
+        B, N = load(args[0]), load(args[1])
+    else:
+        sys.exit(__doc__)
     runs = sorted(set(B) & set(N))
     if not runs:
         sys.exit('no runs in common')

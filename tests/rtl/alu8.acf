@@ -1,0 +1,2 @@
+# alu8 with its pins free: no constraint. alu8_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from alu8.v (tests/rtl/Makefile, PINNED).

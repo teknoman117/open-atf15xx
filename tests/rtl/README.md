@@ -28,6 +28,12 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
   `tools/silicon/check.sh` programs and exercises on the chip, and the designs of the bench
   experiments. Their pins are the bench's wiring (`LOC` attributes), their part the
   ATF1508AS-PLCC84. JTAG stays enabled in all of them.
+* Designs with a fixed pinout (`PINNED` in the Makefile): eight designs above built a second
+  time with every port bound to a pin. The Verilog is the same file; the two runs differ in
+  their constraints file only: `NAME.acf` without pins (the run `NAME`) and `NAME_pinned.acf`
+  with the pinout of a fit of the design (the run `NAME_pinned`; written by
+  `tools/flow/pins_to_acf.py`). A board fixes the pins; the fitter must do as well as with the
+  pins free. (A run's output files are named after the top module: `NAME_pinned-PART/NAME.jed`.)
 * Parts a design is known not to fit (`NAME_NOFIT`): still built, so that fitting there shows up
   as an improvement; failing to fit anywhere else is a regression.
 
@@ -60,6 +66,12 @@ RTL_GOAL=density cargo test --release -p atf15xx-tool --test rtl -- --ignored
 cp -r target/tmp/rtl-density .scratch/before-density
 # ... the change, then the same test again ...
 tools/flow/rtl_compare.py .scratch/before-density target/tmp/rtl-density --list
+```
+
+* A pinned design against its free twin, within one build:
+
+```
+tools/flow/rtl_compare.py --pinned target/tmp/rtl
 ```
 
 ## The Makefile directly

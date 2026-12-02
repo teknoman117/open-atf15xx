@@ -6,6 +6,9 @@
 # parts and its fit checked against its source with tools/sim/equiv.py:
 #   NAME_PARTS     the parts (default: DEFAULT_PARTS)
 #   NAME_ACF       a constraints file in this directory (atf15xx-tool build -c)
+#   NAME_SRC       the design whose Verilog file and top module this one is built from, with
+#                  constraints of its own (default: NAME itself). A design with a fixed pinout is
+#                  the same Verilog with another constraints file, never a copy of the source
 #   NAME_NOFIT     parts NAME is known not to fit (still built: fitting there is an improvement,
 #                  failing elsewhere a regression)
 #   NAME_EQUIV     extra equiv.py arguments
@@ -115,7 +118,21 @@ $(foreach d,$(SILICON),$(eval $(d)_PARTS := ATF1508AS-PLCC84))
 # evaluation, so its toggle flip-flop runs out of phase from step 0 (log 04, open issues).
 vedges_EQUIV := --no-sim
 
-DESIGNS ?= $(FEATURES) $(BENCH) $(MIXED) $(SILICON)
+# designs with a fixed pinout, as a board fixes it: the Verilog of a design above (NAME.v) with
+# two constraints files, NAME.acf without pins (the run NAME) and NAME_pinned.acf with every
+# port bound to a pin (the run NAME_pinned; the pinout of a fit, tools/flow/pins_to_acf.py)
+PINNED := cmp16_pinned acc16_pinned alu8_pinned uart_rx_pinned timer16_pinned stepper_pinned quadpos_pinned mux32_pinned
+cmp16_pinned_PARTS := ATF1504AS-TQFP100
+acc16_pinned_PARTS := ATF1508AS-TQFP100
+alu8_pinned_PARTS := ATF1508AS-TQFP100
+uart_rx_pinned_PARTS := ATF1508AS-TQFP100
+timer16_pinned_PARTS := ATF1504AS-TQFP100
+stepper_pinned_PARTS := ATF1504AS-TQFP100
+quadpos_pinned_PARTS := ATF1508AS-TQFP100
+mux32_pinned_PARTS := ATF1504AS-TQFP100
+$(foreach d,$(PINNED),$(eval $(d)_ACF := $(d).acf)$(eval $(d)_SRC := $(d:_pinned=))$(eval $(d:_pinned=)_ACF := $(d:_pinned=).acf))
+
+DESIGNS ?= $(FEATURES) $(BENCH) $(MIXED) $(SILICON) $(PINNED)
 
 # --- the rules -------------------------------------------------------------------------------
 
@@ -140,6 +157,8 @@ STAMP := Mon Nov 24 10:00:00 2026
 
 parts_of = $(or $(PARTS),$($(1)_PARTS),$(DEFAULT_PARTS))
 acf_of = $(if $($(1)_ACF),$(RTL)/$($(1)_ACF))
+# the design a run's Verilog file and top module come from
+src_of = $(or $($(1)_SRC),$(1))
 # a run is NAME-PART (every part name starts with ATF)
 name_of = $(firstword $(subst -ATF, ,$(1)))
 part_of = ATF$(word 2,$(subst -ATF, ,$(1)))
@@ -170,17 +189,17 @@ sim:
 
 $(DESIGNS): $$(foreach p,$$(call parts_of,$$@),$(OUT)/$$@-$$(p)/check.log)
 
-$(OUT)/%/build.status: $(RTL)/$$(call name_of,$$*).v $$(call acf_of,$$(call name_of,$$*)) $(wildcard $(TOOL))
+$(OUT)/%/build.status: $(RTL)/$$(call src_of,$$(call name_of,$$*)).v $$(call acf_of,$$(call name_of,$$*)) $(wildcard $(TOOL))
 	@mkdir -p $(@D)
 	@echo "build $*"
-	@$(TOOL) build $(RTL)/$(call name_of,$*).v --top $(call name_of,$*) -d $(call part_of,$*) \
+	@$(TOOL) build $(RTL)/$(call src_of,$(call name_of,$*)).v --top $(call src_of,$(call name_of,$*)) -d $(call part_of,$*) \
 	    $(if $(call acf_of,$(call name_of,$*)),-c $(call acf_of,$(call name_of,$*))) \
 	    $(if $(GOAL),--optimize $(GOAL)) --timestamp "$(STAMP)" --emit-tt2 $(BUILD_FLAGS) \
 	    -o $(@D) > $(@D)/build.log 2>&1; echo $$? > $@
 
 $(OUT)/%/check.log: $(OUT)/%/build.status $(ROOT)/tools/sim/equiv.py $(wildcard $(SIM)) | sim
 	@echo "check $*"
-	@n=$(call name_of,$*); d=$(@D); \
+	@n=$(call src_of,$(call name_of,$*)); d=$(@D); \
 	if [ -f $$d/$$n.jed ]; then \
 	  dev=$$($(PYTHON) -c 'import json, sys; print(json.load(open(sys.argv[1]))["device"])' $$d/$$n.pins.json); \
 	  SIM_NO_BUILD=1 timeout $(CHECK_TIMEOUT) $(PYTHON) $(ROOT)/tools/sim/equiv.py $$d/$$n.jed \

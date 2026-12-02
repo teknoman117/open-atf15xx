@@ -1,0 +1,2 @@
+# quadpos with its pins free: no constraint. quadpos_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from quadpos.v (tests/rtl/Makefile, PINNED).

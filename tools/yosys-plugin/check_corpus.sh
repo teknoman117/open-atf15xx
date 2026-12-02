@@ -10,10 +10,11 @@ ROOT=$PWD
 CORPUS=${1:-.scratch/rtl}
 EXTRA=${2:-}
 for d in $CORPUS/*/; do
-  n=$(basename $d); top=${n%%-ATF*}; part=${n#*-}
+  # (a run with a fixed pinout, NAME_pinned, is NAME.v with NAME_pinned.acf)
+  n=$(basename $d); run=${n%%-ATF*}; top=${run%_pinned}; part=${n#*-}
   src=tests/rtl/$top.v; [ -f $src ] || continue
   [ -f $d/$top.jed ] || continue
-  acf=tests/rtl/$top.acf; c=""; [ -f $acf ] && c="-c $acf"
+  acf=tests/rtl/$run.acf; c=""; [ -f $acf ] && c="-c $acf"
   o=.scratch/flow/plugin/$n; rm -rf $o; mkdir -p .scratch/flow/plugin
   # as the CLI does: Yosys in the source's directory, the source by file name (spec F9.7)
   if (cd "$(dirname $src)" && yosys -q -m "$ROOT/tools/yosys-plugin/atf15xx.so" -p "read_verilog -sv $(basename $src); synth_atf15xx -top $top -part $part ${c:+-c $ROOT/$acf} -o $ROOT/$o $EXTRA -check-json") > $o.log 2>&1; then

@@ -1,0 +1,2 @@
+# mux32 with its pins free: no constraint. mux32_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from mux32.v (tests/rtl/Makefile, PINNED).

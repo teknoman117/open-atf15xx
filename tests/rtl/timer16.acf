@@ -1,0 +1,2 @@
+# timer16 with its pins free: no constraint. timer16_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from timer16.v (tests/rtl/Makefile, PINNED).

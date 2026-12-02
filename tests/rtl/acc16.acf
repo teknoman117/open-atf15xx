@@ -1,0 +1,2 @@
+# acc16 with its pins free: no constraint. acc16_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from acc16.v (tests/rtl/Makefile, PINNED).

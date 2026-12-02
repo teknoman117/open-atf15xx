@@ -1,0 +1,24 @@
+# The pins of timer16 on the ATF1504AS-TQFP100 (tools/flow/pins_to_acf.py from a fit of 2026-12-02)
+set_io a[0] 10
+set_io a[1] 98
+set_io clk 87
+set_io d[0] 93
+set_io d[1] 36
+set_io d[2] 35
+set_io d[3] 33
+set_io d[4] 32
+set_io d[5] 37
+set_io d[6] 31
+set_io d[7] 30
+set_io irq 99
+set_io out 14
+set_io q[0] 100
+set_io q[1] 6
+set_io q[2] 8
+set_io q[3] 9
+set_io q[4] 12
+set_io q[5] 92
+set_io q[6] 94
+set_io q[7] 97
+set_io rst 13
+set_io wr 96

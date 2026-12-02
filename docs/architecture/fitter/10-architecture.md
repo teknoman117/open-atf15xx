@@ -73,6 +73,15 @@ render the kept fit (outputs) ◄───────────────�
      or for the density goal, the strategies that failed for capacity again with the rescue
      (`Options::rescue`).
 
+   **Refits from the best fit's pinout** (2026-12-02, at the end of each order's scan): the
+   best strategy and its four refinements once more with every floating port bound to the pin
+   the best fit gave it; a better fit replaces the best, and the round is repeated once more
+   from its pinout. The greedy placement puts floating inputs after the buried cells that read
+   them and outputs before either; with the pins there first it takes other decisions, and from
+   a good pinout often better ones (measured before it was built in: bound to the pins of
+   their own best fit, 3 of 140 runs came out better than the free search, e.g. a 10-bit
+   compare 31 → 28 macrocells). `ATF15XX_BIND_ROUNDS=N` (test hook; default 2, 0 = off).
+
    What each part of the queue costs and brings was measured on a full scan of the 143 RTL
    runs (2026-12-02; `tools/flow/search_trace.py` on builds with `ATF15XX_SEARCH_TRACE=1`): 441
    strategy runs per build, 45 % of them answered by the fit cache, 13 distinct results per
@@ -130,7 +139,8 @@ Passes 2–7 are `passes::prepare`, 8–10 `passes::finish` (its knobs for 8a an
 ## F10.4 The fitter's passes (`fit::fit_design`)
 
 1. **Outer retries.** With shared helpers and foldbacks, a fit whose foldbacks find no macrocell
-   is repeated without foldback factoring. With `Options::rescue`, a fit that fails for a
+   is repeated without foldback factoring; and a fit that succeeds with foldbacks is fitted
+   without them too, the one with no more macrocells and fewer foldbacks kept (F4.5 rule 7d). With `Options::rescue`, a fit that fails for a
    fragmentation the order can change is repeated with the buried cells placed widest chain first
    (`Placer::WideFirst`, F4.6a).
 2. **`fit_design_with`.** Support check (`check_support`); XOR splits found (F4.6b); the

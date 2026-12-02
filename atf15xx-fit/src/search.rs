@@ -652,7 +652,9 @@ fn search_in_order(
     }
     let base = d;
     let Shared { toggle_analysis, prefix_cache, fit_cache, fit_scope, id: search_id } = shared;
-    let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
+    // `pins`: the netlist's floating inputs and outputs bound to these pins (the pins of a fit,
+    // for the refits below)
+    let run = |st: Strategy, si: usize, pins: Option<&std::collections::BTreeMap<String, u16>>| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
         let Strategy {
             mp,
@@ -701,6 +703,14 @@ fn search_in_order(
         }
         if spread {
             spread_pins(&mut d, dev, opts);
+        }
+        if let Some(pins) = pins {
+            for (name, pin) in d.inputs.iter_mut() {
+                *pin = pin.or_else(|| pins.get(name).copied());
+            }
+            for c in d.cells.iter_mut().filter(|c| c.is_output) {
+                c.pin = c.pin.or_else(|| pins.get(&c.name).copied());
+            }
         }
         if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
             eprintln!("strategy {si}: max_products {mp}, ties {ties}, enables {enables}, spread {spread} ({st:?})");
@@ -874,7 +884,7 @@ fn search_in_order(
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
-        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace } = run(st, si)?;
+        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace } = run(st, si, None)?;
         let trace_line = |result: String| {
             if tracing() {
                 let ([prep, tt2, late, key, fit], hit, net) = trace;
@@ -965,6 +975,67 @@ fn search_in_order(
                     dev.family.macrocells()
                 ));
             }
+        }
+    }
+    // refits from the best fit's pinout (spec F10.2, 2026-12-02): the best strategy and its
+    // refinements once more with every pin where the best fit has it. The greedy placement
+    // takes other decisions when the pins are there before the cells (inputs are no longer
+    // placed after the buried cells that read them), and from a good pinout they are often
+    // better ones; repeated while it improves, at most twice. Not with pins given by the user
+    // for every port (nothing to bind), and not when the best strategy shuffles the cells.
+    let bind_rounds: usize = std::env::var("ATF15XX_BIND_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    for _ in 0..bind_rounds {
+        let (Some((_, r, _, _)), Some(b)) = (&best, best_st) else { break };
+        let pins: std::collections::BTreeMap<String, u16> = r
+            .placement
+            .iter()
+            .filter_map(|(n, p)| match p {
+                Place::Pin { pin, .. } | Place::Dedicated { pin, .. } => Some((n.clone(), *pin)),
+                _ => None,
+            })
+            .collect();
+        let floating = d.inputs.values().any(|p| p.is_none()) || d.cells.iter().any(|c| c.is_output && c.pin.is_none());
+        if !floating {
+            break;
+        }
+        let base = Strategy { retime: false, flat: 0, groups: false, ..b };
+        let mut improved = false;
+        for st in std::iter::once(b).chain(refinements(base)) {
+            let si = tried.len();
+            tried.push(st);
+            let Outcome { log, t, fit, trace, n_cells, .. } = run(st, si, Some(&pins))?;
+            let Ok(r2) = fit else { continue };
+            let m = measure(&r2, so)?;
+            if tracing() {
+                let ([prep, tt2, late, key, fit], hit, net) = trace;
+                eprintln!(
+                    "trace: search {search_id} order {order} si {si} t {:.3} prep {prep:.4} tt2 {tt2:.4} late {late:.4} key {key:.4} fit {fit:.4} hit {hit} net {net:016x} cells {n_cells} ok mcs {} delay {:.1} met {} measure 0.0000 fuses {:016x} | {st:?}",
+                    t0.elapsed().as_secs_f64(),
+                    m.macrocells,
+                    m.delay_ns,
+                    m.rank.0,
+                    hash_of(&r2.fuses.bits)
+                );
+            }
+            points.push((m.macrocells, m.delay_ns));
+            if best_key.map_or(true, |k| m.rank > k) {
+                best_key = Some(m.rank);
+                let desc = format!(
+                    "strategy {si} (ties {}, enables {}, spread {}, seed {}{}, refitted from the best fit's pins): {}",
+                    st.ties,
+                    st.enables,
+                    st.spread,
+                    st.seed,
+                    ["", ", names' order", ", reversed order"][order as usize],
+                    log.join(", ")
+                );
+                best = Some((m.macrocells, r2, t, desc));
+                best_st = Some(st);
+                improved = true;
+            }
+        }
+        if !improved {
+            break;
         }
     }
     let Some((macrocells, result, best_tt2, strategy)) = best else { return Err(first_err.unwrap()) };

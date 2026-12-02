@@ -571,8 +571,31 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
                 e
             })
         }
+        // and when the fit with foldbacks succeeds, the one without is fitted too and kept if
+        // it is no larger and has fewer foldbacks (2026-12-02): over shared helpers a cascade
+        // costs no macrocell and no delay, a foldback tSEXP. Before, the better fit came about
+        // only when the first failed: free, a 16-bit compare had it (41 macrocells at 100 MHz);
+        // bound to that fit's pins, its foldbacks found hosts and it ran at 66.7 MHz.
+        Ok(r)
+            if opts.share_helpers
+                && opts.foldback
+                && foldback_terms(&r) > 0
+                && opts.deadline.map_or(true, |t| std::time::Instant::now() < t) =>
+        {
+            let key = |r: &FitResult| (crate::search::macrocells_used(r), foldback_terms(r));
+            match fit_design_rescue(dev, design, &Options { foldback: false, ..opts.clone() }) {
+                Ok(r2) if key(&r2) < key(&r) => Ok(r2),
+                _ => Ok(r),
+            }
+        }
         r => r,
     }
+}
+
+/// The product terms of a fit that are foldback expanders.
+fn foldback_terms(r: &FitResult) -> usize {
+    let dec = atf15xx_arch::decode::decode(r.device.family, &r.fuses.bits);
+    dec.macrocells.iter().filter(|m| m.pt_use[0] == atf15xx_arch::decode::PtUse::Foldback).count()
 }
 
 fn fit_design_rescue(dev: &'static Device, design: Design, opts: &Options) -> Result<FitResult, FitError> {

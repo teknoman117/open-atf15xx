@@ -938,12 +938,10 @@ is green.
 
 ## Open issues
 
-* **Fixed pinouts** (2026-12-02): bound to the pins of its own best fit, a design still comes
-  out worse than that fit in 5 of 140 runs (journal 2026-12-02): the placement of buried cells
-  differs when the inputs are placed first. A fit that exists should be found again. Also to
-  try: the search binding the output pins of its best fit so far for the rest of the scan
-  (outputs bound: 16 % less time, 135 of 140 results the same, 1 worse). And the RTL tests have
-  few designs with a pinout (`spi`, the bench designs): add pinned variants.
+* **Binding output pins during the scan** (2026-12-02): with the outputs bound a scan takes
+  16 % less time and 135 of 140 results were the same (1 worse); the search could bind the
+  outputs of its best fit so far for the later strategies. Not built: the refits from the best
+  fit's pinout (log 02, 2026-12-02) took the quality side of this; the time side is open.
 
 * **Slow failures in the scan** (2026-12-02): failed fits are 59 % of the fitting time of a
   full scan; routing failures cost 0.66 s each (the UIM repairs), and the `rnd*` designs spend

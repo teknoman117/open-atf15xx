@@ -1,0 +1,2 @@
+# stepper with its pins free: no constraint. stepper_pinned.acf binds every port to a pin (the pinout of a
+# fit of this file); both are built from stepper.v (tests/rtl/Makefile, PINNED).

@@ -1,0 +1,15 @@
+# The pins of uart_rx on the ATF1508AS-TQFP100 (tools/flow/pins_to_acf.py from a fit of 2026-12-02)
+set_io clk 87
+set_io d[0] 2
+set_io d[1] 1
+set_io d[2] 100
+set_io d[3] 99
+set_io d[4] 98
+set_io d[5] 97
+set_io d[6] 96
+set_io d[7] 94
+set_io ferr 93
+set_io rst 14
+set_io rxd 12
+set_io tick16 13
+set_io valid 92

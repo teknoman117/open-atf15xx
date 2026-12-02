@@ -1,0 +1,24 @@
+# The pins of stepper on the ATF1504AS-TQFP100 (tools/flow/pins_to_acf.py from a fit of 2026-12-02)
+set_io a 100
+set_io clk 87
+set_io d[0] 8
+set_io d[1] 98
+set_io d[2] 97
+set_io d[3] 96
+set_io d[4] 94
+set_io d[5] 93
+set_io d[6] 92
+set_io d[7] 37
+set_io dir 16
+set_io done 6
+set_io rate[0] 36
+set_io rate[1] 35
+set_io rate[2] 33
+set_io rate[3] 13
+set_io rate[4] 12
+set_io rate[5] 10
+set_io rate[6] 9
+set_io rate[7] 32
+set_io rst 14
+set_io step 40
+set_io wr 99
