@@ -330,6 +330,12 @@ struct Strategy {
     /// The cell order the fitter places in (spec F9.13): 0 the structural chain, 1 the natural
     /// order of the names, 2 the chain reversed; each independent of the netlist's order.
     order: u8,
+    /// State-only nodes retimed into registers (`retime::retime_state_nodes`, spec F4.2b).
+    retime: bool,
+    /// Levels taken off the longest paths (`opt::flatten_critical`, spec F4.2c; 0 = none).
+    flat: u8,
+    /// Block-sized groups for wide cells (`opt::factor_groups`, spec F9.8a).
+    groups: bool,
 }
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
@@ -398,7 +404,7 @@ struct Shared {
     /// netlist every pass starts from.
     toggle_analysis: std::sync::OnceLock<Vec<Option<opt::ToggleCand>>>,
     /// The netlist passes up to the split, by the knobs they depend on.
-    prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8), Prefix>>,
+    prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8, bool), Prefix>>,
     /// Different strategies often hand the fitter the same netlist (their knobs change nothing
     /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
@@ -439,6 +445,9 @@ fn search_in_order(
         cut_lambda: std::env::var("ATF_CUTS_LAMBDA").ok().and_then(|v| v.parse::<f64>().ok()).map_or(10, |l| (l * 10.0).round() as u8),
         share: std::env::var_os("ATF_SHARE_HELPERS").is_some(),
         order,
+        retime: false,
+        flat: 0,
+        groups: false,
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -552,6 +561,22 @@ fn search_in_order(
             Strategy { special_foldback: true, ..cut(10, mp, false) },
         ])
         .collect();
+    // the level-saving passes (spec F4.2b, F4.2c, F9.8a), right after the first strategy so
+    // that large designs reach them within the fit time: state-only nodes retimed; with
+    // block-sized groups for wide cells; and the longest paths flattened by one level and as
+    // far as they go. The best strategy gets the same at the end (`refine`).
+    let refinements = |b: Strategy| {
+        [
+            Strategy { retime: true, ..b },
+            Strategy { retime: true, groups: true, ..b },
+            Strategy { retime: true, flat: 1, ..b },
+            Strategy { retime: true, flat: 9, ..b },
+        ]
+    };
+    for (k, r) in refinements(s(mp, true, true, false)).into_iter().chain(refinements(cut(10, mp, false))).enumerate() {
+        queue.insert((1 + k).min(queue.len()), r);
+    }
+    let mut refined = false;
     let mut capacity_queued = false;
     let mut points: Vec<(usize, f64)> = vec![];
     let mut best_st: Option<Strategy> = None;
@@ -592,10 +617,13 @@ fn search_in_order(
             cut_lambda,
             share,
             order,
+            retime,
+            flat,
+            groups,
         } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
-        let key = (mp, toggles, enables, ties, cuts, cut_lambda);
+        let key = (mp, toggles, enables, ties, cuts, cut_lambda, groups);
         let slot = prefix_cache
             .lock()
             .expect("prefix cache")
@@ -603,12 +631,14 @@ fn search_in_order(
             .or_insert_with(|| std::sync::Arc::new(std::sync::OnceLock::new()))
             .clone();
         let (pd, plog) = slot.get_or_init(|| {
-            crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda }, toggle_analysis)
+            crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda, groups }, toggle_analysis)
         });
         let mut d = pd.clone();
         let mut log = plog.clone();
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
-        log.extend(crate::passes::finish(&mut d, vcollapse, special_foldback, fold_one_level, si));
+        let flat_products = if so.max_products_given { mp } else { MAX_CHAIN_PTS };
+        let late = crate::passes::Late { retime, mp, flat, flat_products, keep: &opts.keep_nodes };
+        log.extend(crate::passes::finish(&mut d, vcollapse, special_foldback, fold_one_level, late, si));
         // the placement order from the netlist the fitter gets (the passes add and merge cells)
         order_cells(&mut d, order);
         if seed > 0 {
@@ -682,6 +712,7 @@ fn search_in_order(
     // seconds a search without any fit may run (see the fit-time check below)
     const NO_FIT_TIME: u64 = 60;
     let mut rescue_misses = 0;
+    let mut refining: Vec<Strategy> = vec![];
     while let Some(st) = queue.pop_front().or_else(|| {
         // when everything is fitted, the best strategy unpacked once more (the plain strategies
         // were, but the best may be a capacity or dense-design one)
@@ -691,6 +722,21 @@ fn search_in_order(
                 best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b }).filter(|a| !tried.contains(a));
             if u.is_some() {
                 return u;
+            }
+        }
+        // the best strategy with the level-saving passes (also past the fit time: four fits)
+        if !refined {
+            refined = true;
+            if let Some(b) = best_st.filter(|b| !b.retime && b.flat == 0) {
+                refining = refinements(b).into_iter().filter(|a| !tried.contains(a)).collect();
+                let mut it = refining.clone().into_iter();
+                let first = it.next();
+                for r in it.rev() {
+                    queue.push_front(r);
+                }
+                if first.is_some() {
+                    return first;
+                }
             }
         }
         if !rescue_started {
@@ -712,7 +758,21 @@ fn search_in_order(
         // the fit time ends the scan once there is a fit; without one the search goes on, up to
         // NO_FIT_TIME (a design that only a late strategy fits)
         let elapsed = t0.elapsed().as_secs();
-        if si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME)) {
+        if si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME)) && !refining.contains(&st) {
+            // (the best strategy's refinements still run: put them first and go on)
+            if !refined {
+                refined = true;
+                if let Some(b) = best_st.filter(|b| !b.retime && b.flat == 0) {
+                    refining = refinements(b).into_iter().filter(|a| !tried.contains(a)).collect();
+                    queue.clear();
+                    queue.extend(refining.iter().copied());
+                    rescue_started = true;
+                    unpacked_best_tried = true;
+                    tried.pop();
+                    warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
+                    continue;
+                }
+            }
             warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
             break;
         }

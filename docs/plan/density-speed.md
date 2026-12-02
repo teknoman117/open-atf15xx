@@ -133,7 +133,8 @@ level).
 
 ## 3. Proposals
 
-Status (2026-12-02): A and E are done (logs 05 and 02). The metric is `macrocells × delay^e`,
+Status (2026-12-02): A, D and E are done, and F (below) was added and done (logs 05 and 02); B
+and C are open. The metric is `macrocells × delay^e`,
 e = 0.1 / 0.5 / 2 for density / area / speed. E became two general mechanisms: input registers
 packed on every package, and lender compaction (one-product registers in helpers' macrocells). Section 1.3 item 1's cause was wrong: it is the package (pins per
 block), not the strategies; see E.
@@ -207,6 +208,13 @@ the purely combinational designs sit in macrocells of their own. The shared-help
 exists (F4.5 rule 7) but only in the cut mapper's strategies. Proposal: use it in every
 strategy, and let the placement choose input pins so that a wide cell sits above an input
 register. Expected: up to −60 macrocells on the set (2 %), more with B, whose chains need it.
+
+### F. Large structures across logic blocks (the user, 2026-12-02; done)
+
+A wide structure should hand one signal from block to block. Done as two general passes (spec
+F9.8a, F4.2b): block-sized groups of register outputs for wide cells, read side by side, and
+retiming of nodes that depend on registers only, which turns each group signal into a
+register. `counter64`: 67 macrocells at 100 MHz (the chain: 65 at 55.6).
 
 ### Not proposed
 

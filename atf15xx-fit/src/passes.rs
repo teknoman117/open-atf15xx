@@ -22,6 +22,8 @@ pub struct Knobs {
     pub cuts: bool,
     /// The cut mapper's cascade-helper weight, in tenths.
     pub cut_lambda: u8,
+    /// Block-sized groups of register outputs for wide cells ([`opt::factor_groups`]).
+    pub groups: bool,
 }
 
 /// The passes that depend only on [`Knobs`] (spec F10.3, passes 2–7), on a copy of `base`:
@@ -36,7 +38,7 @@ pub struct Knobs {
 /// Returns the netlist and the passes' log. With `ATF15XX_FLOW_DEBUG` or `ATF15XX_FLOW_TIMING`
 /// each pass's time on stderr; `ATF15XX_FLOW_TRACE=CELL` follows one cell through the collapse.
 pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Vec<Option<opt::ToggleCand>>>) -> (Design, Vec<String>) {
-    let Knobs { mp, toggles, enables, ties, cuts, cut_lambda } = k;
+    let Knobs { mp, toggles, enables, ties, cuts, cut_lambda, groups } = k;
     let mut d = base.clone();
     let mut log: Vec<String> = vec![];
     // with ATF15XX_FLOW_DEBUG or ATF15XX_FLOW_TIMING, the time of each netlist pass
@@ -55,11 +57,26 @@ pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Ve
         let a = toggle_analysis.get_or_init(|| opt::toggle_analysis(base));
         log.push(format!("{} T flip-flops", opt::apply_toggles(&mut d, mp, a)));
         opt::remove_dead(&mut d);
+        if groups {
+            // block-sized groups of register outputs first (spec F9.8a); the chain below then
+            // only steps in for what is still too wide
+            let n = opt::factor_groups(&mut d, GROUP_THRESHOLD, GROUP_SIZE);
+            if n > 0 {
+                log.push(format!("{n} group nodes"));
+            }
+        }
         let chains = opt::factor_wide(&mut d);
         if chains > 0 {
             log.push(format!("{chains} carry-chain nodes"));
         }
         lap("toggles");
+    }
+    if groups && !toggles {
+        let n = opt::factor_groups(&mut d, GROUP_THRESHOLD, GROUP_SIZE);
+        if n > 0 {
+            log.push(format!("{n} group nodes"));
+        }
+        lap("groups");
     }
     if enables {
         log.push(format!("{} clock enables", opt::recover_enables(&mut d, mp)));
@@ -119,13 +136,32 @@ pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Ve
     (d, log)
 }
 
+/// A wide cell for [`opt::factor_groups`]: more signals than half a block's inputs.
+const GROUP_THRESHOLD: usize = 20;
+/// Registers per group: a logic block's macrocells.
+const GROUP_SIZE: usize = 16;
+
+/// The late passes' knobs ([`finish`]).
+#[derive(Clone, Copy)]
+pub struct Late<'a> {
+    /// Retime state-only nodes ([`crate::retime::retime_state_nodes`]), each within `mp` products.
+    pub retime: bool,
+    pub mp: usize,
+    /// Levels to take off the longest paths ([`opt::flatten_critical`]; 0 = none), each
+    /// flattened cell within `flat_products` products.
+    pub flat: u8,
+    pub flat_products: usize,
+    /// Nodes the design asks to keep (`Options::keep_nodes`).
+    pub keep: &'a [String],
+}
+
 /// A strategy's passes after [`prepare`] (spec F10.3, passes 8–10): with `vcollapse` the
 /// vendor-style collapse of combinatorial nodes into their readers (`Design::collapse_comb_nodes`,
 /// the nodes that feed control functions kept and, with `special_foldback`, made foldback
 /// signals first, at most one level with `fold_one_level`); then output registers absorbed into
 /// their pins' cells and the special functions legalised. Returns the log's additions; `si`
 /// labels the timing lines (`ATF15XX_FLOW_TIMING`).
-pub fn finish(d: &mut Design, vcollapse: bool, special_foldback: bool, fold_one_level: bool, si: usize) -> Vec<String> {
+pub fn finish(d: &mut Design, vcollapse: bool, special_foldback: bool, fold_one_level: bool, late: Late, si: usize) -> Vec<String> {
     let mut log = vec![];
     let tv = std::time::Instant::now();
     let timing = std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
@@ -181,6 +217,19 @@ pub fn finish(d: &mut Design, vcollapse: bool, special_foldback: bool, fold_one_
         let nf = d.nodes_to_foldbacks_with(4, fold_one_level);
         if nf > 0 {
             log.push(format!("{nf} nodes as foldback signals"));
+        }
+    }
+    // 8a. retiming of state-only nodes, 8b. the longest paths flattened (spec F4.2b, F4.2c)
+    if late.retime {
+        let n = crate::retime::retime_state_nodes(d, late.keep, late.mp.max(crate::capacity::PTS_PER_MC), opt::MAX_SUPPORT);
+        if n > 0 {
+            log.push(format!("{n} nodes retimed"));
+        }
+    }
+    if late.flat > 0 {
+        let n = opt::flatten_critical(d, late.flat_products, late.flat as usize);
+        if n > 0 {
+            log.push(format!("longest paths flattened by {n} level{}", if n == 1 { "" } else { "s" }));
         }
     }
     let tq = std::time::Instant::now();

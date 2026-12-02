@@ -82,6 +82,63 @@ back to the ABC LUT mappings when the gate and word-level mappings fail (`flow::
 Result: the 22-bit registered compare fits the ATF1504AS-TQFP100 (62 of 64 macrocells, 23.8 MHz
 at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see log 02.
 
+## F4.2b Retiming of state-only nodes (ours, 2026-12-02)
+
+`retime::retime_state_nodes`, a netlist pass of the Verilog flow chosen per strategy
+(`Strategy::retime`, F10.3 pass 8a).
+
+A buried combinatorial node costs every path through it a level of logic (tCOMB + tUIM + tLAD,
+8 ns at -10). If the node's value depends on registers alone, it can be computed a clock
+earlier and registered: the node's macrocell becomes a D register, and the level is gone.
+
+1. **Eligible:** a buried combinatorial cell (no pin, no output enable, no node number, not a
+   node the design asks to keep) whose data reads only register outputs (`X.Q`) of D or T
+   flip-flops that share one clock and one asynchronous reset and have no preset.
+2. **Its D function:** with `N = f(R)`, the function `f` over the registers' next values: a D
+   flip-flop's data (complemented for an inverted cell), a T flip-flop's `Q ⊕ T`, either
+   behind its clock enable (`CE·next + !CE·Q`). All registers are substituted at once (each
+   renamed first), the sum minimised after each; given up over 512 products on the way or
+   16,384 cubes in a complement.
+3. **Power-up and reset:** every register of the device powers up at 0 and an asynchronous
+   reset clears it, so the new register must hold `f(0…0)` then. If that is 1 it stores the
+   complement of the function and its readers read it inverted.
+4. **Accepted** when the D function has at most `max(mp, 5)` products (`mp`: the strategy's
+   product limit) and at most 32 signals. The cell becomes a D register with the registers'
+   clock and reset; its readers read `N.Q`.
+5. Repeated until nothing changes: a retimed node is a register, which can make a node behind
+   it eligible.
+
+What it catches: terminal counts and "all ones" group signals of counters (F9.8a), decodes of
+state registers, and the first level of logic behind input registers, which then reads the
+pins (the input setup time of those pins grows by that level; a `tsu` target ranks such a fit
+down, F8.7). It does not catch nodes that read an input pin, or whose registers' next-state
+logic is itself wide (carry nodes of adders).
+
+Equivalence: the retimed register equals the node's function of the registers in every cycle;
+`tools/sim/equiv.py` proves the builds as before (signal correspondence finds the register
+equal to the source's node). Tests: `retime::tests` (a counter's terminal count simulated
+against the node; the inverted case; ineligible nodes).
+
+## F4.2c The longest paths flattened (ours, 2026-12-02)
+
+`opt::flatten_critical`, a netlist pass chosen per strategy (`Strategy::flat`: 1 level, or as
+many as go; F10.3 pass 8b). Where F7.4's wider-sum strategies inline every node up to a larger
+product limit, this inlines only where the levels are.
+
+1. A combinatorial cell's depth is one more than the deepest combinatorial cell its data
+   reads; a register's or output's level is the depth in front of its data (or clock enable).
+2. While the deepest level is at least 2: every register and output at that level takes the
+   deepest nodes its data reads into its own sum (the complement of a node read inverted,
+   within 16,384 cubes). Each must then fit its product limit (`opt::data_limit` of the
+   longest cascade chain, 30 products, or of `--max-products` when given) and 32 signals.
+3. A round in which one of them does not fit, or whose deepest input is a clock enable, is
+   undone and ends the pass: the longest path would stay as long, and the others' wider sums
+   would be macrocells spent for nothing.
+4. The nodes stay for their other readers; a node nothing reads is removed.
+
+The levels are the netlist's, not the fit's delays (a foldback or a pad in a path is not
+seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths_flattened`.
+
 ## F4.3 Polarity and product-term allocation [O]
 
 * Target = data (or its complement for `-` outputs). The vendor uses the complement when it needs

@@ -9,6 +9,8 @@ Fitter core (back end) for ATF150xAS CPLDs, front-end agnostic:
 * `logic` — SOP algebra and a small minimiser; `cuts` — the cut mapper (spec F4.2a);
 * `passes` — the Verilog flow's netlist passes in their order (`opt`, `cuts`, the vendor-like
   transformations; spec F10.3); `order` — the cell orders (spec F9.13);
+* `retime` — state-only nodes retimed into registers (spec F4.2b); in `opt` also the longest
+  paths flattened (F4.2c) and block-sized groups for wide cells (F9.8a);
 * `search` — the strategy search the Verilog flow uses and the one ranking of fits (`rank`): a
   front end hands it candidate netlists (`search_all`, `best`) and gets the best fit back;
 * `fit::fit_design(device, design, &Options)` — placement, global nets, PT allocation (cascade,

@@ -98,7 +98,7 @@ pub fn split_large(d: &mut Design, max_products: usize) -> usize {
 }
 
 /// Split products of cells that read more than [`MAX_SUPPORT`] signals into shared prefix
-/// nodes (R4, spec F9.5): the literals common to the most wide products first, so a wide
+/// nodes (R4, spec F9.8): the literals common to the most wide products first, so a wide
 /// counter's toggle functions become a carry *chain* (`C = en·q0…q30`, `T63 = C·q31…q62`)
 /// instead of Yosys's lookahead tree. Returns the number of nodes made.
 pub fn factor_wide(d: &mut Design) -> usize {
@@ -165,6 +165,213 @@ pub fn factor_wide(d: &mut Design) -> usize {
         made += 1;
     }
     made
+}
+
+/// Block-sized groups (spec F9.8a): for the cells that read more than `threshold` signals, the
+/// product of the `group` register outputs shared by the most of their products becomes a
+/// buried node (`group<n>`), and every product that contains it reads the node instead. Unlike
+/// [`factor_wide`]'s chain (which only steps in above [`MAX_SUPPORT`] signals), a group holds
+/// registers only, at most as many as a logic block has macrocells, and a reader reads the
+/// groups below it side by side (`T63 = en·G0·G1·G2·q48…q62`): two levels whatever the width,
+/// a block's worth of inputs per block, and nodes that depend on registers alone, which
+/// [`crate::retime::retime_state_nodes`] can turn into registers (one level). Returns the number
+/// of nodes made.
+pub fn factor_groups(d: &mut Design, threshold: usize, group: usize) -> usize {
+    use std::collections::BTreeMap;
+    let mut made = 0;
+    for _ in 0..64 {
+        let wide: Vec<usize> = (0..d.cells.len()).filter(|&i| d.cells[i].data.support() > threshold).collect();
+        if wide.is_empty() {
+            break;
+        }
+        let is_reg = |l: &(Signal, bool)| matches!(l.0, Signal::Fb(_, true));
+        // (shared over all cells, not the wide ones alone: in a counter every wide product has
+        // all the low bits, and it is the readers among the narrow ones that tell bit 0 from
+        // bit 15, so that a group is a run of neighbours)
+        let mut freq: BTreeMap<(Signal, bool), usize> = BTreeMap::new();
+        for c in &d.cells {
+            for p in &c.data.0 {
+                for l in p.iter().filter(|l| is_reg(l)) {
+                    *freq.entry(l.clone()).or_default() += 1;
+                }
+            }
+        }
+        // the widest cell's product with the most register literals, its most shared ones first
+        let &w = wide.iter().max_by_key(|&&i| (d.cells[i].data.support(), std::cmp::Reverse(i))).unwrap();
+        let Some(p) = d.cells[w].data.0.iter().max_by_key(|p| p.iter().filter(|l| is_reg(l)).count()).cloned() else { break };
+        let mut lits: Vec<(Signal, bool)> = p.into_iter().filter(|l| is_reg(l)).collect();
+        lits.sort_by(|a, b| freq[b].cmp(&freq[a]).then_with(|| a.cmp(b)));
+        lits.truncate(group);
+        let mut head = lits;
+        head.sort();
+        // worth a macrocell only if it is a real group and several products share it
+        let shared = d.cells.iter().flat_map(|c| c.data.0.iter()).filter(|q| head.iter().all(|l| q.contains(l))).count();
+        if head.len() < 4 || shared < 3 {
+            break;
+        }
+        let name = (0..).map(|n| format!("group{n}")).find(|n| d.cell_index(n).is_none()).unwrap();
+        let lit = (Signal::Fb(name.clone(), false), true);
+        for c in d.cells.iter_mut() {
+            if !c.data.0.iter().any(|q| head.iter().all(|l| q.contains(l))) {
+                continue;
+            }
+            let mut s = Sop::zero();
+            for q in &c.data.0 {
+                let mut q = q.clone();
+                if head.iter().all(|l| q.contains(l)) {
+                    q.retain(|l| !head.contains(l));
+                    q.push(lit.clone());
+                }
+                s.push(q);
+            }
+            c.data = s;
+        }
+        d.cells.push(Cell {
+            name,
+            is_output: false,
+            pin: None,
+            node: Some(0),
+            storage: Storage::Comb,
+            data: Sop(vec![head]),
+            active_low: false,
+            clk: None,
+            ce: None,
+            ar: None,
+            ap: None,
+            oe: None,
+        });
+        made += 1;
+    }
+    made
+}
+
+/// Logic levels (spec F4.2c): a combinatorial cell's depth is one more than the deepest
+/// combinatorial cell it reads (registers and pins are at 0; a cell on a combinatorial loop
+/// counts as 0). `data_only`: the data function's inputs only.
+fn comb_depths(d: &Design) -> Vec<usize> {
+    fn depth(d: &Design, i: usize, memo: &mut Vec<Option<usize>>, busy: &mut Vec<bool>) -> usize {
+        if let Some(x) = memo[i] {
+            return x;
+        }
+        if d.cells[i].storage != Storage::Comb || busy[i] {
+            return 0;
+        }
+        busy[i] = true;
+        let mut m = 0;
+        for s in d.cells[i].data.signal_refs() {
+            if let Signal::Fb(n, false) = s {
+                if let Some(j) = d.cell_index(n) {
+                    m = m.max(depth(d, j, memo, busy));
+                }
+            }
+        }
+        busy[i] = false;
+        memo[i] = Some(m + 1);
+        m + 1
+    }
+    let mut memo = vec![None; d.cells.len()];
+    let mut busy = vec![false; d.cells.len()];
+    (0..d.cells.len()).map(|i| depth(d, i, &mut memo, &mut busy)).collect()
+}
+
+/// The levels of logic in front of each cell's data (for a combinatorial cell its own depth),
+/// and the deepest of all registers and outputs.
+fn levels(d: &Design) -> (Vec<usize>, Vec<usize>, usize) {
+    let depth = comb_depths(d);
+    let fanin = |f: &Sop| -> usize {
+        f.signal_refs()
+            .into_iter()
+            .filter_map(|s| match s {
+                Signal::Fb(n, false) => d.cell_index(n).map(|j| depth[j]),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    let level: Vec<usize> = d
+        .cells
+        .iter()
+        .enumerate()
+        .map(|(i, c)| if c.storage == Storage::Comb { depth[i] } else { 1 + fanin(&c.data).max(c.ce.as_ref().map_or(0, &fanin)) })
+        .collect();
+    let worst =
+        d.cells.iter().enumerate().filter(|(_, c)| c.storage != Storage::Comb || c.is_output).map(|(i, _)| level[i]).max().unwrap_or(0);
+    (depth, level, worst)
+}
+
+/// Flatten the longest paths (spec F4.2c): while some register or output has the most levels
+/// of logic in front of it (at least two), every such cell takes its deepest combinatorial
+/// inputs into its own sum, if each then fits `max_products` ([`data_limit`]) and
+/// [`MAX_SUPPORT`] signals. A round in which one of them does not fit is undone and ends the
+/// pass: the longest path would stay as long. At most `rounds` rounds (levels removed). The
+/// nodes stay for their other readers; unread ones are removed. Returns the rounds done.
+pub fn flatten_critical(d: &mut Design, max_products: usize, rounds: usize) -> usize {
+    let mut done = 0;
+    while done < rounds {
+        let (depth, level, worst) = levels(d);
+        if worst < 2 {
+            break;
+        }
+        let mut next = d.clone();
+        let mut ok = true;
+        'cells: for i in 0..d.cells.len() {
+            let c = &d.cells[i];
+            if (c.storage == Storage::Comb && !c.is_output) || level[i] < worst {
+                continue;
+            }
+            // a clock enable on the longest path cannot be flattened (it is one product)
+            let deep = |f: &Sop| -> Vec<usize> {
+                f.signal_refs()
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        Signal::Fb(n, false) => d.cell_index(n).filter(|&j| depth[j] + 1 == worst && d.cells[j].storage == Storage::Comb),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            if c.ce.as_ref().is_some_and(|f| !deep(f).is_empty()) {
+                ok = false;
+                break;
+            }
+            let limit = data_limit(c, max_products);
+            let mut data = c.data.clone();
+            for j in deep(&c.data) {
+                let n = &d.cells[j];
+                if n.oe.is_some() || n.is_output {
+                    ok = false;
+                    break 'cells;
+                }
+                let sig = Signal::Fb(n.name.clone(), false);
+                let negative = data.0.iter().any(|p| p.iter().any(|(s, pos)| *s == sig && !pos));
+                let positive = data.0.iter().any(|p| p.iter().any(|(s, pos)| *s == sig && *pos));
+                let other = |need: bool| if need { n.data.complement_within(SPLIT_COMPLEMENT_CUBES) } else { Some(Sop::zero()) };
+                let (f, fnot) =
+                    if n.active_low { (other(positive), Some(n.data.clone())) } else { (Some(n.data.clone()), other(negative)) };
+                let (Some(f), Some(fnot)) = (f, fnot) else {
+                    ok = false;
+                    break 'cells;
+                };
+                data = data.substitute(&sig, &f, &fnot);
+                if data.0.len() > limit * RAW_EXPANSION {
+                    ok = false;
+                    break 'cells;
+                }
+                data = data.minimize();
+            }
+            if data.0.len() > limit || data.support() > MAX_SUPPORT {
+                ok = false;
+                break;
+            }
+            next.cells[i].data = data;
+        }
+        if !ok {
+            break;
+        }
+        *d = next;
+        remove_dead(d);
+        done += 1;
+    }
+    done
 }
 
 fn readers_of(d: &Design, name: &str) -> Vec<usize> {
@@ -632,7 +839,7 @@ pub fn toggle_analysis(d: &Design) -> Vec<Option<ToggleCand>> {
             let t_flat = t0.elapsed().as_secs_f64();
             let Some(dflat) = flat else {
                 // too large as a cover (a carry-lookahead network): compute the toggle function
-                // exactly with BDDs instead (R4, spec F9.5)
+                // exactly with BDDs instead (R4, spec F9.8)
                 let r = bdd_toggle(d, c, crate::capacity::MAX_CHAIN_PTS, &blown_nodes).map(|(t, raw)| ToggleCand::Bdd { t, raw });
                 if dbg && r.is_none() {
                     eprintln!(
@@ -1028,5 +1235,63 @@ mod tests {
         collapse_limited(&mut d, 10, true);
         assert!(d.cell("n").is_some(), "the 30-input node must stay a buried node");
         assert!(d.cell("y").unwrap().inputs().len() <= MAX_SUPPORT);
+    }
+
+    /// Block-sized groups (spec F9.8a): the toggle functions of a 48-bit counter with enable,
+    /// `T_i = en·q0…q(i-1)`. The groups are runs of 16 neighbouring bits, hold registers only,
+    /// and the top bit reads them side by side.
+    #[test]
+    fn counter_bits_in_block_sized_groups() {
+        let en = (Signal::Pad("en".into()), true);
+        let mut d = Design::default();
+        for i in 0..48 {
+            let mut p = vec![en.clone()];
+            p.extend((0..i).map(|j| lit(&format!("q{j}"), true, true)));
+            let mut s = Sop::zero();
+            s.push(p);
+            d.cells.push(Cell { storage: Storage::Tff, is_output: true, ..cell(&format!("q{i}"), s) });
+        }
+        assert_eq!(factor_groups(&mut d, 20, 16), 2);
+        let members = |n: &str| -> Vec<String> { d.cell(n).unwrap().data.0[0].iter().map(|(s, _)| s.name().to_string()).collect() };
+        let mut g0 = members("group0");
+        g0.sort_by_key(|n| n[1..].parse::<usize>().unwrap());
+        assert_eq!(g0, (0..16).map(|j| format!("q{j}")).collect::<Vec<_>>());
+        let mut g1 = members("group1");
+        g1.sort_by_key(|n| n[1..].parse::<usize>().unwrap());
+        assert_eq!(g1, (16..32).map(|j| format!("q{j}")).collect::<Vec<_>>());
+        // q47 reads en, both groups and q32…q46
+        let top = &d.cell("q47").unwrap().data;
+        assert_eq!(top.support(), 1 + 2 + 15);
+        assert!(top.0[0].contains(&lit("group0", false, true)) && top.0[0].contains(&lit("group1", false, true)));
+    }
+
+    /// The longest paths flattened (spec F4.2c): `z <= n1`, `n1 = a·n0 + b`, `n0 = c·d + e·f`,
+    /// and a second register `y <= n0` one level shorter. One round takes `n1` into `z`; a
+    /// second takes `n0` into both; a product limit that the flat sum passes ends the pass.
+    #[test]
+    fn longest_paths_flattened() {
+        let pad = |n: &str| (Signal::Pad(n.into()), true);
+        let build = || {
+            let mut d = Design::default();
+            d.cells.push(cell("n0", Sop(vec![vec![pad("c"), pad("d")], vec![pad("e"), pad("f")]])));
+            d.cells.push(cell("n1", Sop(vec![vec![pad("a"), lit("n0", false, true)], vec![pad("b")]])));
+            d.cells.push(Cell { storage: Storage::Dff, is_output: true, ..cell("z", Sop(vec![vec![lit("n1", false, true)]])) });
+            d.cells.push(Cell { storage: Storage::Dff, is_output: true, ..cell("y", Sop(vec![vec![lit("n0", false, true)]])) });
+            d
+        };
+        let mut d = build();
+        assert_eq!(flatten_critical(&mut d, 10, 1), 1);
+        assert!(d.cell("n1").is_none(), "n1 has no reader left");
+        assert_eq!(d.cell("z").unwrap().data.0.len(), 2);
+        assert!(d.cell("n0").is_some());
+        let mut d = build();
+        assert_eq!(flatten_critical(&mut d, 10, 9), 2);
+        assert_eq!(d.cells.len(), 2);
+        assert_eq!(d.cell("z").unwrap().data.0.len(), 3);
+        assert_eq!(d.cell("y").unwrap().data.0.len(), 2);
+        // z flat needs 3 products: with room for 2 the second round is undone
+        let mut d = build();
+        assert_eq!(flatten_critical(&mut d, 2, 9), 1);
+        assert!(d.cell("n0").is_some());
     }
 }

@@ -58,6 +58,11 @@ render the kept fit (outputs) ◄───────────────�
      macrocell and a logic level);
    * after the first failure for capacity, the capacity strategies (foldback signals, D instead of
      T flip-flops, the cut mapper), put first;
+   * the level-saving passes (F4.2b, F4.2c, F9.8a) on the first plain strategy and on the cut
+     mapper's, right after the first strategy (so that large designs reach them within the fit
+     time): retimed; retimed with block-sized groups; retimed and flattened by one level;
+     retimed and flattened as far as it goes. At the end the same four on the best strategy
+     (these also run past the fit time);
    * at the end the strategies that failed for capacity again with the rescue
      (`Options::rescue`), and the best strategy with its input registers unpacked.
 
@@ -75,6 +80,7 @@ In this order (`search::search`, `passes`; the cache key of passes 2–7 is `pas
 |---|---|---|---|
 | 1 | structural cell order (on entry to the search) | `order::structural_order` | F9.13 |
 | 2 | toggle recovery: T flip-flops; dead cells removed; wide carries factored into nodes | `opt::toggle_analysis` (once per search), `opt::apply_toggles`, `opt::remove_dead`, `opt::factor_wide` | F7.4, F9.9 |
+| 2a | block-sized groups (strategies with `groups`), before the wide carries are factored: register outputs shared by wide cells as group nodes | `opt::factor_groups` | F9.8a |
 | 3 | clock-enable recovery; dead cells removed | `opt::recover_enables` | F7.4 |
 | 4 | the cut mapper (strategies with `cuts`): macrocell-cost covers by cuts | `cuts::map_cuts` | F4.2a, F9.13 |
 | 5 | greedy inlining of buried nodes (a substitution over 64 × the product limit not minimised) | `opt::collapse_limited` | F7.4, F9.13 |
@@ -82,11 +88,14 @@ In this order (`search::search`, `passes`; the cache key of passes 2–7 is `pas
 | 7 | sums over the product limit split into buried OR nodes | `opt::split_large` | F4.3 |
 | — | (with `--emit-tt2`: the netlist rendered as `.tt2`, the vendor fitter's input) | `tt2out::write` | F3 |
 | 8 | vendor-style collapse (strategies with `vcollapse`): nodes that feed control functions kept, with foldback signals made foldbacks first; without the collapse (strategies with foldback signals only) the shared control nodes whose complement is a product become foldbacks | `Design::collapse_comb_nodes`, `Design::nodes_to_foldbacks_with` | F4.2, F4.6a |
+| 8a | state-only nodes retimed into registers (strategies with `retime`) | `retime::retime_state_nodes` | F4.2b |
+| 8b | the longest paths flattened by one level, or as far as they go (strategies with `flat`) | `opt::flatten_critical` | F4.2c |
 | 9 | output registers absorbed into their pins' cells | `Design::absorb_output_registers` | F4.2 |
 | 10 | special functions legalised (foldback or helper node) | `Design::legalize_special_functions_with` | F4.2 |
 | 11 | the placement order of the strategy; its shuffle (seed); output pins spread by fan-in (spread) | `order::*`, `search::spread_pins` | F9.13, F4.5 |
 
-Passes 2–7 are `passes::prepare`, 8–10 `passes::finish`.
+Passes 2–7 are `passes::prepare`, 8–10 `passes::finish` (its knobs for 8a and 8b:
+`passes::Late`).
 
 ## F10.4 The fitter's passes (`fit::fit_design`)
 

@@ -291,6 +291,22 @@ lookahead tree (counter16: 4 extra nodes). Wider counters also exceed a block's 
    fit. For a counter this is a chain, `carry0 = en·!clr·q0…q28`, then `T_n = carry0·q29…q(n-1)`,
    instead of a lookahead tree.
 
+   **F9.8a Block-sized groups** (`opt::factor_groups`, 2026-12-02; strategies with `groups`,
+   before the chain factoring). A wide structure spread over several logic blocks should hand
+   one signal from block to block, not all its bits. For the cells that read more than 20
+   signals (half a block's inputs), the up to 16 register outputs (a block's macrocells) shared
+   by the most products of all cells become a node `group<n>`, a product of registers only, and
+   every product that contains them reads the node. Repeated: a 64-bit counter gets
+   `G0 = q0…q15`, `G1 = q16…q31`, `G2 = q32…q47`, and its top bit toggles on
+   `en·G0·G1·G2·q48…q62`. The groups are read side by side (lookahead), so the depth is two
+   levels whatever the width, each block reads its own bits and one signal per block below, and
+   every group node depends on registers alone: the retiming pass (F4.2b) makes it a register
+   (`G1` next: all of `q16…q31` set and no carry in, or `q16` clear, the others set and a
+   carry in: 3 products), and the counter has one level. Measured: `counter64` on the
+   ATF1508AS, 67 macrocells at 100 MHz (64 T flip-flops and 3 group registers), PROVEN; with
+   the chain 65 macrocells at 55.6 MHz. A group is made only of 4 or more registers shared by 3
+   or more products. Test `counter_bits_in_block_sized_groups`.
+
 **Results** (open-flow corpus, all 34 builds PROVEN, nothing worse):
 
 | design | part | before | after | fmax (-10) |

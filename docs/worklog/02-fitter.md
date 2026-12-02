@@ -2,6 +2,13 @@
 
 ## Status
 
+**2026-12-02 (levels)** — Three netlist passes that take logic levels out, each a strategy
+knob the search ranks: state-only nodes retimed into registers (spec F4.2b), the longest paths
+flattened (F4.2c), block-sized groups for wide structures (F9.8a). 143 RTL runs: fmax
+(geometric mean) 54.5 → 64.8 MHz under area, 51.4 → 59.4 under density, 56.5 → 66.6 under
+speed, no run worse, all fits proven as before. `counter64`: 67 macrocells at 100 MHz. Journal
+2026-12-02.
+
 **2026-12-02 (feedback)** — Outputs that feed logic are routed through their macrocell
 feedback, not their pad (`Options::feedback_first`, on in every Verilog build): the pad is
 behind the output buffer, which the timing analysis now counts (log 04). fmax +10 % on the 143
@@ -132,6 +139,51 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step D and the user's
+  request of the day: large structures partitioned across logic blocks, e.g. a 64-bit counter
+  handing one "all ones" signal from block to block) — **Retiming, flattening, block-sized
+  groups** (spec F4.2b, F4.2c, F9.8a, F10.2, F10.3).
+  1. *What limits a wide counter.* With the timing corrected (log 04) `counter64` runs at
+     55.6 MHz: its upper bits read a carry node, two levels. A foldback cannot replace the node
+     (a foldback is local to a block, and the block would still need all 63 bits on its 40
+     inputs). But the node depends on registers only, so its value can be computed a clock
+     earlier and registered.
+  2. *Retiming* (`retime::retime_state_nodes`): any buried node that reads only registers of
+     one clock and reset becomes a D register of the same function over their next-state
+     functions (stored inverted if the function is 1 at reset). General, not a counter rule:
+     it also takes terminal counts, state decodes and the first level behind input registers.
+  3. *Block-sized groups* (`opt::factor_groups`): for cells reading more than 20 signals, the
+     16 register outputs shared by the most products become a group node of registers only,
+     read side by side. First attempt grouped by sharing among the wide cells only: ties, broken
+     by name, gave groups like q0, q1, q10…q18, whose next-state function had 9 products;
+     sharing counted over all cells gives runs of neighbours (2, 3 and 4 products).
+     `counter64`: 64 T flip-flops and 3 group registers, 67 macrocells at 100 MHz, PROVEN
+     (PDR, 68 s; the 65-macrocell chain fit: 55.6 MHz).
+  4. *Flattening* (`opt::flatten_critical`, the plan's step D as a netlist pass): the registers
+     and outputs with the most levels in front take their deepest nodes into their sums, round
+     by round, a round undone if one of them does not fit 30 products and 32 signals.
+  5. *In the search:* strategy knobs `retime`, `flat`, `groups`; four refinements (retimed;
+     with groups; flattened by one; flattened fully) on the first plain strategy and the cut
+     mapper's, right after the first strategy, and on the best strategy at the end.
+  6. Measured (`.scratch/compare.py f1 g1`, every fit re-timed):
+
+     | goal | macrocells | fmax, geometric mean | better / traded / worse |
+     |---|---|---|---|
+     | area | 4035 → 4095 | 54.5 → 64.8 MHz | 21 / 22 / 0 |
+     | density | 3929 → 3933 | 51.4 → 59.4 MHz | 28 / 12 / 0 |
+     | speed | 4098 → 4173 | 56.5 → 66.6 MHz | 23 / 20 / 0 |
+
+     E.g. `cmp10` on the ATF1504AS 26 macrocells at 43.5 MHz → 31 at 100 (area) or 26 at 66.7
+     (density); `cmp24` on the ATF1508AS, density: 61 at 43.5 → 63 at 100; `mux32` 39 at 55.6 →
+     41 at 100. The mixed designs gain little (area 41.6 → 42.2 MHz, 932 → 921 macrocells):
+     their long paths are adder and compare carries behind inputs, which neither pass reaches
+     (open issue below). 138 of 143 checks PROVEN per goal as before (the rest: `latchsr`'s
+     known error, two no-fits). Against the vendor on the same netlists: no run worse.
+     Build time for the 143 runs, 8 at a time: 141 / 178 / 177 s (before: 127 / 160 / 162).
+  7. Noted: the benchmark designs register their inputs, so part of the gain is logic moved in
+     front of the input registers; the input setup time of those pins grows by a level
+     (spec F8.7; a `tsu` target ranks such fits down).
 
 * **2026-12-02** (branch `fitter-next`) — **Feedback first** (spec F4.6 routing alternatives,
   F8.5 item 2). After the timing analysis was corrected (log 04: a register read back through
@@ -896,6 +948,15 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`.scratch/upstream/prjbureau`, 8b8a971) before the prjbureau pause; built `open-atf150x-tools`.
 
 ## Open issues
+
+* **Carries of adders, accumulators and compares** (2026-12-02): after retiming and flattening
+  these are what limits the mixed designs (`alu8` 17 MHz, `nco12`, `stepper` 24–28 MHz).
+  `docs/plan/density-speed.md` B and C: lookahead from the word-level netlist with propagate
+  terms as foldbacks; needs XOR decomposition for cells that read foldbacks and foldback
+  hosting on cascade helpers in the fitter.
+* **Retiming in front of input registers and input setup** (2026-12-02): the rank does not
+  count tSU unless a `tsu` target is given. To consider: a default bound on the setup time a
+  retimed fit may add, or reporting the setup time next to fmax in the trade-off list.
 
 * **Density and speed: the proposals of `docs/plan/density-speed.md`** (2026-12-01), in its
   order: A the search policy (capacity strategies without a capacity failure, one search for the

@@ -20,6 +20,7 @@ pub mod opt;
 pub mod order;
 pub mod passes;
 pub mod report;
+pub mod retime;
 pub mod search;
 pub mod tt2out;
 

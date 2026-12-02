@@ -293,6 +293,9 @@ strategy loop, the cell orders, the wide-compare piece forms (F9.12) and the map
      and delay): `trade-offs seen (macrocells / longest delay; kept: 41 macrocells): 40
      macrocells / 78.7 ns, 41 macrocells / 47.0 ns, …`. `--fmax` (or the other targets) asks for
      a point by its speed.
+   * The delay does not include input setup times. A fit that retimes logic in front of
+     input registers (F4.2b) has a shorter period and a longer setup time on those pins; a
+     `tsu` target keeps such a fit from being chosen where the setup time matters.
    * Unit tests `goals_trade_macrocells_and_delay`, `pareto_front`. Measured on the 143 RTL
      test runs against the lexicographic ranks (log 05, 2026-12-02): area +73 macrocells (4087 →
      4160) for +14 % fmax (geometric mean; the mixed designs +22 %); density +6 macrocells for
