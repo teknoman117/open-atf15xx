@@ -6,7 +6,7 @@ obtained, how far each piece has been verified, and what is still open.
 
 | Log | Workstream | State |
 |---|---|---|
-| [00-project.md](00-project.md) | Project overview: goal, components, history, decisions, roadmap | maintained by the main session |
+| [00-project.md](00-project.md) | Project overview: goal, state, the whole flow, where things are, environment, checks, decisions, project-level open issues | maintained by the main session |
 | [01-atmisp-svf.md](01-atmisp-svf.md) | ATMISP 7.3 black-box analysis → spec §1–§11 → `atf15xx-tool` (JED → SVF) | complete |
 | [02-fitter.md](02-fitter.md) | Vendor fitters fit1502/1504/1508 → fuse semantics → `atf15xx-*` fitter crates (`.tt2` → `.jed`) | complete for the user's finished designs |
 | [03-prjbureau.md](03-prjbureau.md) | prjbureau evaluation, Yosys → `.tt2` prototype, local prjbureau branch | complete |
@@ -37,7 +37,8 @@ end. It has these sections, in this order:
 5. **Decisions**: dated entries giving what was chosen, the alternatives, and why.
 6. **Journal**: dated entries in reverse chronological order: what was tried, what was found,
    dead ends and their reasons, bugs found and fixed.
-7. **Open issues**: known gaps, unexplained observations, suspected vendor defects.
+7. **Open issues**: known gaps, unexplained observations, suspected vendor defects, and what is
+   next. There is no separate handoff document: a session picking up a workstream starts here.
 8. **Artifacts**: where code, data, tools, Docker images, test vectors and scratch data live.
 
 Rules:

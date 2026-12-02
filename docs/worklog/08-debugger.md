@@ -120,6 +120,8 @@ Builds on `tools/silicon/bscan*.py` (kept; the Rust tool covers their function).
   GCLK1 on the bench toggles faster than 3 kHz); a triggered capture (wait for a cell value) and
   a JED-decoded view without a map (from `atf15xx-arch::decode`) would be next.
 * `chain` with several devices: only one device on the bench; untested with more.
+* An OpenOCD `atf15xx` PLD driver (upstream): only with the user's go-ahead
+  (`docs/plan/open-source.md`).
 
 ## Artifacts
 

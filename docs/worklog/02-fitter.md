@@ -790,16 +790,46 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 ## Open issues
 
 * ~~`motioncontroller` does not fit~~: fits since 2026-11-24 (De Morgan foldback factoring).
-* **Vendor defect**: truncated `open_collector` lists (`shift-register`).
-* **Vendor UIM mux choice** with competing sources (main source of 1508 byte differences).
-* **XOR synthesis** (`-strategy XOR_Synthesis on`) not implemented in the fitter.
-* **Suspected vendor defect**: pad routing of register feedback for outputs with OE (F7.1).
+* **Vendor fitter defects** (our fitter avoids all four; how each is known, 2026-12-01):
+  1. *Register feedback of an output with an OE routed via the pin*, so the logic breaks while
+     the OE is off (prototype `counter` on 3 families, `mix`, the user's `spi_controller_mode0`,
+     sample `led32ser` on the 1502, whose JED fails equivalence against its `.tt2` while the OE
+     is off; ours refuses it). Evidence: our model of the vendor JEDs (PROVEN with the OE held
+     on, FAIL with it off); it rests on prjbureau's label of that UIM choice (pad vs macrocell
+     feedback), never checked on silicon. A bench test would settle it (log 06).
+  2. *The `-open_collector` list truncated after 43 entries*: *labelled* (the vendor's `.fit`
+     echoes `OUT0, … OUT43, O,`) and the JED sets open-drain on 44 macrocells only. The user's
+     `shift-register` board therefore has OUT44–OUT63 push-pull: *inferred* from the fuse, not
+     measured; which program truncates (the fitter or CUPL passing the list) is not established.
+  3. *`Invert` polarity of `blink.v`'s four LED registers*: no initial state makes the vendor JED
+     equal to `blink.v` (SAT, log 04); the bench shows `leds0` = 0 right after programming where
+     ours shows 1 (not decisive alone: `blink.v` has no initial value). The cause once given, the
+     pass-2 CASCADE refit, is not supported: on 2026-12-01 a pass-1 vendor fit of the same design
+     FAILs too; both merge the inverted LED outputs into the counter registers. Decisive: sample
+     all four LEDs over ~20 s by boundary scan (log 06).
+  4. *Unknown `.tt2` suffixes become signals*: `Y.P` (CUPL's synchronous preset) a new output pin
+     `Y_P`, the preset never applied; `Y.dfb` a floating input pin `Y_dfb` (*labelled*: the
+     vendor's pin report; F3.4; samples `control`, `ex375`, `cnt10`).
+* **Vendor UIM mux choice** with competing sources (main source of 1508 byte differences), and
+  the vendor's pad-skipping rule for long cascades: it skips other pads than we do, and its
+  20/25-term chains differ from ours only in UIM selections (`tools/fuzzers/fitter-cascade`). A
+  workflow that moves one input's pad at a time would show the rule.
+* ~~**XOR synthesis** not implemented~~: done 2026-11-24 (F4.6b).
 * **1502 GOE invert bits**: vendor vs prjbureau disagree; silicon test needed.
-* **Reset vs preset priority, power-up state**: inferred (reset wins; registers start at 0).
-  Datasheet statement and/or a vendor-fitted design with both AR and AP asserted would confirm.
-* **Timing analyser** for our fitter (F8.5) not implemented; tPEXP branch of the vendor SDF
-  writer never observed (no OR wider than 5 inputs in the corpus); 1502 row names for tZX1–3
-  inferred (no ATF1502AS datasheet at hand).
+* ~~**Reset vs preset priority, power-up state**~~: reset wins and registers are 0 after
+  programming, on silicon (log 06, F2.9); a cold power-up is still untested (log 06).
+* ~~**Timing analyser**~~: done (F8.5, `--fmax`, timing targets F8.7). Left: the tPEXP branch of
+  the vendor SDF writer never observed (no OR wider than 5 inputs in the corpus); 1502 row names
+  for tZX1–3 inferred (no ATF1502AS datasheet at hand).
+* **The cut mapper (E5, F4.2a), left** (from the former HANDOFF item 2): the 12-way mux and
+  compares wider than 20 bits on the ATF1504 not re-measured; E1's integer-program lower bound
+  (`fit-partition-bound`) as a check of how far covers are from optimal; a cut's cost does not
+  count its UIM inputs; re-mapping on a `Routing` failure has no target (every such failure seen
+  was solved by placement, the pin search).
+* **Lender cells as a preference** under `--optimize density` (F4.3; today only when no
+  macrocell or pin is left): would change fits that succeed today. Tried on 2026-12-01 for the
+  two order-independence regressions (one-product cells into helper macrocells first): no
+  change there; not measured on the benchmark.
 * **Config bits 26–31, special bits 0/2/3, mcfg fillers**: never observed non-default.
 
 ## Artifacts

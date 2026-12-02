@@ -4,7 +4,9 @@
 
 open-atf150x is an open toolchain for the Microchip/Atmel ATF1502/1504/1508 CPLDs:
 Verilog → Yosys → our fitter → `.jed` → SVF → JTAG, with the vendor tools used only as oracles.
-- Start at `docs/HANDOFF.md` (state, whole flow, environment, next steps).
+- Start at `docs/worklog/00-project.md` (state, whole flow, where things are, environment,
+  checks). What is open or next: the **Open issues** of each work log. There is no handoff
+  document (the user, 2026-12-01).
 - Spec: `docs/architecture/`. Work logs: `docs/worklog/` (conventions in its `README.md`).
 - Tools index: `tools/README.md`. Example designs: `examples/`.
 
@@ -51,6 +53,17 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
 - Pushing to the user's fork is allowed. Contacting or pushing upstream (whitequark/prjbureau,
   OpenOCD) needs the user's explicit go-ahead.
 
+## Fitter (the user's guidance)
+
+- The goal is to fit every design the vendor fitter can fit (2026-11-29). Our output need not be
+  identical to the vendor's, only equivalent (proven) and equal or better: more macrocells only
+  with a higher fmax; under `--optimize density` never more.
+- The user must be able to maximise performance (`--optimize speed`) or density
+  (`--optimize density`). Designs that will never fit should fail fast.
+- Revisit algorithmic choices for computational efficiency; avoid runtimes over 30 s where
+  possible; use multiple cores only where it measurably wins. When changing a library, add a
+  regression test.
+
 ## Spec first
 
 - `docs/architecture/` is normative and precise enough to implement from. Change the spec with the
@@ -91,7 +104,9 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
   dead ends, open issues, artifacts), and commit it in the same commit as the work.
 - Update `docs/STORY.md` (narrative for a blog post: what was tried, surprises, mistakes, numbers)
   at each milestone.
-- Update `docs/HANDOFF.md` whenever the state changes. Every tool has usage docs.
+- Record what is left open or next as **Open issues** in the matching work log (project-level
+  ones in `00-project.md`), in the same commit; keep each log's Status current. Every tool has
+  usage docs.
 - Dates are absolute (YYYY-MM-DD).
 
 ## Git

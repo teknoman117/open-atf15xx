@@ -1,7 +1,7 @@
 // Silicon test: Verilog version of the user's CUPL blink (breakout-atf1508as, 66.6 MHz on GCLK1).
 // led toggles every 1,000,000 clocks (33.3 Hz at 66.6 MHz); nled = ~led on P5.
 // (A version with an extra 21-bit free-running counter did not fit: UIM routing of block A at 40
-// inputs, the known placer weakness -- docs/HANDOFF.md next steps.)
+// inputs, the placer weakness of 2026-11-24 -- docs/worklog/05-verilog-flow.md.)
 module vblink((* LOC = "83" *) input clk, (* LOC = "1" *) input rst,
               (* LOC = "4" *) output reg led, (* LOC = "5" *) output nled);
   reg [19:0] c;

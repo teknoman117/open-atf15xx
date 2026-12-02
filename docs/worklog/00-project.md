@@ -2,35 +2,81 @@
 
 ## Status
 
-**2026-11-24.** Goal: an open, maintainable toolchain for Microchip/Atmel ATF15xx CPLDs,
-**Verilog → Yosys → fitter → `.jed` → SVF**, because the vendor toolchain is old, Windows-only, and
-its Verilog compiler can no longer be obtained.
+**2026-12-01.** Goal: an open, maintainable toolchain for Microchip/Atmel ATF15xx CPLDs
+(ATF1502/1504/1508, AS/ASL/ASV/ASVL, BE, ATF1508RE): **Verilog → Yosys → our fitter → `.jed` →
+SVF → JTAG**, because the vendor toolchain (WinCUPL fitters `fit1502/1504/1508` 1.8.7.8, ATMISP
+7.3) is old and Windows-only and its Verilog compiler can no longer be obtained. The vendor tools
+are used **only as oracles** (under wine) to verify our output (SVF byte for byte, fuse maps fuse
+for fuse, or functionally); no vendor-written JEDEC text is kept in the repository.
 
-| Stage | State | Log |
-|---|---|---|
-| `.jed` → SVF (ATMISP 7.3 replacement, `atf15xx-tool`) | **done**, byte-identical to ATMISP | [01](01-atmisp-svf.md) |
-| `.tt2` → `.jed` (vendor fitter replacement, `fit1502/1504/1508` binaries of `atf15xx-fit`) | **done for the user's finished designs**: 7/8 real designs fit and match their `.tt2` in simulation (`motioncontroller`, unfinished, does not); 96.8/98.0/91.2 % byte-identical to the vendor on synthetic corpora (1502/1504/1508) | [02](02-fitter.md) |
-| prjbureau evaluation; Verilog → SOP (`.tt2`) prototype | **done** | [03](03-prjbureau.md) |
-| `.jed` simulator / Verilog equivalence checker (`atf15xx-sim`) | **done**, incl. a time-bounded Verilator engine with register-correspondence state injection (wide counters PROVEN in ~1 s); originally: `tools/sim/equiv.py` (formal + simulation) against Verilog, `.tt2` or another `.jed`; our fitter's output PROVEN/BOUNDED on every design it fits | [04](04-simulator.md) |
-| Fully open Verilog → `.jed` → SVF | **done (first version)**: `atf15xx-tool build design.v -d DEVICE -o out/` (pinned Yosys v0.71 → our fitter → `.jed` + `.svf`); 37/38 corpus runs PROVEN against the Verilog, incl. the user's `blink.v` and `spi_controller_mode0.v`; not silicon-tested | [05](05-verilog-flow.md) |
+There is no separate handoff document (the user, 2026-12-01): what is open or next is in the
+**Open issues** of each work log, project-level ones below. Every session follows the root
+`CLAUDE.md`.
 
-## Components
+| Stage | Component | State | Verified by |
+|---|---|---|---|
+| `.jed` → SVF | `atf15xx-arch` (module `isp`, `atf15xx-arch/src/isp/`, re-exported as `atf15xx_tool::isp`); `atf15xx-tool` commands `svf`, `chain`, `jed` | **done** | SVF byte-identical to ATMISP 7.3 on 145 vectors + all 16 Microchip sample designs; Load JEDEC output fuse-identical (own layout, spec §8.2) |
+| device configuration | `atf15xx-arch` (`config`, `fuses`, `jedec`); `atf15xx-tool config show/build/diff` | **done** (spec C1–C3) | lossless: every committed JED survives fuses → model → TOML text → model → JEDEC unchanged; spec tables tested against the code; the fitter's fuse assembly writes through it, 106/106 fits identical (log 09) |
+| `.tt2` format | `atf15xx-tt2` (library: reader, canonical writer, checks; its CLI was retired 2026-11-30) | **done** (spec F3) | byte-identical round trip of the 5 CUPL-written files of the user's designs and the 95 committed vectors; all 106 local `.tt2` fit identically before and after (log 09) |
+| `.tt2` → `.jed` | `atf15xx-fit`; `atf15xx-tool fit` (native CLI; also the binary `atf15xx-fit`), `fit1502/1504/1508` (the vendor's command line) | **done for the user's designs** | all 8 real CUPL designs fit with their vendor options (`motioncontroller` too: BOUNDED 20 against its `.tt2`, as the vendor's JED is, 2026-11-29); fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
+| Verilog → `.jed` → SVF | `atf15xx-yosys` (library; until 2026-11-29 `atf15xx-synth`); `atf15xx-tool build` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (65 MCs at 100 MHz, ATF1508AS, 2026-12-01) |
+| programming + in-circuit debugging | `atf15xx-tool` (module `dbg`, feature `jtag`; commands `program`, `erase`, `part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`, `release`/`sample` inside `seq`) | **first version done**; `program`/`erase` checked on the bench (13 s / 6 s at 4 MHz, verify failure detected) | boundary-scan SAMPLE/watch/VCD capture/EXTEST through OpenOCD, cell maps generated at build time from the prjbureau BSDLs (all 12 part/package pairs agree with the device tables); bench: named readout of a 40-bit counter 8/8 (spec D1, log 08) |
+| `.jed` simulation / equivalence | `atf15xx-sim`, `tools/sim/` | **done** | self-checks (emitter vs iverilog, the former Python model 95/95 until 2026-11-25), mutation tests; Verilator engine 100/100; `tools/sim/tests/run_tests.sh` 12/12 |
+| Architecture / fuse semantics | `atf15xx-arch`, `docs/architecture/fitter/` | **done**, with evidence level per item (incl. UIM routing fuses, F2.4) | oracle experiments (`tools/fuzzers/`), prjbureau database and cross-check, silicon |
+| Timing data | `docs/architecture/fitter/08-timing.md`, `atf15xx-arch/data/timing.json` | **done**: data plus static timing analysis (`--fmax`, timing targets F8.7) | derived from the datasheets and the vendor's SDF output for all 3 families × 5 grades (`tools/fuzzers/fitter-timing`); 6,895/6,895 vendor SDF delays explained |
+| Silicon | `tools/silicon/`, log 06 | **periodic check in one command** (`tools/silicon/check.sh`; 2026-12-01 on `main` 70210a4: 19 of 19 pass; 2026-11-30 on 243cda2: 18 of 19, the one failure a bench clock-line effect that the vendor's image shows too). **First device programmed and measured automatically** (Arduino bench, log 06): our `.tt2` fits and the Verilog flow work on silicon; reset priority, post-ISP register state, GCLR polarity, foldback verified (F2.9). Our Verilog flow's deep counters fail at 66.6 MHz (timing) | programming + independent readback verify 0 errors; verify negative control fails as it should; JTAG still answers |
+
+## The whole flow (Verilog → SVF)
 
 ```
-Verilog ──Yosys (tools/sim/synth_atf15xx.ys)──► SOP + storage netlist (Yosys JSON)
-            │                                          │
-            │ tools/sim/yosys2tt2.py             │ (planned) direct Rust front end
-            ▼                                          ▼
-          .tt2 ──► fitter: fit1502|1504|1508 (library: atf15xx-fit) ──► .jed
-                    (vendor fit150x under wine = oracle)                               │
-                                                                                       ▼
-                      atf15xx-arch (architecture, fuse map, JED decode)     atmisp ──► .svf
-                      atf15xx-sim  (JED → model/Verilog; equivalence)      (ATMISP 7.3 = oracle)
+design.v ─Yosys─► netlist (ynet) ─importer─► fitter ─► fuse map ─► .jed ─atf15xx-tool─► .svf ─► chip
+                                                                   └─ equiv.py / vcompare.py: .jed ≡ design.v
 ```
 
-Specifications: `docs/architecture/` (`atmisp/` §1–§11 SVF/ATMISP, `fitter/` F1–F7, `sim/` once written);
-prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/` (see
-`tools/README.md`); containers: `docker/`.
+1. **Constraints**, either as Verilog port attributes (`(* LOC = "43" *)`, also `PIN`/`CHIP_PIN`;
+   a list for a vector, LSB first; `(* FAST *)`, `(* OPEN_COLLECTOR *)`, `(* LOW_POWER *)`) or as a
+   constraints file `-c design.acf` (`device ATF1504AS-PLCC44`, `set_io clk 43`, `fast`,
+   `open_collector`, `low_power`, `option jtag off`, `option logic_doubling on`, …). File entries
+   override attributes; `--pin NAME=PIN` and `--option KEY=VALUE` override both. Spec:
+   `docs/architecture/fitter/07-yosys-flow.md` §F7.5.
+2. **Build** (any Yosys 0.33 to 0.71 on the `PATH`; the regression baselines use the pinned
+   v0.71, commit `b4c586fd…`, of the Docker images):
+   ```
+   cargo build --release
+   target/release/atf15xx-tool build design.v -d ATF1504AS-PLCC44 [-c design.acf] -o out/
+   docker build -t open-atf150x .   # or: the whole toolchain (pinned Yosys, plugin, OpenOCD) in one image
+   ```
+   Inside: Yosys `synth_atf15xx.ys` (proc; tribuf; synth -noabc; dfflegalize to DFF/DFFE/±async
+   R/S/latch; write_json) → Rust importer (SOP covers from Yosys gates; clock-enable/toggle
+   recovery; collapse bounded at 32 inputs so carry chains stay buried nodes) → fitter (macrocell
+   placement, PT allocation, cascade/foldback, UIM routing, global clock/clear/OE, logic doubling,
+   options) → fuse assembly → `.jed` → `atf15xx-tool`'s `isp` module → `.svf`. Outputs in `out/`: `.jed`,
+   `.svf`, `.fit`, `.pin`, `.pins.json`, `.map.json` (register → macrocell map, §F5.4).
+   The `.jed` is in our own layout (`atf15xx_arch::jedec::write`, F5.0/C3: one `L` field per fuse-map
+   item with an `N` label, every fuse explicit, fields < 200 bytes so ATMISP loads it too); the
+   reader accepts ours, the vendor fitters' and ATMISP's files. atmisp's `Load` output likewise
+   (`atf15xx-tool/src/isp/jedout.rs`, spec §8.2). Tests and oracle harnesses compare fuses + checksum.
+   Note: Yosys removed `abc -sop` in v0.69; the old mapping is `--map abc-sop` for Yosys ≤ 0.68.
+3. **Verify** (time-bounded):
+   ```
+   python3 tools/sim/equiv.py out/design.jed --device P1504C44 \
+       --verilog design.v --top design --fit out/design.fit --budget 60 [--sim-engine verilator]
+   ```
+   Formal first (ABC dprove: signal correspondence + induction; then PDR/BMC/sat), then simulation
+   (iverilog, or Verilator with state injection). It ends with `GUARANTEE: PROVEN | BOUNDED n |
+   SIMULATED n cycles + k injections | FAIL`. Exit 0/1/2 = PASS/FAIL/ERROR. `--device` takes the
+   fitter name (`P1504C44`, `P1508C84`, …). Also `--tt2 X.tt2` or `--gold-jed Y.jed` as the gold
+   model; `--assume EXPR` for bus-protocol constraints; `--init/--reset/--power-up` for
+   initial-state handling. Standalone Verilator: `tools/sim/vcompare.py` (60 s default budget).
+4. **Program**: `atf15xx-tool --part ATF1508AS-PLCC84 program out/design.jed` (starts OpenOCD,
+   checks the IDCODE, erases, programs and verifies; `--interface`/`--openocd-file`/`--openocd-cmd`
+   select the adapter; warns on JTAG-off images), or play the `.svf` with any SVF player. Silicon:
+   ATF1508AS on the bench (log 06). On the bench use `tools/silicon/program.sh`, which refuses
+   JTAG-off images.
+
+Alternatives: CUPL `.tt2` → `atf15xx-fit design.tt2 -d ATF1504AS-PLCC44` (our fitter; `fit1504` takes the vendor's options) → `atf15xx-tool svf -d
+ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` alone. Chain files:
+`atf15xx-tool svf chain.chn --drive C=$HOME/.wine32/drive_c -o x.svf`.
 
 ## Method (all workstreams)
 
@@ -42,11 +88,17 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
    external / inferred).
 4. **Implementations are tested against recorded oracle outputs** (`cargo test`) and can be checked
    live against the vendor tools (`tools/fuzzers/atmisp-svf/verify_jeds.py`, `verify_tt2.py`).
-5. **External toolchains are built and run in Docker** (`docker/`). Vendor files never enter the
-   repository; test vectors are synthetic.
+5. **External toolchains**: the host's toolchains build and check everything; the root
+   `Dockerfile` (pinned Yosys 0.71, target `dev` with the checking tools) is for convenience and
+   reproducible runs. Vendor files never enter the repository; test vectors are synthetic.
 
 ## Decisions (project level)
 
+- **2026-12-01: no handoff document** (user: "no more handoff document. handoff notes should be
+  in the worklog as open issues"). `docs/HANDOFF.md` is retired: its state, flow, layout,
+  environment and checks are in this log, its next steps and findings in the Open issues of the
+  matching logs, and the user's fitter guidance in `CLAUDE.md`. Its former roadmap items are
+  referred to as "HANDOFF item N" in older journal entries.
 - **2026-11-25: prjbureau data comes in through atf15xx-arch at build time** (user: "any data we
   derive from prjbureau should come in through atf15xx-arch ... no runtime parsing of json tables.
   no storage of prjbureau assets in our projects essentially, only derivatives"). The crate's
@@ -73,17 +125,6 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
 - **2026-11-23: Validation of fitted designs is functional**, by simulation and formal
   equivalence against the source Verilog (simulator workstream), as well as byte identity with
   the vendor where that's achievable.
-
-## Roadmap
-
-1. ~~Close the `.tt2`-path gaps~~: done 2026-11-24 (02). `motioncontroller` is left until the user
-   finishes the design.
-2. ~~Simulator and equivalence checker (04)~~: done 2026-11-24. Open: the OE-PT5-in-sum decode
-   ambiguity, handed to 05.
-3. ~~Fully open Verilog flow~~: first version done 2026-11-24 (05). Next for production use: a
-   UIM-aware placer, multi-neighbour cascade, better logic optimisation, a silicon test, and a timing model.
-4. Possible later work: a prjbureau ATF1508 database from our oracle data; silicon testing of the
-   inferred and disputed semantics (1502AS GOE invert, reset/preset priority, power-up state).
 
 ## Journal
 
@@ -339,3 +380,84 @@ prjbureau study: `docs/prjbureau/`; work logs: `docs/worklog/`; tooling: `tools/
   (02), a prjbureau agent (03) and a simulator agent (04). Paused prjbureau work in 02 until 03
   finished. Fixed the `atf15xx-tool` Windows-path bug (01). Introduced these work logs.
 - **2026-11-19**: ATMISP 7.3 analysed black-box; spec §1–§11 and `atf15xx-tool` completed and verified (01).
+
+## Open issues
+
+Project level (the workstreams' own are in their logs):
+* **Upstream contributions**, each only with the user's go-ahead: prjbureau (the ATF1508AS
+  database and `.tt2` route of the fork's branch `atf1508as`, BE programming, silicon facts; log
+  03), an OpenOCD `atf15xx` PLD driver (log 08), a fix for `jedec` 0.1.0's default-only files
+  (worked around in `atf15xx_arch::jedec::read_bytes`; log 09). Plans:
+  `docs/plan/open-source.md`.
+* **The fitter regression harness is local** (`.scratch/refac/`, Artifacts): its baselines are
+  from older commits and it is not in the repository, so another checkout cannot rerun it.
+* Plans still partly open: spec F9.5 (roadmap; R1–R6 done), F9.6/F9.7 (the Yosys plugin: the
+  mapping–placement loop, log 05), `docs/plan/structural.md` (E1–E5; E5 done, log 02).
+
+## Artifacts
+
+### Where things are
+
+| Path | Contents |
+|---|---|
+| `docs/architecture/` | index of the spec parts (`README.md`): `atmisp/` §1–§11, `fitter/` F1–F9, `config/` C1–C3, `sim/`, `debug/` D1 |
+| `docs/architecture/atmisp/` §1–§11 | normative spec of ATMISP 7.3 (chain files, JEDEC reader, fuse→row maps, SVF writer, algorithms, Load writer, validation/defects, CLI, conformance) |
+| `docs/architecture/config/` C1–C3 | the device configuration: every fuse as a named field, the TOML text form, lowering to JEDEC |
+| `docs/architecture/fitter/` F1–F9 | chip architecture, complete fuse map with evidence levels (§F2.8 functional semantics table), `.tt2` grammar, fitting algorithm, vendor outputs (+ `.map.json` §F5.4), conformance, Yosys flow |
+| `docs/architecture/sim/` | simulator model, Verilog emitter, equivalence method, limitations, harness guide (stable entry point), Verilator engine |
+| `docs/prjbureau/README.md` | prjbureau study (how it's meant to be used, cross-checks) |
+| `docs/worklog/` | per-workstream logs (00 project, 01 ATMISP/SVF, 02 fitter, 03 prjbureau, 04 simulator, 05 Verilog flow, 06 silicon, 07 Yosys history, 08 debugger, 09 file formats); conventions in its README |
+| `Cargo.toml` | virtual workspace: `[workspace.package]` (version, edition, licence) and `[workspace.dependencies]` (all shared and internal crates); the members are listed explicitly |
+| crates (top-level directories) | `atf15xx-arch` (architecture, generated at build time), `atf15xx-tt2` (the `.tt2` format, F3), `atf15xx-fit` (fitter: netlist optimisation `opt`, strategy search `search`, capacity model `capacity`, fitting `fit/` with one module per pass, `.tt2` in and out; `cli_native` = `atf15xx-tool fit`; binaries `atf15xx-fit`, `fit1502/1504/1508`), `atf15xx-yosys` (Verilog front end: Yosys, import, `wordmap`, constraints, outputs; `ynet` typed netlist; feature `yosys` = the Yosys plugin, built in the Yosys image; no binary), `atf15xx-sim` (simulator, timing), `atf15xx-tool` (the one command line: `build`/`fit-json`/`yosys-script`/`fit`, SVF/chain/JEDEC with its 145 oracle vectors, programming, in-circuit debugger) |
+| `examples/` | `spi` (ATF1504AS + bench ATF1508AS driven over JTAG, Uno firmware), `spm` (SELFPROGRAMBOARD), `shift-register` (breakout-atf1508as demo); each README names its source |
+| `tools/` | `fuzzers/` (every analysis that runs the vendor programs, one workflow per derived fact, each with `README.md` + `CLAUDE.md`; shared wrappers in `fuzzers/common/`), `sim/` (`equiv.py`, `vcompare.py`, the Verilog → `.tt2` route), `flow/` (corpus runner), `silicon/` (bench). Index: `tools/README.md` |
+| `Dockerfile` | `docker build`: the toolchain (default target: pinned Yosys v0.71 with the plugin, the tools, OpenOCD); target `dev`: also Rust, Verilator 5.054 (commit `bbb60a40`), iverilog, z3, boolector, prjbureau's Python packages, wine (vendor fitters mounted at `/vendor`); state in `.scratch/docker/` |
+| `external/` | `external/prjbureau` is a **submodule** from the user's fork `https://github.com/teknoman117/prjbureau.git` (HTTPS since 2026-11-30, so anyone can clone it; pushes go over SSH, the `pushurl` of the submodule's remote `origin`; whitequark's repository is remote `upstream`, push disabled), pinned at branch `atf1508as`; topic-branch worktrees in `.worktrees/prjbureau/` (ignored) track the fork; others git-ignored |
+| `.worktrees/` | git-ignored worktrees (of this repository and of submodules, e.g. `.worktrees/prjbureau/<branch>`) |
+| `.scratch/` | git-ignored scratch work and caches (e.g. `.scratch/flow/corpus*/results.md`, `.scratch/sim/`) |
+
+### Environment
+
+* Host: Gentoo Linux. Docker 29.8 (podman also present). Rust 1.99, Yosys 0.69 and Verilator 5.052
+  on the host (2026-11-30: everything, the plugin included, builds and runs with them; no iverilog).
+  The Docker images pin Yosys 0.71 for reproducible runs. MinGW `i686-w64-mingw32-gcc` for the ATMISP GUI driver.
+* Wine prefix `~/.wine32` (32-bit): ATMISP 7.3 in `C:\ATMISP7` (note the upper case), WinCUPL with
+  the vendor fitters in `~/.wine32/drive_c/Wincupl/WinCupl/Fitters/`. ATMISP's SVF output needs the
+  GUI. `tools/fuzzers/common/drive.c` (installed as `C:\probe\drive.exe`) drives it inside
+  `wine explorer /desktop=…` (control IDs: 1019 SVF path, 1020 write-SVF checkbox, 1022 revision combo
+  sorted C=0/D=1, 1023 TCK, 1024 state reset, 1007 Run). The runner kills wineserver after each
+  case. Only one wine job at a time (`pgrep -fa 'wine|ATMISP|fit15|drive.exe'` first). The
+  vendor fitter wrapper (`tools/fuzzers/common/fit.sh`) uses a private prefix (`.scratch/wine` on
+  the host, `.scratch/docker/wine` in the dev image).
+* User data (not in the repo): CUPL designs in `~/Projects/pld/cpld/` (`atf1504as-*`, `atf1508as-*`;
+  `motioncontroller` is unfinished), Xilinx Verilog in `~/Projects/pld/cpld/xilinx/` (`blink.v`,
+  `spi-experiments-xilinx/spi-controller/spi_controller_mode0.v`). Datasheets: the public Microchip
+  ones (the user also keeps a local collection). User-derived files in the repo: the regression test
+  `atf15xx-yosys/tests/designs/spi.*` and the ports in `examples/` (ISC, with the user's agreement).
+
+### Checks
+
+```
+cargo test --release --workspace                          # everything (92 tests on 2026-12-01, incl. the 145 SVF vectors)
+tools/sim/tests/run_tests.sh 60                            # equivalence engine suite (12 checks, ≤60 s each)
+tools/sim/run_designs.sh spi                               # user design: vendor + our JED vs .tt2
+python3 tools/fuzzers/atmisp-svf/verify_jeds.py some.jed  # live check of atf15xx-tool vs ATMISP (wine)
+python3 tools/fuzzers/fitter-conformance/verify_tt2.py <dir>                   # our fitter vs vendor fitter (wine)
+```
+
+**Fitter regression harness (local, git-ignored, in `.scratch/`; not in the repository).** Every
+fitter change so far has been checked with it; a new session can reuse it as long as `.scratch/`
+survives:
+* `.scratch/refac/check.sh NAME [--bench]`: fmt check, build, tests, the 39 corpus designs and the
+  examples (via `.scratch/build_all.sh` in the Yosys image), the 12,624 vendor `.tt2` designs
+  (hashes against `.scratch/refac/vendor-base.sha256`; also prints the fuse-identical counts
+  2017 / 4025 / 6155), and with `--bench` the end-to-end benchmark (`.scratch/bench-e2e.sh`)
+  JEDs, results and time against `bench-base.*`. Its baselines are from older commits: refresh
+  them (or compare against a baseline build in `.scratch/target-base`, made with
+  `git stash; CARGO_TARGET_DIR=.scratch/target-base cargo build --release; git stash pop`) when a
+  change is meant to alter results.
+* `.scratch/refac/hostcheck.py`: the 146 host refits, identical and timing.
+* Edge sweep (density/speed behaviour): 372 fits under `.scratch/mploop/edge` (202 design/device
+  directories).
+* Every JED a change alters must be proven with `python3 tools/sim/equiv.py …`
+  (the whole flow, step 3, above) before it is committed.

@@ -76,7 +76,7 @@ ATMISP's own layout (for reference, not reproduced): a three-line header naming 
 1508BE header names both 1508BE and 1508RE), the `QF`/`F0`/`G0` fields on one line, then `L`
 fields with ATMISP's product-term, macrocell, UIM and region annotations in `NOTE` fields, and the
 checksum printed unpadded (`%X`). Its product-term labels are reversed for half the macrocells
-(HANDOFF §7). `tools/fuzzers/fuse-regions` reads the region labels from such a file; ATMISP's text itself is
+(worklog 03, `docs/prjbureau/README.md`). `tools/fuzzers/fuse-regions` reads the region labels from such a file; ATMISP's text itself is
 never kept in the repository.
 
 ## 8.3 Algorithm

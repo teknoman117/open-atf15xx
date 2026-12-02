@@ -86,7 +86,7 @@ Next: the handoff's next steps (§8).
   lists only what a design uses; `--all` lists every field.
 * **2026-11-29: `thiserror` in libraries, `anyhow` in binaries** (user's question). Library
   errors are typed (`JedError`, `TextError`, `ParseError`); the command lines carry context with
-  `anyhow`. `atf15xx-sim`'s library still returns `anyhow::Result` (crate hygiene, HANDOFF §8).
+  `anyhow`. `atf15xx-sim`'s library still returns `anyhow::Result` (crate hygiene, Open issues).
 
 * **2026-11-29: a separate crate, not a module of `atf15xx-fit`.** The format is useful without
   the fitter (checking and reformatting files, other front ends, the vendor oracle wrappers). It
@@ -126,6 +126,9 @@ Next: the handoff's next steps (§8).
   (`MC12.fb & !MC5.pad`, resolved through the block's UIM) would be easier to write by hand.
 * A one-line functional summary per macrocell (from `decode`) in the text form's comments.
 * That ATMISP reads our JED layout is inferred (C3.1); not run through `verify_jeds.py` yet.
+* Crate hygiene (`docs/plan/open-source.md` §5): `atf15xx-sim`'s library returns
+  `anyhow::Result`; `jedec` 0.1.0 mis-reads default-only files (worked around in
+  `atf15xx_arch::jedec::read_bytes`); fixing it upstream needs the user's go-ahead.
 
 * Which F3.5 rules the vendor fitter enforces (see Evidence levels).
 * Suffixes CUPL may write for other devices or features (`.SP`, `.SR`, `.IO`, …) are read as

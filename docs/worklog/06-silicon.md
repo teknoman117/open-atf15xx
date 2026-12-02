@@ -210,6 +210,13 @@ signals ≤ ~20 kHz (user note).
   (PT2 ⊕ sum; would make c6 two PTs instead of a 3-cell cascade), timing-driven choice of the
   cascade length, and a timing check (F8.5). See docs/architecture/fitter/09-yosys-integration.md.
 * Floating dedicated inputs: warn in the flow when `pin_keep off` leaves GCLK/OE/GCLR pins unused.
+* **Inferred, need silicon** (from the former HANDOFF): the 1502AS GOE invert bits (prjbureau
+  `C+10−n` vs the vendor `C+3+n`, F2.7); OE-PT5 when PT5 is in the sum = never enabled.
+* **Vendor-defect tests the bench can settle** (log 02): (1) a vendor-fitted counter whose
+  outputs have an OE, OE off, pins driven from the Uno: does the counter follow the pins
+  (feedback through the pad)? (3) the vendor's `blink.v` JED: sample the four LEDs over ~20 s by
+  boundary scan: the source counts them down (`~counter`); a polarity error counts them up or out
+  of order. Program only JTAG-safe vendor JEDs, through `tools/silicon/program.sh`.
 
 ## Artifacts
 

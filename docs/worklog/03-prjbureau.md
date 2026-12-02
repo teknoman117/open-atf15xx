@@ -86,8 +86,9 @@ Reproduce: see `docs/prjbureau/README.md` §2 and §4 (`docker/prjbureau/run.sh 
 
 ## Open issues
 
-- prjbureau has no ATF1508 database; our fitter workstream's oracle data could generate one (a
-  suggested contribution for the local branch).
+- Upstream prjbureau has no ATF1508 database; the user's fork has one (branch `atf1508as`,
+  from prjbureau's own fuzzers over the `.tt2` route). Proposing it, BE programming or silicon
+  facts upstream needs the user's go-ahead (00-project, Open issues).
 - 1502AS global-OE invert bits: prjbureau `C+10−n` vs the vendor fitter `C+3+n`. Unresolved without
   silicon (recorded in `docs/architecture/fitter/02-fuse-map.md` §F2.7).
 - One upstream unit test (`util.svf`) fails with bitarray 2.9, independent of our changes.

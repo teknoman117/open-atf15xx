@@ -723,21 +723,32 @@ Gaps for production use:
    * blink takes 32 MCs vs the vendor's 28, because the inverted LED outputs are not merged into
      their registers.
 4. **Power-up value** unknown on silicon (`--init` is explicit; worklog 04).
-5. **Timing**: none. No delay model, no report of passes/cascade depth, no fmax.
+5. ~~**Timing**: none~~: static timing, `--fmax` and timing targets since 2026-11-25 (F8.5–F8.7).
 6. **Not supported**:
    * memories (Yosys must map them to FFs, which works only for tiny ones);
    * open-drain via attribute only on outputs;
    * `(* KEEP *)` or node-number constraints for buried logic from Verilog;
    * GCLK3/ITD options untested;
    * the BE parts.
-7. **Silicon**: no device has been programmed with an open-flow JED yet. Evidence is the
-   simulator's model.
+7. ~~**Silicon**~~: open-flow JEDs run on the bench (log 06; the periodic check
+   `tools/silicon/check.sh`, 19 of 19 on 2026-12-01).
 8. **Gold-model race** in `tools/sim/vsplit.py` (simulator workstream): a Verilog latch with reset
    (`always @* if (r) q = 0; else if (le) q = d;`) becomes `if (!(le|r)) … = d & !r` in gold.v.
    iverilog resolves it wrongly when `r` falls (gold 1, source 0); formal is unaffected. Repro:
    corpus `latchsr`, step 3843; `.scratch/flow/latchrace/tb.v` shows the source gives 0.
 9. The `.tt2` writer (oracle only) gives combinatorial outputs that are read internally a buried
    copy `<name>_fb`, because CUPL has no name for that feedback.
+10. **The Yosys plugin's mapping–placement loop** (F9.7 item 3; the former HANDOFF item 6): re-run
+   Yosys passes on a congested block's logic between fit attempts (the cut mapper's capacity
+   strategies already re-map after a capacity failure, F4.2a). And a `$__ATF15XX_MC` cell type
+   for the write-back that `stat` would count (the write-back itself is done, F9.7 item 4).
+11. **Order independence (F9.13), left**: three searches cost ×2.1–2.4 CPU (wall time as before
+   on 32 cores; builds run in parallel feel it); `cmpreg` and `cmp6` on the 1504 take one
+   macrocell more than `main` did (faster; only the old cut mapper's arbitrary ties kept one node
+   fewer); single builds up to 2.5× slower (`acc32` 1508 area 8.9 → 22.6 s: the structural
+   placement order alone takes 21.8 s; `mux24` 1502 0.6 → 1.5 s: the structural entry order hands
+   the netlist passes netlists that fail slower). The netlist passes are greedy in cell order:
+   any canonical order is a different draw.
 
 ## Artifacts
 
