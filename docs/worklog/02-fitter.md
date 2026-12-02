@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-02 (density)** — Cascade helpers cost a macrocell far less often: input registers are
+packed with their pins also on packages with pinless macrocells (they were not at all on the
+ATF1508AS-TQFP100), and one-product registers move into helpers' macrocells after a fit (lender
+compaction). 143 RTL runs: area 4158 → 4030 macrocells, density 4008 → 3929, speed 4207 → 4087,
+fmax equal or higher, no run worse, none worse than the vendor. Journal 2026-12-02.
+
 **2026-12-01 (architecture)** — The fitter's architecture and passes are specified in one place
 (spec F10: who decides what, the levels of a build, every pass in order, the one ranking). Every
 choice between fits is the fitter's now (`search::rank`, `search_all`, `best`), and the netlist
@@ -120,6 +126,38 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step E) — **Cascade
+  helpers on macrocells that hold a register** (spec F4.3 lender compaction, F4.5 rule 7,
+  F4.2a, F10.4).
+  1. *Why a larger part fitted worse* (the plan's 16 pairs, e.g. `cmp16`: 41 macrocells on the
+     ATF1504AS-TQFP100, 45 on the ATF1508AS-TQFP100). Traced with `ATF_FIT_DEBUG`: "11 helper
+     pins planned", then "0 of 32 input registers packed". Placement's first buried-cell phase
+     (macrocells without a usable pin first, the vendor's order) took the input registers before
+     their pins were placed; the 1508's TQFP100 has 6 such macrocells per block, the 1504's none.
+     So no register was packed with its pin and no chain could sit on one. Fix: with packing on,
+     registers fed by an unplaced input pin wait (`awaits_input_pin`). Also: chains planned with
+     only part of their helpers on pins, and cut-mapper strategies for chains of one and two
+     helpers. Result (`.scratch/compare.py a5 e3`): area −102 macrocells (24 runs better, 2
+     traded, none worse), density −51, speed −93, fmax slightly up (`cmp16` on the 1508: 42
+     macrocells at 55.6 MHz, before 46 at 29.4; `cmp20` 57 → 52).
+     Two dead ends on the way: sharing helpers in every strategy (`ATF_SHARE_HELPERS=1`: 5 runs
+     worse per goal, it moves the input pins), and partly shared chains alone (no change: the
+     registers were not packed at all).
+  2. *Lender compaction.* Counted first (`.scratch/helpers.py`): 122 helper macrocells without
+     a cell outside the purely combinational designs, 52 of them in a block that also holds a
+     one-product register, mostly in the mixed designs. A helper can hold such a cell (lender
+     cells, F4.3, silicon), but placement used that only when no macrocell was left. Now, under
+     `Options::density`, a second attempt moves them in after placement and is kept if smaller.
+     Result (`compare.py e3 e4`): area −26 macrocells (mixed designs 949 → 927; `quadpos` 44 →
+     39), density −28, speed −27, none worse.
+  3. Totals for step E, 143 runs, against step A: area 4158 → 4030 macrocells (fmax 55.0 →
+     55.4 MHz geometric mean), density 4008 → 3929 (50.7 → 52.5), speed 4207 → 4087 (57.3 →
+     57.7). Guarantees unchanged (138 PROVEN per goal; the rest are `latchsr`'s known check
+     error and the two no-fits). Against the vendor on the same netlists: no run worse under
+     any goal (area: smaller on 49, equal on 56, larger on none).
+  4. Time for the 143 runs, 8 at a time: area 125 s, density 161 s, speed 161 s (step A: 118,
+     153, 150).
 
 * **2026-12-01** (branch `fitter-next`; the user: analyse the algorithm and the result history,
   propose changes for density, speed, area) — **Analysis and proposals:

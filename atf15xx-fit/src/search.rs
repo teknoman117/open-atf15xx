@@ -512,7 +512,9 @@ fn search_in_order(
     let cut_strategies: Vec<Strategy> = if so.max_products_given {
         vec![cut(3, mp, false), cut(10, mp, false), vcut]
     } else {
-        vec![cut(3, MAX_CHAIN_PTS, true), cut(3, MAX_CHAIN_PTS, false), cut(10, mp, false), vcut]
+        // (chains of one and two helpers too: on packages without a pin on every macrocell no
+        // more than two helpers in a row can sit on input registers, e.g. the ATF1508AS-TQFP100)
+        vec![cut(3, MAX_CHAIN_PTS, true), cut(3, MAX_CHAIN_PTS, false), cut(10, mp, false), vcut, cut(3, 15, false), cut(3, 10, false)]
     };
     let capacity: Vec<Strategy> = capacity.into_iter().chain(cut_strategies.iter().copied()).collect();
     // with a timing target: also wider sums (fewer logic levels, longer cascades: tPEXP per

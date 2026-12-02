@@ -75,6 +75,9 @@ pub(super) fn place_cells(
     if placer != Placer::Greedy {
         st.optimize_positions(design);
     }
+    if opts.lend {
+        st.compact_lenders(design);
+    }
     st.finish(design)
 }
 
@@ -508,25 +511,40 @@ impl<'a> PlaceState<'a> {
             dev.mc_pin(m).is_some_and(|p| !s.reserved_pins.contains(&p) && !s.taken_pins.contains(&p)) && !s.uses[m as usize].pad_used
         };
         for (k, i) in wide {
-            if left < k {
-                continue;
+            if left == 0 {
+                break;
             }
             let occ = occupied_mcs(&self.place_of);
             let free_mc = |s: &Self, m: u16| !occ.contains(&m) && !s.reserved_mcs.contains(&m);
-            let pick = self.mcs_in_vendor_order().into_iter().find(|&m| {
-                let m16 = m as usize;
-                free_mc(self, m)
-                    && m16 > k
-                    && (1..=k as u16).all(|j| (m - j - 1) / 16 == (m - 1) / 16 && free_mc(self, m - j) && pin_free(self, m - j))
-                    && !self.avoid.contains(&(design.cells[i].name.clone(), (m - 1) / 16))
-            });
-            let Some(m) = pick else { continue };
-            for j in 1..=k as u16 {
+            // the position whose chain has the most helpers on free pins' macrocells (the first
+            // in the vendor's order on a tie): all of them where the package has a pin on every
+            // macrocell; on others (the ATF1508AS-TQFP100: 10 pins per block, never more than
+            // two in a row) a chain is shared in part, the rest are plain helpers (2026-12-02)
+            let mut pick: Option<(usize, u16)> = None;
+            for m in self.mcs_in_vendor_order() {
+                let fits = free_mc(self, m)
+                    && m as usize > k
+                    && (1..=k as u16).all(|j| (m - j - 1) / 16 == (m - 1) / 16 && free_mc(self, m - j))
+                    && !self.avoid.contains(&(design.cells[i].name.clone(), (m - 1) / 16));
+                if !fits {
+                    continue;
+                }
+                let shared = (1..=k as u16).filter(|&j| pin_free(self, m - j)).count().min(left);
+                if shared > 0 && pick.map_or(true, |(s, _)| shared > s) {
+                    pick = Some((shared, m));
+                    if shared == k {
+                        break;
+                    }
+                }
+            }
+            let Some((shared, m)) = pick else { continue };
+            let on_pins: Vec<u16> = (1..=k as u16).filter(|&j| pin_free(self, m - j)).take(shared).collect();
+            for j in on_pins {
                 self.helper_pins.insert(dev.mc_pin(m - j).unwrap());
             }
             reserve_helpers(m, self.demand[i], &mut self.reserved_mcs);
             self.place_of.insert(design.cells[i].name.clone(), Place::Node { mc: m });
-            left -= k;
+            left -= shared;
         }
         if std::env::var_os("ATF_FIT_DEBUG").is_some() {
             eprintln!(
@@ -583,6 +601,14 @@ impl<'a> PlaceState<'a> {
             .collect()
     }
 
+    /// Is `c` a register that `pack_input_registers` could put into the macrocell of its input
+    /// pin once that pin is placed (D or latch data = an input pin not yet placed)?
+    fn awaits_input_pin(&self, design: &Design, c: &Cell) -> bool {
+        matches!(c.storage, Storage::Dff | Storage::Latch)
+            && !c.active_low
+            && matches!(c.data.single_literal(), Some((Signal::Pad(p), true)) if design.inputs.contains_key(p) && !self.place_of.contains_key(p))
+    }
+
     /// Floating buried cells, phase 1: lowest block first, highest macrocell whose pin is not
     /// usable (unbonded, or reserved for JTAG / power-down).
     fn place_buried_on_unusable_pins(&mut self, design: &Design) {
@@ -590,6 +616,15 @@ impl<'a> PlaceState<'a> {
         let order = self.mcs_in_vendor_order();
         for c in &design.cells {
             if c.is_output || self.place_of.contains_key(&c.name) {
+                continue;
+            }
+            // with input-register packing: a register fed by an input pin still to be placed
+            // waits for that pin (it is packed into the pin's macrocell after the inputs are
+            // placed, or placed with the other buried cells). Placed here, on a macrocell
+            // without a usable pin, it could never be packed: on packages with such macrocells
+            // in every block (ATF1508AS-TQFP100: 6 of 16) no input register was, so none could
+            // lend its product terms to a cascade (rule 7) (2026-12-02)
+            if self.opts.pack_input_registers && self.awaits_input_pin(design, c) {
                 continue;
             }
             let cell_mcs = self.cell_mcs(design);
@@ -1251,6 +1286,38 @@ impl<'a> PlaceState<'a> {
             }
         }
         best.map(|x| x.1)
+    }
+
+    /// Lender compaction (`Options::lend`, spec F4.3): every buried one-product cell that has a
+    /// macrocell of its own moves into a cascade helper's macrocell where one can take it
+    /// ([`Self::lender_slot`]: a product term to spare in the chain, the block's fan-in within the
+    /// limit), freeing its macrocell.
+    fn compact_lenders(&mut self, design: &Design) {
+        for (i, c) in design.cells.iter().enumerate() {
+            let Some(&Place::Node { mc: x }) = self.place_of.get(&c.name) else { continue };
+            if c.is_output
+                || self.fast_in.contains(&c.name)
+                || self.host_of.contains_key(&i)
+                || self.host_of.values().any(|h| *h == i)
+                || self.lenders.contains(&x)
+                || self.reserved_mcs.contains(&x)
+                || c.node.is_some_and(|n| n != 0)
+            {
+                continue;
+            }
+            // (looked up without the cell: its macrocell and its inputs do not count)
+            self.place_of.remove(&c.name);
+            let cell_mcs = self.cell_mcs(design);
+            match self.lender_slot(design, c, &cell_mcs) {
+                Some(m) => {
+                    self.lenders.insert(m);
+                    self.place_of.insert(c.name.clone(), Place::Node { mc: m });
+                }
+                None => {
+                    self.place_of.insert(c.name.clone(), Place::Node { mc: x });
+                }
+            }
+        }
     }
 
     /// UIM-aware positions (failure path only): which muxes can select a buried cell's feedback

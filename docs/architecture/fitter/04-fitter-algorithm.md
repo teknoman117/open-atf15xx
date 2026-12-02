@@ -72,10 +72,11 @@ macrocell's cost (`atf15xx-fit/src/cuts.rs`, plan `docs/plan/structural.md` E5).
    saves a macrocell; one of the cut strategies also runs the vendor-style collapse on the
    cover (the vendor fits the `mux16` cover in 12 macrocells, the cover alone takes 13).
 
-The search runs it in its capacity strategies (after a fit fails for lack of macrocells or
-product terms, every goal) and at the end of the scanning goals' scan, as
-`λ = 0.3, up to 30 PTs` (with and without spread pins), `λ = 1, the default limit`, and that
-again followed by the vendor-style collapse, each with
+The search runs it in every scan (put first after a fit fails for lack of macrocells or
+product terms), as `λ = 0.3, up to 30 PTs` (with and without spread pins), `λ = 1, the default
+limit`, that again followed by the vendor-style collapse, and `λ = 0.3` up to 15 and up to 10
+PTs (2026-12-02: chains of two helpers and of one, which also sit on input registers where a
+package has no pin on every macrocell, F4.5 rule 7), each with
 the shared helpers of F4.5 and the rescue (F4.6a E4b). For the area goal, `--map auto` falls
 back to the ABC LUT mappings when the gate and word-level mappings fail (`flow::fallback_modes`).
 Result: the 22-bit registered compare fits the ATF1504AS-TQFP100 (62 of 64 macrocells, 23.8 MHz
@@ -153,7 +154,17 @@ at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see
   failure-only retry after "no free output pin" places the outputs with the longest chains first,
   so that their helpers' pins are there for the one-product outputs. Fits that succeed without it
   are unchanged (byte-identical: the 106 local `.tt2` designs and 23 Verilog builds; same
-  status: the 10,470 corpus and sample designs; 2026-11-29). Encoding: the helper's PT mux bits as for any helper, then `Pt2Mux` = 1, `Invert`
+  status: the 10,470 corpus and sample designs; 2026-11-29).
+  **Lender compaction** (2026-12-02; `Options::lend`, `PlaceState::compact_lenders`): under
+  `Options::density`, after a fit of a design with at least one cascade chain, `fit_design` fits
+  once more with every buried lender-eligible cell that has a macrocell of its own moved, after
+  placement, into a helper's macrocell that can take it (`lender_slot`: a product term to spare
+  in the chain, the block's fan-in within the limit, not a cell packed with its input pin, not a
+  doubled pair), and keeps that fit if it uses fewer macrocells. A helper then costs no
+  macrocell wherever a one-product register (a shift stage, a synchroniser, a pipeline or
+  unpacked input register) is at hand. Outputs are not moved. Measured on the 143 RTL runs:
+  −26 macrocells under the area goal (22 of them on the 22 mixed runs), none worse; test
+  `density_moves_registers_into_helpers`. Encoding: the helper's PT mux bits as for any helper, then `Pt2Mux` = 1, `Invert`
   from the cell, and OE select 000 for a buried cell (PT5 is in the cascaded sum, F2.8 rule 13).
   Test: `atf15xx-fit/tests/lender.rs` (30 cells and 10 helpers on 32 macrocells, simulated).
 
@@ -228,6 +239,16 @@ at -10, LUT4 netlist; PROVEN), which no strategy fitted before; for the rest see
    them (`PlaceState::plan_shared_helpers`); those inputs then go to those pins first, the other
    inputs elsewhere while there is room, and their registers are packed there. Such a register
    adds no UIM input to its block, so the packing's fan-in check does not apply to it.
+   Since 2026-12-02: (a) a chain is also planned where only some of its helpers have a free
+   pin (the position with the most; the others are plain helpers); (b) with
+   `Options::pack_input_registers`, the phase that fills macrocells without a usable pin (rule
+   1) leaves every register fed by an input pin still to be placed (`awaits_input_pin`): it is
+   packed once the pin is placed. Before, on a package with pinless macrocells in every block
+   (ATF1508AS-TQFP100: 6 of 16, never more than two pinned ones in a row) that phase took the
+   input registers first, none was packed, and no chain could sit on them: the same design
+   fitted worse on the larger part (a 16-bit compare: 41 macrocells and 3 levels on the
+   ATF1504AS-TQFP100, 45 and 5 on the ATF1508AS; now 42 and 2). Test
+   `input_registers_packed_on_a_package_with_pinless_macrocells`.
 
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
 repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`

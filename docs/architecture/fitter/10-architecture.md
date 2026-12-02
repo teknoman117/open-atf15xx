@@ -108,8 +108,9 @@ Passes 2–7 are `passes::prepare`, 8–10 `passes::finish`.
    * a cell whose cascade neighbour is taken: part of its sum moved into a buried node
      (`Design::split_sum`); with the rescue, a chain over the longest cascade split
      (`Design::split_sum_keeping`); a capacity failure skips the tighter fan-in limits.
-3. **After a successful attempt** (`Options::density`): the foldback hosting repair
-   (`fold::repair_fold_hosting`, F4.6a).
+3. **After a successful attempt** (`Options::density`): for a design with a cascade chain one
+   more attempt with lender compaction (`Options::lend`, F4.3), kept if it uses fewer
+   macrocells; then the foldback hosting repair (`fold::repair_fold_hosting`, F4.6a).
 4. **One attempt** (`fit_attempt`), its passes:
    1. placement (`place::place_cells`, F4.4–F4.6): pinned inputs, pinned outputs, node
       constraints, the PT-demand estimate, dedicated pins for global clock / clear / OE, pseudo

@@ -135,6 +135,11 @@ pub struct Options {
     /// without macrocells of their own. Off by default (it moves the input pins); a retry after
     /// a node found no macrocell, and the E5 mapper's cheap-helper strategies (spec F4.2a).
     pub share_helpers: bool,
+    /// Lender compaction (spec F4.3, `PlaceState::compact_lenders`): after placement, buried
+    /// one-product cells move into cascade helpers' macrocells where the chain has a product
+    /// term to spare. Set by `fit_design` itself for a second attempt after a fit under
+    /// [`Options::density`]; the smaller fit is kept.
+    pub lend: bool,
     /// Combinatorial nodes the design asks to keep (`soft_buffer NAME…`, the `.tt2` property
     /// `SOFT_BUFFER = …`): never collapsed into their readers, each in its own macrocell.
     /// Designers use them as delay ("follow") nodes that keep latches built from logic free of
@@ -181,6 +186,7 @@ impl Default for Options {
             rescue: false,
             density: false,
             share_helpers: false,
+            lend: false,
             keep_nodes: vec![],
             fold_nodes: vec![],
             spread_outputs: false,
@@ -688,23 +694,27 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
             match attempt {
                 Ok(r) => {
                     log_repairs(true, repairs, max_stale, first_need, best_need);
-                    // the fewest macrocells (area and density): foldbacks the fit had to host
-                    // on macrocells of their own are worth a few more attempts
+                    // the fewest macrocells: the fit again with one-product cells moved into
+                    // cascade helpers (lender compaction, spec F4.3), kept if smaller; then
+                    // foldbacks the fit had to host on macrocells of their own are worth a few
+                    // more attempts (spec F4.6a)
                     let r = if opts.density {
-                        repair_fold_hosting(
-                            r,
-                            &avoid,
-                            |av| {
-                                let a = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, av, Placer::Greedy);
-                                match a {
-                                    Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity() => {
-                                        fit_attempt(dev, design.clone(), &demand, opts, limit, extra, av, second)
-                                    }
-                                    a => a,
+                        let again = |o: &Options, av: &BTreeSet<(String, u16)>| {
+                            let a = fit_attempt(dev, design.clone(), &demand, o, limit, extra, av, Placer::Greedy);
+                            match a {
+                                Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity() => {
+                                    fit_attempt(dev, design.clone(), &demand, o, limit, extra, av, second)
                                 }
-                            },
-                            opts.deadline,
-                        )
+                                a => a,
+                            }
+                        };
+                        let lending = Options { lend: true, ..opts.clone() };
+                        let has_chain = demand.iter().any(|&d| helpers_for(d) > 0);
+                        let (r, o) = match (!opts.lend && has_chain).then(|| again(&lending, &avoid)) {
+                            Some(Ok(r2)) if crate::search::macrocells_used(&r2) < crate::search::macrocells_used(&r) => (r2, &lending),
+                            _ => (r, opts),
+                        };
+                        repair_fold_hosting(r, &avoid, |av| again(o, av), opts.deadline)
                     } else {
                         r
                     };

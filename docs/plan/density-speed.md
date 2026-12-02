@@ -126,8 +126,9 @@ level).
 
 ## 3. Proposals
 
-Status (2026-12-02): A is done (log 05): the metric is `macrocells × delay^e`, e = 0.1 / 0.5 /
-2 for density / area / speed. Section 1.3 item 1's cause was wrong: it is the package (pins per
+Status (2026-12-02): A and E are done (logs 05 and 02). The metric is `macrocells × delay^e`,
+e = 0.1 / 0.5 / 2 for density / area / speed. E became two general mechanisms: input registers
+packed on every package, and lender compaction (one-product registers in helpers' macrocells). Section 1.3 item 1's cause was wrong: it is the package (pins per
 block), not the strategies; see E.
 
 Ordered by value for effort. Expected gains are for the designs of section 1; each needs its
