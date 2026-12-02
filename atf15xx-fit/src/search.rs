@@ -30,16 +30,18 @@ impl TimingTargets {
     }
 }
 
-/// What the flow optimises once the timing targets are met (or when there are none).
+/// What the flow optimises once the timing targets are met (or when there are none): how much
+/// delay a macrocell is worth (spec F8.7, [`delay_exponent`]). Every goal fits the same
+/// strategies; they differ in which fit they keep.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum Goal {
-    /// Fewest macrocells (default).
+    /// Balanced (default): few macrocells, but a faster fit is taken when it costs few (1 % of
+    /// the macrocells for 2 % of the delay).
     #[default]
     Area,
-    /// Highest fmax, then fewest macrocells: more strategies are tried (wider sums, fewer levels).
+    /// The fastest fit that is worth its macrocells (up to 2 % more for 1 % less delay).
     Speed,
-    /// Fewest macrocells, from every strategy within the fit time (shuffled orders and wider
-    /// sums included): slower than `area`, which keeps the first fit and one alternative.
+    /// The fewest macrocells, unless one more buys much speed (1 % for 10 % of the delay).
     Density,
 }
 
@@ -79,24 +81,75 @@ pub struct Found {
     pub rank: Rank,
     pub macrocells: usize,
     pub fmax_mhz: Option<f64>,
+    /// The trade-offs the search saw (spec F8.7): the fits no other fit beats in both
+    /// macrocells and delay, as (macrocells, delay in ns), fewest macrocells first.
+    pub front: Vec<(usize, f64)>,
+}
+
+/// The fits of `points` (macrocells, delay) that no other beats in both, fewest macrocells first.
+pub fn pareto(mut points: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
+    points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut out: Vec<(usize, f64)> = vec![];
+    for p in points {
+        if out.last().map_or(true, |l| p.1 < l.1) {
+            out.push(p);
+        }
+    }
+    out
 }
 
 /// A fit's rank, larger is better ([`rank`]).
 pub type Rank = (bool, f64, f64, f64);
 
 /// The rank of a fit (spec F8.7), larger is better: meeting the timing targets first; of fits
-/// that all miss them, the one that misses by less; then, by the goal, fewer macrocells and a
-/// higher fmax (area, density) or a higher fmax and fewer macrocells (speed) ([`fit_key`]). Every
-/// choice between fits uses it: the strategies of a search, the cell orders (spec F9.13) and the
-/// front end's candidates (spec F9.9, [`best`]).
+/// that all miss them, the one that misses by less; then the goal's cost of macrocells and delay
+/// ([`fit_key`]). Every choice between fits uses it: the strategies of a search, the cell orders
+/// (spec F9.13) and the front end's candidates (spec F9.9, [`best`]).
 pub fn rank(r: &FitResult, so: &SearchOptions) -> Result<Rank, String> {
-    let used = macrocells_used(r);
-    if so.targets.any() || so.targets.goal == Goal::Speed {
-        let (ok, f, _, short) = judge(r, &so.targets, &so.grade, &so.clocks)?;
-        Ok(fit_key(so.targets.goal, ok, short, used, f))
-    } else {
-        let f = timing_of(r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
-        Ok(fit_key(so.targets.goal, true, 0.0, used, f))
+    measure(r, so).map(|m| m.rank)
+}
+
+/// A fit measured: its [`rank`], macrocells ([`macrocells_used`]), fmax (MHz, none without a
+/// register-to-register path) and the delay the rank uses ([`delay_ns`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Measure {
+    pub rank: Rank,
+    pub macrocells: usize,
+    pub fmax_mhz: Option<f64>,
+    pub delay_ns: f64,
+}
+
+/// [`Measure`] of a fit.
+pub fn measure(r: &FitResult, so: &SearchOptions) -> Result<Measure, String> {
+    let macrocells = macrocells_used(r);
+    let rep = timing_of(r, &so.grade)?;
+    let delay = delay_ns(&rep);
+    let (met, short) =
+        if so.targets.any() { judge_report(&rep, r, &so.targets, &so.clocks).map(|(ok, _, _, s)| (ok, s))? } else { (true, 0.0) };
+    Ok(Measure { rank: fit_key(so.targets.goal, met, short, macrocells, delay), macrocells, fmax_mhz: rep.fmax_mhz, delay_ns: delay })
+}
+
+/// The delay a fit is ranked by (spec F8.7): the longer of its register-to-register period and
+/// its longest pin-to-pin delay (tPD); for a design with neither, its longest input setup path
+/// (tSU); 1 ns if it has no timed path at all.
+pub fn delay_ns(rep: &atf15xx_sim::timing::Report) -> f64 {
+    let period = rep.fmax_mhz.filter(|f| *f > 0.0).map(|f| 1000.0 / f);
+    let tpd = rep.tpd.first().map(|p| p.ns);
+    match (period, tpd) {
+        (Some(a), Some(b)) => a.max(b),
+        (Some(a), None) | (None, Some(a)) => a,
+        (None, None) => rep.tsu.first().map_or(1.0, |p| p.ns.max(1.0)),
+    }
+}
+
+/// How much delay a goal gives for macrocells (spec F8.7): the cost of a fit is
+/// `macrocells × delay^e`. Density: 1 % fewer macrocells is worth up to 10 % more delay; area
+/// (the default): 2 %; speed: 1 % less delay is worth up to 2 % more macrocells.
+pub fn delay_exponent(goal: Goal) -> f64 {
+    match goal {
+        Goal::Density => 0.1,
+        Goal::Area => 0.5,
+        Goal::Speed => 2.0,
     }
 }
 
@@ -163,16 +216,14 @@ pub fn check_bounds(d: &Design, dev: &Device, opts: &Options, label: &str) -> Re
     Ok(())
 }
 
-/// The ranking of fits, larger is better, shared by the strategy search, the piece forms and the
-/// mappings (spec F8.7): meeting the timing targets; then missing them by less (`shortfall`, 0
-/// when met or without targets); then by the goal fewer macrocells and higher fmax, or the
-/// reverse order.
-pub fn fit_key(goal: Goal, met: bool, shortfall: f64, macrocells: usize, fmax: f64) -> (bool, f64, f64, f64) {
-    if goal == Goal::Speed {
-        (met, -shortfall, fmax, -(macrocells as f64))
-    } else {
-        (met, -shortfall, -(macrocells as f64), fmax)
-    }
+/// The ranking of fits, larger is better, shared by the strategy search, the cell orders, the
+/// piece forms and the mappings (spec F8.7): meeting the timing targets; then missing them by
+/// less (`shortfall`, 0 when met or without targets); then the lower cost `macrocells ×
+/// delay^e` with the goal's exponent ([`delay_exponent`]; compared as its logarithm); then fewer
+/// macrocells.
+pub fn fit_key(goal: Goal, met: bool, shortfall: f64, macrocells: usize, delay_ns: f64) -> Rank {
+    let cost = (macrocells.max(1) as f64).ln() + delay_exponent(goal) * delay_ns.max(1e-3).ln();
+    (met, -shortfall, -cost, -(macrocells as f64))
 }
 
 /// A fit against the timing targets (spec F8.7): all met?, its fmax (MHz, infinite without
@@ -186,7 +237,16 @@ pub fn judge(
     grade: &str,
     clocks: &[(String, String, f64)],
 ) -> Result<(bool, f64, Vec<String>, f64), String> {
-    let rep = timing_of(r, grade)?;
+    judge_report(&timing_of(r, grade)?, r, t, clocks)
+}
+
+/// [`judge`] from the fit's timing report.
+pub fn judge_report(
+    rep: &atf15xx_sim::timing::Report,
+    r: &FitResult,
+    t: &TimingTargets,
+    clocks: &[(String, String, f64)],
+) -> Result<(bool, f64, Vec<String>, f64), String> {
     let fmax = rep.fmax_mhz.unwrap_or(f64::INFINITY);
     let mut v = vec![];
     let mut short = 0f64;
@@ -292,6 +352,7 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     let t0 = std::time::Instant::now();
     let mut best: Option<Found> = None;
     let mut first_err = None;
+    let mut front: Vec<(usize, f64)> = vec![];
     let shared = Shared::default();
     // a test hook keeping the netlist's order has only that one order; ATF15XX_ORDERS (test
     // hook) lists the orders to run, e.g. `0,2`
@@ -311,6 +372,7 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     for f in found {
         match f {
             Ok(f) => {
+                front.extend(f.front.iter().copied());
                 if best.as_ref().map_or(true, |b| f.rank > b.rank) {
                     best = Some(f);
                 }
@@ -320,7 +382,9 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
             }
         }
     }
-    best.ok_or_else(|| first_err.unwrap_or_else(|| "no fit".into()))
+    let mut best = best.ok_or_else(|| first_err.unwrap_or_else(|| "no fit".into()))?;
+    best.front = pareto(front);
+    Ok(best)
 }
 
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
@@ -354,9 +418,9 @@ fn search_in_order(
     shared: &Shared,
 ) -> Result<Found, String> {
     let targets = &so.targets;
+    // every goal fits every strategy (within the fit time): the goals differ in how they rank
+    // the fits ([`fit_key`]), not in which fits they see (spec F8.7, F10.2)
     let wants_timing = targets.any() || targets.goal == Goal::Speed;
-    // the density goal fits every strategy (within the fit time) instead of stopping early
-    let scan_all = targets.goal == Goal::Density;
     let mut warnings: Vec<String> = vec![];
     let mp = so.max_products;
     let base = Strategy {
@@ -454,14 +518,13 @@ fn search_in_order(
     // with a timing target: also wider sums (fewer logic levels, longer cascades: tPEXP per
     // stage instead of tUIM + tLAD + tCOMB per level), tried only if the others miss it
     // (also for the density goal: a wider sum needs no split nodes)
-    let wider: Vec<Strategy> = if (wants_timing || scan_all) && !so.max_products_given {
+    let wider: Vec<Strategy> = if !so.max_products_given {
         [15, 20, 25, MAX_CHAIN_PTS].iter().flat_map(|&m| [s(m, true, true, false), s(m, true, true, true)]).collect()
     } else {
         vec![]
     };
     // the scanning goals also fit the plain strategies with input registers left unpacked
-    let unpacked: Vec<Strategy> =
-        if (wants_timing || scan_all) && packable { plain.iter().map(|s| Strategy { pack_inputs: false, ..*s }).collect() } else { vec![] };
+    let unpacked: Vec<Strategy> = if packable { plain.iter().map(|s| Strategy { pack_inputs: false, ..*s }).collect() } else { vec![] };
     let mut queue: std::collections::VecDeque<Strategy> = dense_first
         .into_iter()
         .chain(plain)
@@ -473,25 +536,27 @@ fn search_in_order(
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
         .chain(unpacked)
-        .chain(if wants_timing || scan_all { cut_strategies.clone() } else { vec![] })
+        .chain(cut_strategies.clone())
+        // the capacity strategies in every scan too (2026-12-02): shared control terms as
+        // foldback signals save macrocells and a logic level where nothing fails for capacity
+        // (`crc16`: the vendor's 48 macrocells at 55.6 MHz with `rst | en` as a foldback)
+        .chain(capacity.clone())
+        // and the first plain strategies with control functions through foldbacks instead of
+        // helper nodes (a shared enable or reset term: one product term per block instead of a
+        // macrocell and a logic level), with and without the cut mapper
+        .chain([
+            Strategy { special_foldback: true, ..s(mp, true, true, false) },
+            Strategy { special_foldback: true, ..s(mp, true, true, true) },
+            Strategy { special_foldback: true, ..cut(10, mp, false) },
+        ])
         .collect();
     let mut capacity_queued = false;
-    // once queued, every capacity strategy is fitted and the best kept (fewest macrocells, then
-    // fmax: on dense designs they differ mostly in speed, F8.7)
-    let mut capacity_pending: Vec<Strategy> = vec![];
-    // after the first fit, one alternative is tried and the smaller fit kept: the vendor-style
-    // collapse if it has not run yet (it can merge nodes the netlist kept, F9.9)
-    // and, where input registers can be packed, the first fit's strategy without packing (the
-    // packed ones' clock enable is slower; often it saves no macrocell)
-    let mut improve: Option<Strategy> = if dense { None } else { Some(vc(true, false)) };
-    let mut running_alt: Vec<Strategy> = vec![];
+    let mut points: Vec<(usize, f64)> = vec![];
     let mut best_st: Option<Strategy> = None;
     let mut tried: Vec<Strategy> = vec![];
     let mut best: Option<(usize, FitResult, Option<String>, String)> = None;
     let mut first_err = None;
     let mut tt2 = None;
-    // with --fmax: keep trying strategies until one meets it (best fmax kept meanwhile)
-    let mut met = false;
     let mut best_key: Option<Rank> = None;
     // one strategy's netlist passes and fit, as a pure function of the strategy (spec F9.11):
     // the driver below keeps the sequential decisions and fits the next strategies of the queue
@@ -559,7 +624,8 @@ fn search_in_order(
                     c.storage,
                     c.is_output,
                     c.data.0.len(),
-                    c.data.complement().0.len(),
+                    // (bounded: an unbounded complement of a wide XOR network took minutes here)
+                    c.data.complement_within(4096).map_or("?".to_string(), |x| x.0.len().to_string()),
                     c.inputs().len(),
                     c.ce.is_some(),
                     c.ar.is_some(),
@@ -576,7 +642,7 @@ fn search_in_order(
         sopts.rescue = rescue;
         // the goals that rank by macrocells first (area, the default, and density): the fewest
         // macrocells in each fit too (Options::density); speed keeps the vendor's order
-        sopts.density |= targets.goal != Goal::Speed;
+        sopts.density = true;
         sopts.share_helpers |= share;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
@@ -609,12 +675,13 @@ fn search_in_order(
     // (given up after this many rescues in a row that fit nothing: each costs a whole failing
     // fit, six of them 13 s on a 60-bit accumulator for no result; `docs/plan/structural.md` E4b)
     const RESCUE_MISSES: usize = 3;
+    // seconds a search without any fit may run (see the fit-time check below)
+    const NO_FIT_TIME: u64 = 60;
     let mut rescue_misses = 0;
     while let Some(st) = queue.pop_front().or_else(|| {
-        let scanning = scan_all || wants_timing;
-        // the scanning goals: when everything is fitted, the best strategy unpacked once more
-        // (the plain strategies were, but the best may be a capacity or dense-design one)
-        if scanning && !unpacked_best_tried {
+        // when everything is fitted, the best strategy unpacked once more (the plain strategies
+        // were, but the best may be a capacity or dense-design one)
+        if !unpacked_best_tried {
             unpacked_best_tried = true;
             let u =
                 best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b }).filter(|a| !tried.contains(a));
@@ -622,7 +689,7 @@ fn search_in_order(
                 return u;
             }
         }
-        if scanning && !rescue_started {
+        if !rescue_started {
             rescue_started = true;
             capacity_failed.sort_by_key(|(order, _)| !order);
             let mut again = capacity_failed.iter().map(|(_, s)| Strategy { rescue: true, ..*s });
@@ -637,28 +704,11 @@ fn search_in_order(
         }
         let si = tried.len();
         tried.push(st);
-        let was_pending = capacity_pending.contains(&st);
-        capacity_pending.retain(|c| *c != st);
         let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, order, .. } = st;
-        if best.is_some()
-            && !scan_all
-            && (!wants_timing || (met && targets.goal == Goal::Area))
-            && !running_alt.contains(&st)
-            && !was_pending
-        {
-            let unpacked = best_st.filter(|b| packable && b.pack_inputs).map(|b| Strategy { pack_inputs: false, ..b });
-            let alts: Vec<Strategy> = improve.take().into_iter().chain(unpacked).filter(|a| !tried.contains(a)).collect();
-            if !wants_timing && running_alt.is_empty() && !alts.is_empty() {
-                // a few more fits with the alternatives, then stop
-                queue.clear();
-                queue.extend(alts.iter().copied());
-                running_alt = alts;
-                tried.pop();
-                continue;
-            }
-            break;
-        }
-        if si > 0 && t0.elapsed().as_secs() >= so.fit_time {
+        // the fit time ends the scan once there is a fit; without one the search goes on, up to
+        // NO_FIT_TIME (a design that only a late strategy fits)
+        let elapsed = t0.elapsed().as_secs();
+        if si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME)) {
             warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
             break;
         }
@@ -694,10 +744,11 @@ fn search_in_order(
                 // timing first (F8.7): a fit that meets the targets beats one that does not, even
                 // with more macrocells (e.g. one logic level wider instead of two); of fits that
                 // all miss, the one that misses by less; then the goal's order ([`rank`])
-                let k = rank(&r, so)?;
+                let m = measure(&r, so)?;
+                points.push((m.macrocells, m.delay_ns));
+                let k = m.rank;
                 if best_key.map_or(true, |b| k > b) {
                     best_key = Some(k);
-                    met = k.0;
                     best = Some((used, r, t, desc));
                     best_st = Some(st);
                 }
@@ -721,7 +772,6 @@ fn search_in_order(
                     for c in capacity.iter().rev() {
                         queue.push_front(*c);
                     }
-                    capacity_pending = capacity.iter().copied().filter(|c| !tried.contains(c)).collect();
                 }
                 first_err.get_or_insert(format!(
                     "fit failed: {e} ({n_cells} cells, {n_buried} of them buried, {n_pins_in} inputs; {} macrocells)",
@@ -735,7 +785,7 @@ fn search_in_order(
         tt2 = best_tt2;
     }
     let fmax_mhz = timing_of(&result, &so.grade)?.fmax_mhz;
-    Ok(Found { result, tt2, strategy, warnings, rank: best_key.expect("ranked with the fit"), macrocells, fmax_mhz })
+    Ok(Found { result, tt2, strategy, warnings, rank: best_key.expect("ranked with the fit"), macrocells, fmax_mhz, front: pareto(points) })
 }
 
 /// The vendor fitter command line equivalent to `opts` for `<top>.tt2` (oracle runs).
@@ -849,21 +899,44 @@ pub fn macrocells_used(r: &FitResult) -> usize {
 mod ranking_tests {
     use super::*;
 
+    fn key(goal: Goal, met: bool, short: f64, mcs: usize, mhz: f64) -> Rank {
+        fit_key(goal, met, short, mcs, 1000.0 / mhz)
+    }
+
     /// A missed target ranks fits by how close they come (2026-11-26): the 10-bit registered
     /// compare's candidates on the ATF1502AS, asked for 55 MHz (all miss).
     #[test]
     fn missed_targets_rank_by_shortfall() {
         let short = |f: f64| (55.0 - f) / 55.0;
-        let small_slow = fit_key(Goal::Area, false, short(41.7), 26, 41.7);
-        let big_fast = fit_key(Goal::Area, false, short(52.6), 31, 52.6);
-        assert!(big_fast > small_slow);
+        assert!(key(Goal::Area, false, short(52.6), 31, 52.6) > key(Goal::Area, false, short(41.7), 26, 41.7));
         // met beats missed, whatever the size
-        assert!(fit_key(Goal::Area, true, 0.0, 31, 52.6) > fit_key(Goal::Area, false, 0.01, 10, 54.0));
-        // without a target (or with all met): the goal decides, as before
-        assert!(fit_key(Goal::Area, true, 0.0, 27, 41.7) > fit_key(Goal::Area, true, 0.0, 31, 52.6));
-        assert!(fit_key(Goal::Speed, true, 0.0, 31, 52.6) > fit_key(Goal::Speed, true, 0.0, 27, 41.7));
-        // the density goal ranks as area does (it differs in how many strategies it fits)
-        assert!(fit_key(Goal::Density, true, 0.0, 98, 32.3) > fit_key(Goal::Density, true, 0.0, 118, 32.3));
-        assert_eq!(fit_key(Goal::Density, true, 0.0, 27, 41.7), fit_key(Goal::Area, true, 0.0, 27, 41.7));
+        assert!(key(Goal::Area, true, 0.0, 31, 52.6) > key(Goal::Area, false, 0.01, 10, 54.0));
+    }
+
+    /// The goals' exchange rates (2026-12-02, spec F8.7), on fits the RTL tests produced.
+    #[test]
+    fn goals_trade_macrocells_and_delay() {
+        // a 16-bit accumulator: 40 macrocells at 12.7 MHz or 41 at 21.3: one macrocell is not
+        // worth 40 % of the speed, even for density
+        for g in [Goal::Density, Goal::Area, Goal::Speed] {
+            assert!(key(g, true, 0.0, 41, 21.3) > key(g, true, 0.0, 40, 12.7), "{g:?}");
+        }
+        // a 16-bit compare: 41 at 38.5 MHz or 43 at 55.6: density keeps the smaller, area and
+        // speed take the faster
+        assert!(key(Goal::Density, true, 0.0, 41, 38.5) > key(Goal::Density, true, 0.0, 43, 55.6));
+        assert!(key(Goal::Area, true, 0.0, 43, 55.6) > key(Goal::Area, true, 0.0, 41, 38.5));
+        assert!(key(Goal::Speed, true, 0.0, 43, 55.6) > key(Goal::Speed, true, 0.0, 41, 38.5));
+        // an 8-bit accumulator: 19 at 32.3 MHz or 33 at 43.5: only speed pays 74 % for 35 %
+        assert!(key(Goal::Area, true, 0.0, 19, 32.3) > key(Goal::Area, true, 0.0, 33, 43.5));
+        assert!(key(Goal::Speed, true, 0.0, 33, 43.5) > key(Goal::Speed, true, 0.0, 19, 32.3));
+        // equal delay: fewer macrocells, for every goal
+        for g in [Goal::Density, Goal::Area, Goal::Speed] {
+            assert!(key(g, true, 0.0, 16, 100.0) > key(g, true, 0.0, 17, 100.0), "{g:?}");
+        }
+    }
+
+    #[test]
+    fn pareto_front() {
+        assert_eq!(pareto(vec![(41, 47.0), (40, 78.7), (44, 47.0), (52, 30.0), (45, 50.0)]), vec![(40, 78.7), (41, 47.0), (52, 30.0)]);
     }
 }

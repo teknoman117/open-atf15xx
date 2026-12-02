@@ -60,9 +60,9 @@ pub struct Common {
     /// Product terms per cell (its macrocell and cascade helpers, at most 30) when inlining or splitting logic
     #[arg(long, default_value_t = 10)]
     max_products: usize,
-    /// Seconds after which no further fitting strategy is started (default 120; 25 for the
-    /// scanning goals, `--optimize density` and `speed`, which matched their full scan on every
-    /// benchmark design)
+    /// Seconds after which no further fitting strategy is started once there is a fit (default
+    /// 25: the full scan gave the same result on every test design; without a fit the search goes
+    /// on for up to 60 s)
     #[arg(long)]
     fit_time: Option<u64>,
     /// Required register-to-register frequency in MHz: strategies are tried until one meets it;
@@ -122,8 +122,6 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
             (k.to_string(), v.split(',').map(String::from).collect())
         })
         .collect();
-    use atf15xx_yosys::constraints::Goal;
-    let goal = c.optimize.unwrap_or(cons.timing.goal);
     let chain = atf15xx_fit::capacity::MAX_CHAIN_PTS;
     if !(2..=chain).contains(&c.max_products) {
         return Err(format!("--max-products {}: must be 2 to {chain} (the longest cascade chain)", c.max_products));
@@ -135,10 +133,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
         fit_options,
         max_products: c.max_products,
         max_products_given: c.max_products != 10,
-        fit_time: c.fit_time.unwrap_or(match goal {
-            Goal::Density | Goal::Speed => 25,
-            Goal::Area => 120,
-        }),
+        fit_time: c.fit_time.unwrap_or(25),
         toggles: !c.no_toggles,
         emit_tt2: c.emit_tt2,
         svf: !c.no_svf,

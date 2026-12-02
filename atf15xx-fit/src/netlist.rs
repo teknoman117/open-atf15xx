@@ -642,13 +642,34 @@ impl Design {
                 self.cells[i].node = Some(0);
                 continue;
             }
-            let (f, fnot) = {
+            // each polarity only where a reader (a cell or a foldback product) reads it, and the
+            // complement within a bound: a node whose complement passes it could not be inlined
+            // anyway (the readers' covers would explode, below), and computing it took a minute
+            // on a 16-bit equality after an XOR network (`crc16`, 2026-12-02)
+            const COMPLEMENT_CUBES: usize = 16_384;
+            let reads = |pos: bool| {
+                let hit = |x: &Sop| x.0.iter().any(|p| p.iter().any(|(g, v)| *g == s && *v == pos));
+                self.cells.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && [Some(&o.data), o.clk.as_ref(), o.ce.as_ref(), o.ar.as_ref(), o.ap.as_ref(), o.oe.as_ref()]
+                            .into_iter()
+                            .flatten()
+                            .any(hit)
+                }) || self.folds.values().any(|p| p.iter().any(|(g, v)| *g == s && *v == pos))
+            };
+            let polarities = {
                 let c = &self.cells[i];
+                let other = |need: bool| if need { c.data.complement_within(COMPLEMENT_CUBES) } else { Some(Sop::zero()) };
+                let given = |need: bool| if need { c.data.minimize() } else { Sop::zero() };
                 if c.active_low {
-                    (c.data.complement(), c.data.minimize())
+                    other(reads(true)).map(|f| (f, given(reads(false))))
                 } else {
-                    (c.data.minimize(), c.data.complement())
+                    other(reads(false)).map(|fnot| (given(reads(true)), fnot))
                 }
+            };
+            let Some((f, fnot)) = polarities else {
+                self.cells[i].node = Some(0);
+                continue;
             };
             // nor when the readers' covers would explode (an XOR tree: 2^(n-1) products): no
             // macrocell with its cascades holds more than ~80 products, so such a collapse can

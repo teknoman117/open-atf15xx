@@ -41,8 +41,8 @@ build it as above, or use the Docker image (below), which has all of them.
   * `-c FILE.acf`: constraints (pins, timing targets, fitter options); pins can also be given as
     `(* LOC = "43" *)` port attributes
   * `--fmax MHZ`: register-to-register target
-  * `--optimize area|speed|density`: fewest macrocells quickly (default), highest fmax, or fewest
-    macrocells from every strategy
+  * `--optimize area|speed|density`: balanced (default), the fastest fit worth its macrocells,
+    or the fewest macrocells; the build lists the trade-offs it saw
   * writes `OUT/<top>.jed`, `.svf`, the fit report `.fit`, `.pin`, `.pins.json`, `.map.json`,
     `.timing.rpt` and `.fitted.v` (post-fit simulation model)
 * `atf15xx-tool program JED --part PART`: erase, program and verify over JTAG

@@ -28,13 +28,16 @@ constraints) and `09-yosys-integration.md` (F9). Work log: `docs/worklog/05-veri
   * `--pin NAME=PIN`: pin of one port bit, e.g. `q[3]=8` (repeatable)
   * `--option KEY=VALUE`: any vendor fitter strategy, e.g. `jtag=off`, `logic_doubling=on` (repeatable)
   * `--fmax MHZ`: register-to-register target
-  * `--optimize area|speed|density`
-    * `area`: fewest macrocells that meet the targets, quickly (default)
-    * `speed`: highest fmax, then fewest macrocells (more strategies: wider sums, fewer levels)
-    * `density`: fewest macrocells from every strategy within the fit time
+  * `--optimize area|speed|density`: how much delay a macrocell is worth (spec F8.7); every
+    goal fits the same strategies and keeps the fit with the lowest `macrocells × delay^e`
+    * `area` (default, e = 0.5): balanced; a faster fit is taken when it costs few macrocells
+    * `speed` (e = 2): the fastest fit that is worth its macrocells
+    * `density` (e = 0.1): the fewest macrocells, unless one more buys much speed
+    * the build lists the trade-offs it saw (macrocells / longest delay); `--fmax` asks for one
+      by its speed
   * `--grade -7|-10|-15|-20|-25`: speed grade for timing (default `-10`)
-  * `--fit-time S`: no further strategy is started after S seconds (default 120; 25 for `speed`
-    and `density`)
+  * `--fit-time S`: no further strategy is started after S seconds once there is a fit
+    (default 25; without a fit the search goes on for up to 60 s)
   * `--map auto|none|words|abc-lut4|abc-lut6|abc-lut8|abc-gates|abc-sop`: logic mapping (spec F9.9)
     * `auto` (default): the gate (`none`) and word-level (`words`) mappings, each fitted, the best
       kept; for `speed` and `density` also `abc-lut4` and `abc-lut6`; for `area` those two only

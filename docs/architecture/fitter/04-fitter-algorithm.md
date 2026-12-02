@@ -272,8 +272,9 @@ non-identical 1508 output (**open**).
   delay 2·tSEXP instead of tUIM + tLAD). Foldback expanders go on free macrocells, or (with
   `logic_doubling`, `Options::density`, or when none is free) on a macrocell with logic whose PT1
   product is moved to a free PT.
-* **Fewest macrocells** (`Options::density`, ours, 2026-11-29; set by the strategy search for the
-  goals that rank by macrocells first, `area` (the default) and `density`, not for `speed`):
+* **Fewest macrocells** (`Options::density`, ours, 2026-11-29; set by the strategy search for
+  every goal since 2026-12-02: it changes no path delay, and the speed goal without it returned
+  fits with a foldback on a macrocell of its own, 76 in the 121 test runs):
   foldback expanders on logic before free macrocells (above), and with `logic_doubling` allowed
   every eligible register paired with a host, not only when macrocells run short. The vendor's
   own fits do both where ours did not: it hosts `counter16`'s foldback on a register's macrocell

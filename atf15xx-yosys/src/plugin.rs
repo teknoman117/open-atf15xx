@@ -261,10 +261,7 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
                 })
                 .collect(),
             goal: given_goal,
-            fit_time: match goal {
-                Goal::Density | Goal::Speed => 25,
-                Goal::Area => 120,
-            },
+            fit_time: 25,
             constraints: cons,
             ..FlowOptions::default()
         };

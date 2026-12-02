@@ -252,13 +252,34 @@ strategy loop, the cell orders, the wide-compare piece forms (F9.12) and the map
    by area: a 10-bit registered compare on the ATF1502AS asked for 55 MHz got 26 MCs at 41.7 MHz
    although a 31-MC, 52.6 MHz fit was among the candidates (asked for 50 MHz it got that one); now
    it gets 52.6 MHz. Unit test `missed_targets_rank_by_shortfall`.
-3. Among fits that meet the targets (or without targets): `optimize area` takes the fewest
-   macrocells, then the highest fmax, and stops at the first strategy that meets the targets.
-   `optimize speed` takes the highest fmax, then the fewest macrocells, and scans every
-   strategy (shuffled cell orders included since 2026-11-27, and wider sums up to the 30-term
-   chain) within the fit time. `optimize density` (2026-11-27) takes the fewest macrocells, then
-   the highest fmax, from every strategy within the fit time, the same scan as `speed`: the
-   maximum-density mode, where `area` is the quick one (first fit plus one alternative).
+3. Among fits that meet the targets (or without targets), the goal's **cost** decides (since
+   2026-12-02; `search::fit_key`, `delay_exponent`, `delay_ns`): `cost = macrocells × delay^e`,
+   the lower the better, then the fewer macrocells.
+   * *delay* is the longer of the register-to-register period and the longest pin-to-pin delay
+     (tPD); for a design with neither, its longest input setup path; 1 ns without any timed path.
+   * `e` is the goal's exchange rate between macrocells and delay:
+
+     | goal | e | one way to read it |
+     |---|---|---|
+     | `optimize density` | 0.1 | 1 % fewer macrocells is worth up to 10 % more delay |
+     | `optimize area` (the default) | 0.5 | 1 % fewer macrocells is worth up to 2 % more delay |
+     | `optimize speed` | 2 | 1 % less delay is worth up to 2 % more macrocells |
+
+   * At equal delay every goal takes the fewer macrocells, so no goal returns a fit that
+     another goal's fit beats in both (before, the speed goal did in 20 of 121 test runs).
+   * Every goal fits the same strategies (F10.2), all of them within the fit time: the goals
+     differ only in `e`. Before 2026-12-02 the ranks were lexicographic (area and density:
+     macrocells, then fmax; speed: fmax, then macrocells) and the area goal stopped at its first
+     fit: density took one macrocell for any slowdown (a 16-bit accumulator: 40 macrocells at
+     12.7 MHz instead of 41 at 21.3), speed any number for any gain.
+   * The build reports the trade-offs it saw (the fits no other fit beats in both macrocells
+     and delay): `trade-offs seen (macrocells / longest delay; kept: 41 macrocells): 40
+     macrocells / 78.7 ns, 41 macrocells / 47.0 ns, …`. `--fmax` (or the other targets) asks for
+     a point by its speed.
+   * Unit tests `goals_trade_macrocells_and_delay`, `pareto_front`. Measured on the 143 RTL
+     test runs against the lexicographic ranks (log 05, 2026-12-02): area +73 macrocells (4087 →
+     4160) for +14 % fmax (geometric mean; the mixed designs +22 %); density +6 macrocells for
+     +2 %; speed −157 macrocells at the same fmax (the dominated fits gone).
    *Macrocells* here and in the flow's summary line are `search::macrocells_used`: those that
    hold a cell or have a product term on, so cascade helpers and foldback expanders on otherwise
    free macrocells count (2026-11-29). Before, only the macrocells holding a cell were counted:

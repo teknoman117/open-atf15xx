@@ -175,6 +175,13 @@ pub fn finish(d: &mut Design, vcollapse: bool, special_foldback: bool, fold_one_
             eprintln!("strategy {si}: vendor-style collapse: {:.2} s", tv.elapsed().as_secs_f64());
         }
         log.push("vendor-style node collapse".into());
+    } else if special_foldback {
+        // without the collapse: the shared nodes that feed control functions (a common enable
+        // or reset term) as foldback signals, where their complement is a product
+        let nf = d.nodes_to_foldbacks_with(4, fold_one_level);
+        if nf > 0 {
+            log.push(format!("{nf} nodes as foldback signals"));
+        }
     }
     let tq = std::time::Instant::now();
     d.absorb_output_registers();

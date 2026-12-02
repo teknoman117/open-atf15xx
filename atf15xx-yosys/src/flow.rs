@@ -126,7 +126,7 @@ impl Default for FlowOptions {
             fit_options: vec![],
             max_products: 10,
             max_products_given: false,
-            fit_time: 120,
+            fit_time: 25,
             toggles: true,
             emit_tt2: false,
             svf: true,
@@ -438,9 +438,21 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
     }
     let kept = best(&found).map(|j| (jobs[j].0, j));
     let Some((k, j)) = kept else { return Err(Unfitted { notes, errors: errs }) };
+    // the trade-offs every candidate's search saw (spec F8.7)
+    let front = atf15xx_fit::search::pareto(found.iter().flatten().flat_map(|f| f.front.iter().copied()).collect());
     let f = std::mem::replace(&mut found[j], Err(String::new())).expect("fitted");
     let p = meta[j].take().expect("prepared");
+    let kept_point = f.rank.3;
     let mut outputs = render(p, f, o, cmdline).map_err(|e| Unfitted { notes: notes.clone(), errors: vec![e] })?;
+    if front.len() > 1 {
+        // (the delay is the longer of the register-to-register period and tPD, spec F8.7)
+        let list: Vec<String> = front.iter().map(|&(m, d)| format!("{m} macrocells / {d:.1} ns")).collect();
+        outputs.warnings.push(format!(
+            "trade-offs seen (macrocells / longest delay; kept: {} macrocells): {}; --optimize density | area | speed chooses among them, --fmax asks for a speed",
+            -kept_point as usize,
+            list.join(", ")
+        ));
+    }
     if jobs[j].2 > 1 {
         outputs.warnings.push(format!("wide compares built as {:?} (of {} forms fitted)", jobs[j].1.expect("a form"), jobs[j].2));
     }

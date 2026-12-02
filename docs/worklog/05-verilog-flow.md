@@ -202,6 +202,41 @@ is green.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step A; the user: "come up
+  with a metric", judge on mixed designs) — **One scan for every goal, ranked by a cost of
+  macrocells and delay** (spec F8.7, F10.2, F10.6).
+  * Eleven mixed designs added to `tests/rtl` (`MIXED` in its Makefile: a UART transmitter and
+    receiver, a timer, PWM, an ALU slice, FIFO control, an oscillator, a stepper controller, a
+    CRC, a display clock, a quadrature decoder), 22 runs; baseline of all 143 runs first.
+  * The rank: `cost = macrocells × delay^e`, e = 0.1 (density), 0.5 (area), 2 (speed); the delay
+    is the longer of the register-to-register period and tPD. Every goal fits every strategy
+    within the fit time (25 s once there is a fit, 60 s without one) and reports the trade-offs
+    it saw. `Options::density` (foldbacks hosted on logic, the hosting repair) for every goal.
+    The capacity strategies and three plain strategies with control terms as foldbacks run in
+    every scan.
+  * Measured (dev image; `.scratch/compare.py base a5`): area 4087 → 4158 macrocells, fmax
+    48.2 → 55.0 MHz geometric mean (mixed designs 38.0 → 46.5: +22 % for +10 macrocells of 941);
+    density 4003 → 4008, 49.6 → 50.7 MHz; speed 4364 → 4207 macrocells at the same fmax (50 runs
+    better: the fits another goal dominated are gone). The three runs that look worse (`parity`
+    ×3 area, +1 macrocell; `mix` on the 1502, period 10 → 11 ns) shorten their pin-to-pin delay
+    (29 → 21 ns, 21 → 13 ns): trades by the metric.
+  * Against the vendor on the same netlists, all three goals: no run worse (area: ours smaller
+    on 47, equal on 60, larger on none; 2477 against 2706 macrocells).
+  * Time for the 143 runs, 8 at a time: area 83 → 118 s (it scans now), density 97 → 153 s,
+    speed 97 → 150 s.
+  * Found on the way: (1) the vendor-style collapse computed a node's complement before knowing
+    it was needed and without a bound: 65 s on `crc16` (a 16-bit equality after an XOR network);
+    now only the polarities read, the complement within 16,384 cubes (else the node is kept): 5 s,
+    no result changed. (2) `ATF15XX_FLOW_DEBUG` printed every cell's complement size unbounded
+    and stalled the search on such designs; bounded. (3) The vendor fitted our `crc16` netlist in
+    48 macrocells at 55.6 MHz with the shared enable `rst | en` as a foldback, ours took 49: the
+    foldback-signal conversion only ran with the vendor-style collapse; it now also runs without
+    it (`passes::finish`).
+  * Correction to the plan's finding "a larger part gives a worse fit": the cause is not the
+    capacity strategies but the package: on the ATF1508AS-TQFP100 only 10 of a block's 16
+    macrocells have a pin (never more than two in a row), so cascade helpers cannot sit on input
+    registers' macrocells as on the ATF1504AS-TQFP100 (every macrocell a pin). Step E.
+
 * **2026-12-01** (branch `fitter-arch`) — **The front end prepares, the fitter decides** (spec
   F10.1; log 02 has the details). `flow::fit_netlists` lowers each mapping's netlist in its
   forms, prepares each candidate (`prepare`: import, power-up check, options, constraints, pins,

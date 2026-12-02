@@ -52,17 +52,20 @@ render the kept fit (outputs) ◄───────────────�
    toggles, foldback signals, input-register packing, rescue, the cut mapper, shared helpers):
    * dense designs (more cells than macrocells) first the vendor-style collapse;
    * the plain strategies (7), then the same with shuffled orders (8 seeds × 3);
-   * with timing targets or a scanning goal also wider sums, unpacked input registers and the cut
-     mapper's strategies;
+   * wider sums, unpacked input registers and the cut mapper's strategies;
+   * the capacity strategies (below) and three plain strategies with control terms as foldback
+     signals (a shared enable or reset term costs a product term per block instead of a
+     macrocell and a logic level);
    * after the first failure for capacity, the capacity strategies (foldback signals, D instead of
-     T flip-flops, the cut mapper), all of them fitted;
-   * the scanning goals (`density`, `speed`) also re-fit the strategies that failed for capacity
-     with the rescue (`Options::rescue`) and the best strategy unpacked.
+     T flip-flops, the cut mapper), put first;
+   * at the end the strategies that failed for capacity again with the rescue
+     (`Options::rescue`), and the best strategy with its input registers unpacked.
 
-   The area goal stops after the first fit and its alternatives (the vendor-style collapse, the
-   same strategy unpacked); `density` fits every strategy within the fit time; with timing
-   targets the search goes on until they are met. Per strategy: the netlist passes (F10.3), then
-   `fit::fit_design` (F10.4).
+   Every goal fits every strategy of the queue within the fit time (`--fit-time`, 25 s: it ends
+   the scan once there is a fit; without one the search goes on for up to 60 s); the goals differ
+   only in the rank that picks the fit (F10.6). Per strategy: the netlist passes (F10.3), then
+   `fit::fit_design` (F10.4). (Until 2026-12-02 the area goal stopped after its first fit and two
+   alternatives, and only `density` and `speed` scanned.)
 
 ## F10.3 The netlist passes (Verilog flow)
 
@@ -78,7 +81,7 @@ In this order (`search::search`, `passes`; the cache key of passes 2–7 is `pas
 | 6 | latch resets recovered; dead cells removed | `opt::recover_latch_resets` | F7.4 |
 | 7 | sums over the product limit split into buried OR nodes | `opt::split_large` | F4.3 |
 | — | (with `--emit-tt2`: the netlist rendered as `.tt2`, the vendor fitter's input) | `tt2out::write` | F3 |
-| 8 | vendor-style collapse (strategies with `vcollapse`): nodes that feed control functions kept, with foldback signals made foldbacks first | `Design::collapse_comb_nodes`, `Design::nodes_to_foldbacks_with` | F4.2, F4.6a |
+| 8 | vendor-style collapse (strategies with `vcollapse`): nodes that feed control functions kept, with foldback signals made foldbacks first; without the collapse (strategies with foldback signals only) the shared control nodes whose complement is a product become foldbacks | `Design::collapse_comb_nodes`, `Design::nodes_to_foldbacks_with` | F4.2, F4.6a |
 | 9 | output registers absorbed into their pins' cells | `Design::absorb_output_registers` | F4.2 |
 | 10 | special functions legalised (foldback or helper node) | `Design::legalize_special_functions_with` | F4.2 |
 | 11 | the placement order of the strategy; its shuffle (seed); output pins spread by fan-in (spread) | `order::*`, `search::spread_pins` | F9.13, F4.5 |
@@ -134,11 +137,13 @@ nodes; logic doubling on; outputs spread; a sum too wide or too long built from 
 ## F10.6 One ranking
 
 `search::rank` (F8.7): meeting the timing targets first; of fits that all miss them, the one that
-misses by less; then fewer macrocells and a higher fmax (area, density) or a higher fmax and
-fewer macrocells (speed) (`search::fit_key`). It decides between the strategies of a search,
-between the placement orders and between the front end's candidates (`search::best`, the first
-best on a tie). Macrocells are counted with their cascade helpers and foldback-only macrocells
-(`search::macrocells_used`, F8.7).
+misses by less; then the lower cost `macrocells × delay^e` (`fit_key`; `e` = 0.1 for density, 0.5
+for area, 2 for speed; the delay is the longer of the register-to-register period and tPD); then
+fewer macrocells. It decides between the strategies of a search, between the placement orders
+and between the front end's candidates (`search::best`, the first best on a tie). Macrocells are
+counted with their cascade helpers and foldback-only macrocells (`search::macrocells_used`,
+F8.7). The search also returns the trade-offs it saw (`Found::front`, `search::pareto`), which
+the build prints.
 
 ## F10.7 Audit of 2026-12-01
 
