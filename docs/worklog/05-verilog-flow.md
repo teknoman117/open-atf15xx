@@ -202,6 +202,31 @@ is green.
 
 ## Journal
 
+* **2026-12-01** (branch `tests-rtl`; the user: the common test corpus designs "should be under
+  tests/rtl" rather than script-generated, and "use makefiles for describing their build") —
+  **The RTL test corpora as files with Makefiles.** `tests/rtl/corpus/` holds the 15 end-to-end
+  designs and their constraints files (from `atf15xx-yosys/tests/designs/`); `tests/rtl/bench/` the
+  44 benchmark designs, generated once by the retired `tools/flow/structures.py` (the 31 used in
+  every measurement so far byte-identical, plus the 13 routing-stress `rnd*`). Each corpus's
+  `Makefile` lists its designs, parts (the former `.parts` files) and constraints;
+  `tests/rtl/rules.mk` builds every design on its parts (`atf15xx-tool build`, a design that
+  does not fit is a recorded result) and checks it (`tools/sim/equiv.py`), and
+  `tools/flow/rtl_summary.py` writes the table (`results.md`/`.json`) and each run's
+  `build.json` (`coverage.py --flow`). `tools/flow/corpus.py` is retired; `run_tests.sh` builds
+  its two fixtures with `atf15xx-tool` directly (the `counter64` fixture with the corpus's
+  constraints file, which `corpus.py` had applied by name). Checked (dev image, pinned Yosys
+  0.71):
+  ```
+  make -C tests/rtl/corpus -j6 check
+  make -C tests/rtl/bench -j4 build
+  make -C tests/rtl/bench -j4 build GOAL=density
+  ```
+  the corpus table equals the last `corpus.py` run's in all 40 rows (`latchsr` ×3 still a formal
+  ERROR, log 04, so `make check` exits non-zero); the 120 benchmark builds shared with the last
+  measurement give the same JEDs past the header line (the Makefiles stamp a fixed date); the
+  `rnd*` designs: 46 builds, all fit but `add20`'s on the ATF1504AS as before. Host:
+  `run_tests.sh 60` ok on all its runnable checks.
+
 * **2026-12-01** (branch `order-indep`, third round; the user: "do the helper and foldback
   sharing placement first") — **Foldback hosting repair (spec F4.6a): the last two back.**
   Diagnosis (`atf15xx-sim equations`, macrocells with product terms and no cell): `acc16`'s gate
@@ -752,9 +777,10 @@ Gaps for production use:
 
 ## Artifacts
 
-* `atf15xx-yosys/`: crate, `data/synth_atf15xx.ys`, `tests/designs/*.v|.acf|.parts`
+* `atf15xx-yosys/`: crate, `data/synth_atf15xx.ys`
+* `tests/rtl/`: the RTL test corpora (`corpus/`, `bench/`), each described by a `Makefile`
 * `docker/yosys/`: pinned Yosys v0.71 image
-* `tools/flow/`: `corpus.py`, `experiment.py`, `vendor_oracle.sh`
+* `tools/flow/`: `rtl_summary.py` (the corpora's tables), `experiment.py`
 * `.scratch/flow/`: corpus runs (`corpus/results.md`), experiments, spi checks, Xilinx designs
   (`xil/`)
 * Fitter changes in `atf15xx-fit/src/fit.rs`:

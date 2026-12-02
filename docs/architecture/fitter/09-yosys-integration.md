@@ -123,7 +123,7 @@ Benefits, roughly by value:
    fit (the plugin and the CLI share it): the strategy search re-maps after capacity failures
    (the cut mapper's capacity strategies, F4.2a; `fallback_modes`), and the placement side of a
    UIM overflow is the pin search and the UIM repair (F4.5 rule 5 and the repair after F4.5's
-   list), which fitted every routing failure of the stress family `structures.py --only rnd`
+   list), which fitted every routing failure of the stress family `tests/rtl/bench/rnd*.v`
    (log 02). Not done, for want of a design that needs it: choosing a different mapping for a
    block whose routing still fails (duplicate a node per block, F9.4 item 3).
 4. **Yosys's own engines on demand**: SAT/`equiv_*` to prove a local rewrite correct before using
@@ -498,7 +498,7 @@ on a tie); designs without wide compares take the single path unchanged (corpus 
 | 26 / 30 bits, ATF1508AS-TQFP100 | 87 / 101 MCs | 71 / 81 MCs (flat) |
 | 34 / 38 bits, ATF1508AS-TQFP100 | does not fit | 112 / 127 MCs (XOR4) |
 
-Regression design: `atf15xx-yosys/tests/designs/cmpwide.v` (20 bits, both TQFP100 parts, 54 MCs,
+Regression design: `tests/rtl/corpus/cmpwide.v` (20 bits, both TQFP100 parts, 54 MCs,
 PROVEN). fmax is lower than the flat cover's where that fitted (two logic levels: 35–43 MHz vs
 38–55 MHz); a timing target (`fmax` / `--fmax`) makes `better` prefer the faster fit.
 

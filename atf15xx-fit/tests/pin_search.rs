@@ -1,7 +1,7 @@
 //! The pin search (spec F4.5 rule 5 "pin search"): on the ATF1504AS an input pad reaches only 2
 //! of a block's 40 UIM multiplexers, so whether a block's inputs route depends on the input pins
 //! taken together. The two netlists in `tests/routing/` are routing-stress designs of
-//! `tools/flow/structures.py --only rnd` (combinational sums of pseudo-random products over 48
+//! the benchmark (`tests/rtl/bench/rnd*.v`: combinational sums of pseudo-random products over 48
 //! and 44 inputs), as `atf15xx-tool build X.v -d ATF1504AS-TQFP100 --optimize density
 //! --emit-tt2` writes them; the vendor fits both (24 and 32 macrocells), and before the pin
 //! search ours failed both ("UIM routing failed"). `rnd48x12p6l4` needs the dedicated input pins

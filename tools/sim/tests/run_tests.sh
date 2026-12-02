@@ -23,10 +23,12 @@ mkdir -p $T
 X=${PLD_XILINX:-$HOME/Projects/pld/cpld/xilinx}
 [ -f $T/blink.v ] || cp "$X/xc9572xl-blink/blink.v" $T/blink.v
 C=$T/flow/counter64-ATF1508AS-PLCC84; BL=$T/flow/blink-ATF1508AS-PLCC84
-[ -f $C/counter64.jed ] || python3 tools/flow/corpus.py --stage build --out $T/flow \
-    --only counter64 --device ATF1508AS-PLCC84 --extra tools/sim/tests/counter64.v=ATF1508AS-PLCC84 >/dev/null
-[ -f $BL/blink.jed ] || python3 tools/flow/corpus.py --stage build --out $T/flow \
-    --only blink --device ATF1508AS-PLCC84 --extra $T/blink.v=ATF1508AS-PLCC84 >/dev/null
+TOOL=${CARGO_TARGET_DIR:-target}/release/atf15xx-tool
+# (counter64 with the corpus design's constraints: the JTAG pins as I/O)
+[ -f $C/counter64.jed ] || $TOOL build tools/sim/tests/counter64.v --top counter64 -d ATF1508AS-PLCC84 \
+    -c tests/rtl/corpus/counter64.acf --timestamp 'Mon Nov 24 10:00:00 2026' --emit-tt2 -o $C >/dev/null 2>&1
+[ -f $BL/blink.jed ] || $TOOL build $T/blink.v --top blink -d ATF1508AS-PLCC84 \
+    --timestamp 'Mon Nov 24 10:00:00 2026' --emit-tt2 -o $BL >/dev/null 2>&1
 [ -f $T/counter64_broken.jed ] || python3 tools/sim/tests/make_broken.py $C/counter64.jed --device P1508C84 --name top2 --map $C/counter64.map.json -o $T/counter64_broken.jed
 [ -f $T/blink_broken.jed ] || python3 tools/sim/tests/make_broken.py $BL/blink.jed --device P1508C84 --name counter26 --map $BL/blink.map.json -o $T/blink_broken.jed
 cp $C/counter64.map.json $T/counter64_broken.map.json; cp $BL/blink.map.json $T/blink_broken.map.json

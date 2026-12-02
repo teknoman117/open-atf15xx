@@ -126,8 +126,8 @@ The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf1
 
 | tool | what it does | run |
 |---|---|---|
-| `flow/corpus.py` | every `atf15xx-yosys/tests/designs/*.v` on 1502/1504/1508 (or `NAME.parts`), plus `--extra FILE.v=PART,...`: `atf15xx-tool build`, then `sim/equiv.py` (formal + simulation) against the source Verilog; table in `<out>/results.md` | pinned Yosys: `python3 tools/flow/corpus.py --stage build --out D`, then `python3 tools/flow/corpus.py --stage check --out D`; or `python3 tools/flow/corpus.py` (both, Yosys 0.33) |
-| `flow/structures.py` | parametric benchmark designs (registered compares, muxes, adders, accumulators, loadable counters, parity, decoders of several widths, and combinational routing stress `rnd`: sums of pseudo-random products over many inputs; each `NAME.v` + `NAME.parts`) for mapping, density and routing work (E5, `docs/plan/structural.md`; the pin search, spec F4.5) | `python3 tools/flow/structures.py OUT_DIR [--only cmp mux]` |
+| `../tests/rtl/` (Makefiles) | the RTL test corpora as files: `corpus/` (end-to-end designs, constraints, parts) and `bench/` (the parametric benchmark: registered compares, muxes, adders, accumulators, loadable counters, parity, decoders, routing stress `rnd`; E5, `docs/plan/structural.md`, the pin search F4.5); each `Makefile` lists the designs and their parts, `rules.mk` builds them with `atf15xx-tool build` and checks them with `sim/equiv.py`; usage in `tests/rtl/README.md` | `make -C tests/rtl/corpus -j4` |
+| `flow/rtl_summary.py` | the table of a corpus build (`OUT/results.md`, `results.json`, each run's `build.json`); run by the Makefiles at the end of `build` and `check` | (by `make`) |
 | `flow/experiment.py` | parameter study (Yosys `--map`, `--max-products`, toggle recovery): fit / macrocells per design | `python3 tools/flow/experiment.py` |
 
 ## Silicon (`tools/silicon/`, see its README)

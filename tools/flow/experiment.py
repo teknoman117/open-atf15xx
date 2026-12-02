@@ -1,7 +1,7 @@
 """Parameter study of the open flow: the Yosys logic mapping (--map), --max-products and toggle
 recovery, measured as fit success and macrocells used on every test design.
   python3 tools/flow/experiment.py [--parts P ...] [--out .scratch/flow/exp]
-Writes <out>/experiment.md. No equivalence checking (corpus.py does that for the defaults).
+Writes <out>/experiment.md. No equivalence checking (`make -C tests/rtl/corpus check` does that for the defaults).
 """
 import argparse, glob, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'sim'))
 from simlib import cargo_bin  # noqa: E402
-DESIGNS = os.path.join(ROOT, 'atf15xx-yosys', 'tests', 'designs')
+DESIGNS = os.path.join(ROOT, 'tests', 'rtl', 'corpus')
 
 
 def synth(flow, name, mode, out):
