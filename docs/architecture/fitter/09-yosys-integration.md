@@ -340,8 +340,9 @@ Yosys's techmap, named in `wordmap::UNSUPPORTED`. Corpus (34 builds, all PROVEN)
 
 **Both mappings, the better fit kept** (`--map auto`, the new default for the CLI and the
 plugin; corpus 579 → **559** macrocells, nothing worse, every fitting build PROVEN, the plugin
-fuse-identical to the CLI on all 34). Neither mapping wins everywhere, so both are fitted and `flow::better` keeps the
-better: the timing target first, then fewer macrocells, then fmax. The candidates are
+fuse-identical to the CLI on all 34). Neither mapping wins everywhere, so both are fitted and the better kept (since 2026-12-01 by
+the fitter: `search::search_all`, `search::best`, F10.6): the timing target first, then fewer
+macrocells, then fmax. The candidates are
 `flow::auto_modes(goal)` in both front ends: gates and words for `area`, and also ABC's LUT4 and
 LUT6 for `speed` and `density` (the plugin had only gates and words until 2026-11-29, when it also
 got `-optimize`; density builds plugin = CLI 39/39 since, where the LUT mappings win 10 of 39).
@@ -484,8 +485,8 @@ piece c a less-than `l_c` and an equality `e_c`, then `a < b = Σ_c l_c·Π_{d>c
 Neither wins everywhere (word mapping alone, 8–38-bit registered compares, MCs): flat pieces save
 a macrocell per bit and fit 20 bits on the ATF1504AS (XOR4 does not); XOR4 fits 38 bits on the
 ATF1508AS (flat pieces do not). So the flow lowers a netlist with wide compares in both forms,
-fits both (in parallel, each under the fit budget) and keeps the better (`flow::better`; the first
-on a tie); designs without wide compares take the single path unchanged (corpus byte-identical).
+fits both (in parallel, each under the fit budget) and keeps the better (the fitter's
+`search::rank`, F10.6; the first on a tie); designs without wide compares take the single path unchanged (corpus byte-identical).
 
 **Results** (full flow, both mappings, every fit PROVEN against its Verilog):
 

@@ -179,57 +179,31 @@ pub fn run(cmd: Cmd) -> Result<i32, String> {
         Cmd::FitJson { json, common } => (vec![(MapMode::None, json)], common),
     };
     let o = options(&common)?;
-    // each mapping fitted; the better fit kept (--map auto)
-    let mut best: Option<(MapMode, flow::Outputs)> = None;
-    let mut errs = vec![];
-    let mut notes = vec![];
-    // the mappings are fitted in parallel, then compared in order (deterministic)
-    use rayon::prelude::*;
-    let fit_all = |jsons: &[(MapMode, PathBuf)]| -> Vec<(MapMode, Result<flow::Outputs, String>)> {
+    // every mapping's netlist; the fitter searches them all and keeps the best (--map auto);
+    // when none fits, the goal's fallback mappings (flow::fallback_modes)
+    let read = |jsons: &[(MapMode, PathBuf)]| -> Result<Vec<(MapMode, atf15xx_yosys::ynet::Netlist)>, String> {
         jsons
-            .par_iter()
+            .iter()
             .map(|(mode, json)| {
-                let r = std::fs::read_to_string(json)
-                    .map_err(|e| format!("{}: {e}", json.display()))
-                    .and_then(|text| flow::fit_json(&text, &o, &cmdline));
-                (*mode, r)
+                let text = std::fs::read_to_string(json).map_err(|e| format!("{}: {e}", json.display()))?;
+                Ok((*mode, atf15xx_yosys::ynet::Netlist::from_json(&text)?))
             })
             .collect()
     };
-    let mut fits = fit_all(&jsons);
-    // every mapping failed: the goal's fallback mappings (flow::fallback_modes)
-    let mut n_modes = jsons.len();
-    if fits.iter().all(|(_, r)| r.is_err()) {
-        if let Some((files, goal)) = &fallback {
-            let modes = flow::fallback_modes(*goal);
-            if !modes.is_empty() {
-                let more = flow::synth_modes(files, common.top.as_deref(), &common.output, &common.yosys, common.init, &modes)?;
-                n_modes += more.len();
-                fits.extend(fit_all(&more));
-            }
+    let netlists = read(&jsons)?;
+    let fallback_runs = || -> Result<Vec<(MapMode, atf15xx_yosys::ynet::Netlist)>, String> {
+        let Some((files, goal)) = &fallback else { return Ok(vec![]) };
+        let modes = flow::fallback_modes(*goal);
+        if modes.is_empty() {
+            return Ok(vec![]);
         }
-    }
-    for (mode, fit) in fits {
-        match fit {
-            Ok(r) => {
-                notes.push(format!(
-                    "{mode:?}: {} macrocells{}",
-                    atf15xx_fit::search::macrocells_used(&r.result),
-                    r.fmax_mhz.map_or(String::new(), |f| format!(", fmax {f:.1} MHz"))
-                ));
-                if best.as_ref().map_or(true, |(_, b)| flow::better(b, &r)) {
-                    best = Some((mode, r));
-                }
-            }
-            Err(e) => {
-                notes.push(format!("{mode:?}: {e}"));
-                errs.push(e);
-            }
-        }
-    }
-    let Some((mode, mut out)) = best else { return Err(errs.join("; ")) };
+        read(&flow::synth_modes(files, common.top.as_deref(), &common.output, &common.yosys, common.init, &modes)?)
+    };
+    let fitted = flow::fit_mappings(&netlists, fallback_runs, &o, &cmdline).map_err(|u| u.to_string())?;
+    let n_modes = fitted.notes.len();
+    let mut out = fitted.outputs;
     if n_modes > 1 {
-        out.warnings.push(format!("mapping {mode:?} kept ({})", notes.join("; ")));
+        out.warnings.push(format!("mapping {:?} kept ({})", fitted.mode, fitted.notes.join("; ")));
     }
     for w in &out.warnings {
         eprintln!("warning: {w}");

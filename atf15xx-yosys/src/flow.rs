@@ -4,7 +4,7 @@ use crate::constraints::{Constraints, Goal};
 use crate::part::Part;
 use crate::yosys;
 use atf15xx_fit::fit::{FitResult, Options, Place};
-use atf15xx_fit::search::{fit_key, judge, macrocells_used, timing_of, SearchOptions};
+use atf15xx_fit::search::{judge, macrocells_used, timing_of, SearchOptions};
 use atf15xx_fit::{jed, report};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,23 +48,6 @@ pub enum MapMode {
     /// also `abc-lut4` and `abc-lut6`, for `area` those only when neither fits (spec F9.9;
     /// default).
     Auto,
-}
-
-/// Is fit `b` better than fit `a` (spec F8.7, F9.9)? The strategy search's ranking
-/// ([`fit_key`]) between the flow's alternatives (piece forms, mappings): meeting the timing
-/// targets first; if both miss them, the one that misses by less (see [`judge`]); then with
-/// the area goal fewer macrocells, then fmax; with the speed goal fmax, then macrocells.
-pub fn better(a: &Outputs, b: &Outputs) -> bool {
-    let key = |o: &Outputs| {
-        fit_key(
-            o.goal,
-            o.timing_met.unwrap_or(true),
-            o.timing_shortfall.unwrap_or(0.0),
-            macrocells_used(&o.result),
-            o.fmax_mhz.unwrap_or(f64::INFINITY),
-        )
-    };
-    key(b) > key(a)
 }
 
 /// The word-level synthesis script (spec F9.9).
@@ -322,55 +305,181 @@ pub struct Outputs {
 
 /// Netlist JSON → fitted design and outputs.
 pub fn fit_json(json_text: &str, o: &FlowOptions, cmdline: &str) -> Result<Outputs, String> {
-    fit_netlist(&crate::ynet::Netlist::from_json(json_text)?, o, cmdline)
+    let n = crate::ynet::Netlist::from_json(json_text)?;
+    fit_netlists(&[(MapMode::None, n)], o, cmdline).map(|f| f.outputs).map_err(|u| u.to_string())
 }
 
-/// [`fit_json`] from a typed netlist (a JSON file, or RTLIL through the Yosys plugin).
-pub fn fit_netlist(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -> Result<Outputs, String> {
-    use crate::wordmap;
-    if !wordmap::has_coarse(netlist) {
-        return fit_lowered(netlist, o, cmdline);
+/// No netlist fitted: every netlist's note (its mapping and error) and the errors.
+#[derive(Debug)]
+pub struct Unfitted {
+    pub notes: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+impl std::fmt::Display for Unfitted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.errors.join("; "))
     }
-    // a word-level netlist (--map words, the plugin): lower its coarse cells first (F9.9); wide
-    // compares in both piece forms, the better fit kept (F9.12; the first on a tie)
-    let forms: &[wordmap::ChunkForm] =
-        if wordmap::has_wide_compare(netlist) { &[wordmap::CHUNK_XOR4, wordmap::CHUNK_FLAT3] } else { &[wordmap::CHUNK_XOR4] };
+}
+
+/// What [`fit_netlists`] kept, and what every netlist gave.
+pub struct Fitted {
+    /// The kept fit's outputs, and the index of the netlist it came from.
+    pub outputs: Outputs,
+    pub netlist: usize,
+    /// The kept netlist's mapping.
+    pub mode: MapMode,
+    /// One line per netlist: its mapping and its fit (macrocells, fmax) or its error.
+    pub notes: Vec<String>,
+}
+
+/// A candidate netlist made ready for the fitter: its import (ports and names, for the outputs)
+/// and what to fit it with. The front end's half of a fit; the fitter searches the candidates
+/// ([`atf15xx_fit::search::search_all`]) and ranks them.
+struct Prepared {
+    design: atf15xx_fit::netlist::Design,
+    imp: yosys::Imported,
+    part: Part,
+    part_name: String,
+    opts: Options,
+    so: SearchOptions,
+    warnings: Vec<String>,
+}
+
+/// Fit the netlists of a design's mappings (spec F9.9). Each netlist with word-level cells is
+/// lowered (`wordmap`) in each of its forms (wide compares built from pieces in two ways, the
+/// first form kept on a tie, F9.12), each candidate is prepared (import, constraints, pins,
+/// timing targets), the fitter searches all candidates side by side and keeps the best by its
+/// rank ([`atf15xx_fit::search::rank`], the first on a tie), and the kept fit's outputs are
+/// rendered. Fails with every netlist's error when none fits.
+pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOptions, cmdline: &str) -> Result<Fitted, Unfitted> {
+    use crate::wordmap;
+    use atf15xx_fit::search::{best, search_all, Candidate};
     use rayon::prelude::*;
-    let fits: Vec<Result<Outputs, String>> = forms
+    // the candidates: (netlist, its form or none, its number of forms)
+    let mut jobs: Vec<(usize, Option<wordmap::ChunkForm>, usize)> = vec![];
+    for (k, (_, n)) in netlists.iter().enumerate() {
+        let forms: Vec<Option<wordmap::ChunkForm>> = if !wordmap::has_coarse(n) {
+            vec![None]
+        } else if wordmap::has_wide_compare(n) {
+            vec![Some(wordmap::CHUNK_XOR4), Some(wordmap::CHUNK_FLAT3)]
+        } else {
+            vec![Some(wordmap::CHUNK_XOR4)]
+        };
+        let nf = forms.len();
+        jobs.extend(forms.into_iter().map(|f| (k, f, nf)));
+    }
+    let prepared: Vec<Result<Prepared, String>> = jobs
         .par_iter()
-        .map(|&form| {
-            let mut n = netlist.clone();
-            wordmap::lower(&mut n, form)?;
-            fit_lowered(&n, o, cmdline)
+        .map(|&(k, form, _)| match form {
+            None => prepare(&netlists[k].1, o),
+            Some(f) => {
+                let mut n = netlists[k].1.clone();
+                wordmap::lower(&mut n, f)?;
+                prepare(&n, o)
+            }
         })
         .collect();
-    let mut best: Option<(usize, Outputs)> = None;
-    let mut first_err = None;
-    for (k, fit) in fits.into_iter().enumerate() {
-        match fit {
-            Ok(r) => {
-                if best.as_ref().map_or(true, |(_, b)| better(b, &r)) {
-                    best = Some((k, r));
+    // the fitter's search, over the candidates that could be prepared (all for the same part)
+    let dev = prepared.iter().find_map(|p| p.as_ref().ok().map(|p| p.part.device));
+    let mut found: Vec<Result<atf15xx_fit::search::Found, String>> = Vec::with_capacity(jobs.len());
+    let mut meta: Vec<Option<Prepared>> = Vec::with_capacity(jobs.len());
+    {
+        let mut cands = vec![];
+        let mut slots = vec![];
+        for p in prepared {
+            match p {
+                Ok(mut p) => {
+                    let design = std::mem::take(&mut p.design);
+                    cands.push(Candidate { design, opts: p.opts.clone(), so: p.so.clone(), part: p.part_name.clone() });
+                    slots.push(Ok(cands.len() - 1));
+                    meta.push(Some(p));
+                }
+                Err(e) => {
+                    slots.push(Err(e));
+                    meta.push(None);
                 }
             }
-            Err(e) => {
-                first_err.get_or_insert(e);
+        }
+        let mut searched: Vec<Option<Result<atf15xx_fit::search::Found, String>>> = match dev {
+            Some(dev) => search_all(dev, cands).into_iter().map(Some).collect(),
+            None => vec![],
+        };
+        for s in slots {
+            found.push(match s {
+                Ok(i) => searched[i].take().expect("each candidate once"),
+                Err(e) => Err(e),
+            });
+        }
+    }
+    // per netlist the best of its forms (the fitter's `best`: the first on a tie) or its first
+    // error, for the notes; the kept fit is the best of all (the candidates are in netlist order,
+    // so this is the best netlist's best form, the first on a tie)
+    let mut notes = vec![];
+    let mut errs = vec![];
+    for (k, (mode, _)) in netlists.iter().enumerate() {
+        let start = jobs.iter().position(|j| j.0 == k).expect("every netlist has a candidate");
+        let end = start + jobs[start].2;
+        match best(&found[start..end]) {
+            Some(i) => {
+                let f = found[start + i].as_ref().expect("fitted");
+                notes.push(format!(
+                    "{mode:?}: {} macrocells{}",
+                    f.macrocells,
+                    f.fmax_mhz.map_or(String::new(), |x| format!(", fmax {x:.1} MHz"))
+                ));
+            }
+            None => {
+                let e = found[start..end].iter().find_map(|r| r.as_ref().err().cloned()).unwrap_or_else(|| "no fit".into());
+                notes.push(format!("{mode:?}: {e}"));
+                errs.push(e);
             }
         }
     }
-    match best {
-        Some((k, mut r)) => {
-            if forms.len() > 1 {
-                r.warnings.push(format!("wide compares built as {:?} (of {} forms fitted)", forms[k], forms.len()));
-            }
-            Ok(r)
+    let kept = best(&found).map(|j| (jobs[j].0, j));
+    let Some((k, j)) = kept else { return Err(Unfitted { notes, errors: errs }) };
+    let f = std::mem::replace(&mut found[j], Err(String::new())).expect("fitted");
+    let p = meta[j].take().expect("prepared");
+    let mut outputs = render(p, f, o, cmdline).map_err(|e| Unfitted { notes: notes.clone(), errors: vec![e] })?;
+    if jobs[j].2 > 1 {
+        outputs.warnings.push(format!("wide compares built as {:?} (of {} forms fitted)", jobs[j].1.expect("a form"), jobs[j].2));
+    }
+    Ok(Fitted { outputs, netlist: k, mode: netlists[k].0, notes })
+}
+
+/// [`fit_netlists`] for a goal's mappings, then, only when none of them fits, its fallback
+/// mappings (`fallback`, [`fallback_modes`]): the kept fit (`netlist` indexes the mappings, then
+/// the fallback ones) and the notes of every mapping tried, or why none fitted.
+pub fn fit_mappings(
+    mappings: &[(MapMode, crate::ynet::Netlist)],
+    fallback: impl FnOnce() -> Result<Vec<(MapMode, crate::ynet::Netlist)>, String>,
+    o: &FlowOptions,
+    cmdline: &str,
+) -> Result<Fitted, Unfitted> {
+    let first = match fit_netlists(mappings, o, cmdline) {
+        Ok(f) => return Ok(f),
+        Err(u) => u,
+    };
+    let more = fallback().map_err(|e| Unfitted { notes: first.notes.clone(), errors: vec![e] })?;
+    if more.is_empty() {
+        return Err(first);
+    }
+    match fit_netlists(&more, o, cmdline) {
+        Ok(mut f) => {
+            f.netlist += mappings.len();
+            f.notes = first.notes.into_iter().chain(f.notes).collect();
+            Ok(f)
         }
-        None => Err(first_err.unwrap_or_else(|| "no fit".into())),
+        Err(u) => Err(Unfitted {
+            notes: first.notes.into_iter().chain(u.notes).collect(),
+            errors: first.errors.into_iter().chain(u.errors).collect(),
+        }),
     }
 }
 
-/// [`fit_netlist`] after the word-level lowering: import, strategies, outputs.
-fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -> Result<Outputs, String> {
+/// Make a netlist ready for the fitter: import, power-up check, part and options, constraints,
+/// pins, timing targets (the front end's part of [`fit_netlists`]).
+fn prepare(netlist: &crate::ynet::Netlist, o: &FlowOptions) -> Result<Prepared, String> {
     let mut imp = yosys::import_netlist(netlist, o.top.as_deref())?;
     let mut warnings = std::mem::take(&mut imp.warnings);
     let ones: Vec<&String> = imp.inits.iter().filter(|(_, v)| **v).map(|(n, _)| n).collect();
@@ -413,7 +522,6 @@ fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -
         }
     }
     opts.created = o.created.clone();
-    atf15xx_fit::search::check_bounds(&imp.design, part.device, &opts, &part_name)?;
     // pins from attributes / constraints
     let mut d = std::mem::take(&mut imp.design);
     for p in &imp.ports {
@@ -461,7 +569,12 @@ fn fit_lowered(netlist: &crate::ynet::Netlist, o: &FlowOptions, cmdline: &str) -
         targets,
         clocks: clock_targets,
     };
-    let found = atf15xx_fit::search::search(part.device, d, &opts, &so)?;
+    Ok(Prepared { design: d, imp, part, part_name, opts, so, warnings })
+}
+
+/// The outputs of the kept fit: timing report, JEDEC, reports, maps, pin hazards, SVF, summary.
+fn render(p: Prepared, found: atf15xx_fit::search::Found, o: &FlowOptions, cmdline: &str) -> Result<Outputs, String> {
+    let Prepared { imp, part, opts, so, mut warnings, .. } = p;
     let (targets, clock_targets) = (so.targets, so.clocks);
     warnings.extend(found.warnings);
     let (result, tt2, strategy) = (found.result, found.tt2, found.strategy);

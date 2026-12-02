@@ -1,13 +1,14 @@
 # F4. Fitting: what the vendor does, and what our crates do
 
 The fitter turns a netlist of sum-of-products cells into a fuse array. Our implementation
-(`atf15xx-fit`) is organised as a reusable back end so that the `.tt2` front end and a future
-Yosys front end feed the same IR:
+(`atf15xx-fit`) is a back end that both front ends feed with the same IR; F10 is the map of its
+levels and passes, in order:
 
 ```
-.tt2 ──atf15xx_tt2::Tt2──► netlist::Design ──► fit::fit_design ──► config::Config ──► Fuses ──► jedec::write ──► .jed
- (Yosys JSON / plugin ──► netlist::Design)        placement · global nets · PT allocation ·
-                                                     UIM routing · assembly
+.tt2 ──atf15xx_tt2::Tt2──► netlist::Design ─────────────────────► fit::fit_design ──► config::Config ──► Fuses ──► .jed
+Verilog ──atf15xx-yosys──► netlist::Design candidates ──► search ──┘   placement · global nets · PT allocation ·
+                           (mappings × piece forms)    (passes,      foldbacks · UIM routing · assembly
+                                                        orders, rank)
 ```
 
 ## F4.1 The IR (`netlist.rs`)

@@ -74,6 +74,65 @@ pub struct Found {
     /// The chosen strategy and its netlist-pass log, for the summary.
     pub strategy: String,
     pub warnings: Vec<String>,
+    /// Its [`rank`], macrocells ([`macrocells_used`]) and fmax (MHz; none without a
+    /// register-to-register path).
+    pub rank: Rank,
+    pub macrocells: usize,
+    pub fmax_mhz: Option<f64>,
+}
+
+/// A fit's rank, larger is better ([`rank`]).
+pub type Rank = (bool, f64, f64, f64);
+
+/// The rank of a fit (spec F8.7), larger is better: meeting the timing targets first; of fits
+/// that all miss them, the one that misses by less; then, by the goal, fewer macrocells and a
+/// higher fmax (area, density) or a higher fmax and fewer macrocells (speed) ([`fit_key`]). Every
+/// choice between fits uses it: the strategies of a search, the cell orders (spec F9.13) and the
+/// front end's candidates (spec F9.9, [`best`]).
+pub fn rank(r: &FitResult, so: &SearchOptions) -> Result<Rank, String> {
+    let used = macrocells_used(r);
+    if so.targets.any() || so.targets.goal == Goal::Speed {
+        let (ok, f, _, short) = judge(r, &so.targets, &so.grade, &so.clocks)?;
+        Ok(fit_key(so.targets.goal, ok, short, used, f))
+    } else {
+        let f = timing_of(r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
+        Ok(fit_key(so.targets.goal, true, 0.0, used, f))
+    }
+}
+
+/// One of a front end's alternative netlists for a design (spec F9.9: the Yosys mappings, the
+/// ways of building wide compares), with what to fit it with; `part` names the part in messages.
+pub struct Candidate {
+    pub design: Design,
+    pub opts: Options,
+    pub so: SearchOptions,
+    pub part: String,
+}
+
+/// [`search`] for every candidate, side by side (rayon): each one's outcome, in order. A
+/// candidate that cannot fit by [`check_bounds`] fails without a search.
+pub fn search_all(dev: &'static Device, candidates: Vec<Candidate>) -> Vec<Result<Found, String>> {
+    use rayon::prelude::*;
+    candidates
+        .into_par_iter()
+        .map(|c| {
+            check_bounds(&c.design, dev, &c.opts, &c.part)?;
+            search(dev, c.design, &c.opts, &c.so)
+        })
+        .collect()
+}
+
+/// The index of the best of `found` by [`rank`] (the first on a tie), if any fitted.
+pub fn best(found: &[Result<Found, String>]) -> Option<usize> {
+    let mut b: Option<(usize, Rank)> = None;
+    for (k, f) in found.iter().enumerate() {
+        if let Ok(f) = f {
+            if b.map_or(true, |(_, r)| f.rank > r) {
+                b = Some((k, f.rank));
+            }
+        }
+    }
+    b.map(|(k, _)| k)
 }
 
 /// Bounds that no strategy can beat, checked before the (possibly long) netlist passes: one
@@ -231,19 +290,7 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     // the netlist passes and the fitter see the cells in an order of the netlist's own making
     order_cells(&mut d, 0);
     let t0 = std::time::Instant::now();
-    let wants_timing = so.targets.any() || so.targets.goal == Goal::Speed;
-    // the rank of a fit (larger is better): as each order's search ranks its strategies
-    let rank = |r: &FitResult| -> Result<(bool, f64, f64, f64), String> {
-        let used = macrocells_used(r);
-        if wants_timing {
-            let (ok, f, _, short) = judge(r, &so.targets, &so.grade, &so.clocks)?;
-            Ok(fit_key(so.targets.goal, ok, short, used, f))
-        } else {
-            let f = timing_of(r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
-            Ok((true, 0.0, -(used as f64), f))
-        }
-    };
-    let mut best: Option<((bool, f64, f64, f64), Found)> = None;
+    let mut best: Option<Found> = None;
     let mut first_err = None;
     let shared = Shared::default();
     // a test hook keeping the netlist's order has only that one order; ATF15XX_ORDERS (test
@@ -264,9 +311,8 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     for f in found {
         match f {
             Ok(f) => {
-                let k = rank(&f.result)?;
-                if best.as_ref().map_or(true, |(b, _)| k > *b) {
-                    best = Some((k, f));
+                if best.as_ref().map_or(true, |b| f.rank > b.rank) {
+                    best = Some(f);
                 }
             }
             Err(e) => {
@@ -274,10 +320,7 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
             }
         }
     }
-    match best {
-        Some((_, f)) => Ok(f),
-        None => Err(first_err.unwrap_or_else(|| "no fit".into())),
-    }
+    best.ok_or_else(|| first_err.unwrap_or_else(|| "no fit".into()))
 }
 
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
@@ -436,7 +479,6 @@ fn search_in_order(
     // once queued, every capacity strategy is fitted and the best kept (fewest macrocells, then
     // fmax: on dense designs they differ mostly in speed, F8.7)
     let mut capacity_pending: Vec<Strategy> = vec![];
-    let mut best_area_fmax = f64::NEG_INFINITY;
     // after the first fit, one alternative is tried and the smaller fit kept: the vendor-style
     // collapse if it has not run yet (it can merge nodes the netlist kept, F9.9)
     // and, where input registers can be packed, the first fit's strategy without packing (the
@@ -450,7 +492,7 @@ fn search_in_order(
     let mut tt2 = None;
     // with --fmax: keep trying strategies until one meets it (best fmax kept meanwhile)
     let mut met = false;
-    let mut best_key: Option<(bool, f64, f64, f64)> = None;
+    let mut best_key: Option<Rank> = None;
     // one strategy's netlist passes and fit, as a pure function of the strategy (spec F9.11):
     // the driver below keeps the sequential decisions and fits the next strategies of the queue
     // speculatively in parallel (rayon), caching their outcomes
@@ -494,144 +536,12 @@ fn search_in_order(
             .or_insert_with(|| std::sync::Arc::new(std::sync::OnceLock::new()))
             .clone();
         let (pd, plog) = slot.get_or_init(|| {
-            let mut d = base.clone();
-            let mut log: Vec<String> = vec![];
-            // with ATF15XX_FLOW_DEBUG or ATF15XX_FLOW_TIMING, the time of each netlist pass
-            let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() || std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
-            let mut tp = std::time::Instant::now();
-            let mut lap = |what: &str| {
-                if dbg {
-                    eprintln!("pass {what}: {:.2} s (order {order}, max_products {mp}, toggles {toggles}, enables {enables}, ties {ties}, cuts {cuts})", tp.elapsed().as_secs_f64());
-                }
-                tp = std::time::Instant::now();
-            };
-            if toggles {
-                let a = toggle_analysis.get_or_init(|| opt::toggle_analysis(base));
-                log.push(format!("{} T flip-flops", opt::apply_toggles(&mut d, mp, a)));
-                opt::remove_dead(&mut d);
-                let chains = opt::factor_wide(&mut d);
-                if chains > 0 {
-                    log.push(format!("{chains} carry-chain nodes"));
-                }
-                lap("toggles");
-            }
-            if enables {
-                log.push(format!("{} clock enables", opt::recover_enables(&mut d, mp)));
-                opt::remove_dead(&mut d);
-                lap("enables");
-            }
-            if let (Some(n), Some(c)) = (std::env::var("ATF15XX_FLOW_TRACE").ok(), None::<()>.or(Some(()))) {
-                let _ = c;
-                if let Some(cell) = d.cell(&n) {
-                    eprintln!(
-                        "trace {n} before collapse: {} products over {} signals; data {:?} ce {:?}",
-                        cell.data.0.len(),
-                        cell.data.signals().len(),
-                        cell.data,
-                        cell.ce
-                    );
-                }
-            }
-            if cuts {
-                let env = |k: &str| std::env::var(k).ok();
-                let co = crate::cuts::CutOptions {
-                    max_products: mp,
-                    k: env("ATF_CUTS_K").and_then(|v| v.parse().ok()).unwrap_or(12),
-                    helper_weight: cut_lambda as f64 / 10.0,
-                    recover: env("ATF_CUTS_RECOVER").and_then(|v| v.parse().ok()).unwrap_or(2),
-                    ..Default::default()
-                };
-                let tcut = std::time::Instant::now();
-                let r = crate::cuts::map_cuts(&mut d, &co);
-                if dbg {
-                    eprintln!("cuts: {r:?} ({:.2} s)", tcut.elapsed().as_secs_f64());
-                }
-                log.push(format!("cut mapping: {} of {} nodes kept", r.nodes_after, r.nodes_before));
-                // what the cuts leave, the greedy inlining may still merge
-                opt::collapse_limited(&mut d, mp, ties);
-            } else {
-                opt::collapse_limited(&mut d, mp, ties);
-            }
-            lap("collapse");
-            if let Ok(n) = std::env::var("ATF15XX_FLOW_TRACE") {
-                if let Some(cell) = d.cell(&n) {
-                    eprintln!(
-                        "trace {n} after collapse: {} products over {} signals; data {:?} ce {:?}",
-                        cell.data.0.len(),
-                        cell.data.signals().len(),
-                        cell.data,
-                        cell.ce
-                    );
-                }
-            }
-            opt::recover_latch_resets(&mut d);
-            opt::remove_dead(&mut d);
-            let splits = opt::split_large(&mut d, mp);
-            if splits > 0 {
-                log.push(format!("{splits} OR nodes split off"));
-            }
-            lap("split");
-            (d, log)
+            crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda }, toggle_analysis)
         });
         let mut d = pd.clone();
         let mut log = plog.clone();
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
-        let tv = std::time::Instant::now();
-        let timing = std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
-        if vcollapse {
-            // shared nodes feeding control functions become foldback signals first (the vendor's
-            // XXL_ nodes): they stay shared instead of being expanded into every reader.
-            // 1. flatten the gate trees into those nodes (collapse everything else into them)
-            use crate::{logic::Signal as Sg, netlist::Storage as St};
-            let feeds_control: std::collections::BTreeSet<String> = d
-                .cells
-                .iter()
-                .flat_map(|o| [&o.clk, &o.ce, &o.ar, &o.ap, &o.oe].into_iter().flatten().flat_map(|f| f.signals()))
-                .filter_map(|s| if let Sg::Fb(n, false) = s { Some(n) } else { None })
-                .collect();
-            let mut held = vec![];
-            for c in d.cells.iter_mut() {
-                if !c.is_output && c.storage == St::Comb {
-                    if feeds_control.contains(&c.name) && c.node.is_none() {
-                        c.node = Some(0);
-                        held.push(c.name.clone());
-                    } else if !feeds_control.contains(&c.name) && c.node == Some(0) {
-                        c.node = None;
-                    }
-                }
-            }
-            d.collapse_comb_nodes();
-            for c in d.cells.iter_mut() {
-                if held.contains(&c.name) || (feeds_control.contains(&c.name) && c.node == Some(0)) {
-                    c.node = None;
-                }
-            }
-            // 2. convert them
-            // (only with foldback signals: otherwise they stay macrocell nodes, one UIM pass)
-            let nf = if special_foldback { d.nodes_to_foldbacks_with(4, fold_one_level) } else { 0 };
-            if nf > 0 {
-                log.push(format!("{nf} nodes as foldback signals"));
-            }
-            // the flow's own collapse pinned the nodes it rejected (node marker 0); let the
-            // fitter's vendor-style collapse (bounded by the 40 UIM inputs) decide instead
-            for c in d.cells.iter_mut() {
-                if !c.is_output && c.storage == crate::netlist::Storage::Comb && c.node == Some(0) {
-                    c.node = None;
-                }
-            }
-            d.collapse_comb_nodes();
-            if timing {
-                eprintln!("strategy {si}: vendor-style collapse: {:.2} s", tv.elapsed().as_secs_f64());
-            }
-            log.push("vendor-style node collapse".into());
-        }
-        let tq = std::time::Instant::now();
-        d.absorb_output_registers();
-        let ta = tq.elapsed().as_secs_f64();
-        d.legalize_special_functions_with(special_foldback);
-        if timing {
-            eprintln!("pass absorb: {ta:.2} s, legalize: {:.2} s", tq.elapsed().as_secs_f64() - ta);
-        }
+        log.extend(crate::passes::finish(&mut d, vcollapse, special_foldback, fold_one_level, si));
         // the placement order from the netlist the fitter gets (the passes add and merge cells)
         order_cells(&mut d, order);
         if seed > 0 {
@@ -781,25 +691,15 @@ fn search_in_order(
                     if fold_one_level { " (one level)" } else { "" },
                     log.join(", ")
                 );
-                if !wants_timing {
-                    let f = timing_of(&r, &so.grade)?.fmax_mhz.unwrap_or(f64::INFINITY);
-                    if best.as_ref().map_or(true, |b| used < b.0 || (used == b.0 && f > best_area_fmax)) {
-                        best_area_fmax = f;
-                        best = Some((used, r, t, desc));
-                        best_st = Some(st);
-                    }
-                } else {
-                    // timing first (F8.7): a fit that meets the targets beats one that does not,
-                    // even with more macrocells (e.g. one logic level wider instead of two); of
-                    // fits that all miss, the one that misses by less (its shortfall is 0 when met)
-                    let (ok, f, _, short) = judge(&r, &targets, &so.grade, &so.clocks)?;
-                    let k = fit_key(targets.goal, ok, short, used, f);
-                    if best_key.map_or(true, |b: (bool, f64, f64, f64)| k > b) {
-                        best_key = Some(k);
-                        met = ok;
-                        best = Some((used, r, t, desc));
-                        best_st = Some(st);
-                    }
+                // timing first (F8.7): a fit that meets the targets beats one that does not, even
+                // with more macrocells (e.g. one logic level wider instead of two); of fits that
+                // all miss, the one that misses by less; then the goal's order ([`rank`])
+                let k = rank(&r, so)?;
+                if best_key.map_or(true, |b| k > b) {
+                    best_key = Some(k);
+                    met = k.0;
+                    best = Some((used, r, t, desc));
+                    best_st = Some(st);
                 }
             }
             Err(e) => {
@@ -830,11 +730,12 @@ fn search_in_order(
             }
         }
     }
-    let Some((_, result, best_tt2, strategy)) = best else { return Err(first_err.unwrap()) };
+    let Some((macrocells, result, best_tt2, strategy)) = best else { return Err(first_err.unwrap()) };
     if best_tt2.is_some() {
         tt2 = best_tt2;
     }
-    Ok(Found { result, tt2, strategy, warnings })
+    let fmax_mhz = timing_of(&result, &so.grade)?.fmax_mhz;
+    Ok(Found { result, tt2, strategy, warnings, rank: best_key.expect("ranked with the fit"), macrocells, fmax_mhz })
 }
 
 /// The vendor fitter command line equivalent to `opts` for `<top>.tt2` (oracle runs).

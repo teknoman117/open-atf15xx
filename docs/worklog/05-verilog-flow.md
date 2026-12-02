@@ -202,6 +202,15 @@ is green.
 
 ## Journal
 
+* **2026-12-01** (branch `fitter-arch`) — **The front end prepares, the fitter decides** (spec
+  F10.1; log 02 has the details). `flow::fit_netlists` lowers each mapping's netlist in its
+  forms, prepares each candidate (`prepare`: import, power-up check, options, constraints, pins,
+  timing targets) and hands them to `atf15xx_fit::search::search_all`; the kept fit alone is
+  rendered (`render`). `flow::fit_mappings` adds the goal's fallback mappings when none fits and
+  serves both `atf15xx-tool build` and the plugin (their two copies of the loop are gone, and
+  with them `flow::better`). Every RTL-test JED unchanged under all three goals; the plugin
+  fuse-identical to the CLI on all 119 fits.
+
 * **2026-12-01** (branch `rtl-merge`; the user: merge the corpus and the benchmark "now that they
   are all under test", one Makefile in `tests/rtl`, "driven from cargo test") — **One set of RTL
   test designs, one Makefile, run by `cargo test`.** `tests/rtl/` holds the 58 designs flat (the

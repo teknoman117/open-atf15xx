@@ -1,4 +1,4 @@
-//! UIM-aware positions within the blocks (spec F4.6b): move and swap buried cells until every
+//! UIM-aware positions within the blocks (spec F4.6a): move and swap buried cells until every
 //! block's sources can be matched onto its multiplexers.
 
 use super::*;

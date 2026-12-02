@@ -7,13 +7,17 @@ Fitter core (back end) for ATF150xAS CPLDs, front-end agnostic:
   constraints, plus vendor-like transformations (comb-node collapse, register absorption,
   special-function legalisation, sum splitting);
 * `logic` — SOP algebra and a small minimiser; `cuts` — the cut mapper (spec F4.2a);
-* `search` — the timing-driven strategy search the Verilog flow uses;
+* `passes` — the Verilog flow's netlist passes in their order (`opt`, `cuts`, the vendor-like
+  transformations; spec F10.3); `order` — the cell orders (spec F9.13);
+* `search` — the strategy search the Verilog flow uses and the one ranking of fits (`rank`): a
+  front end hands it candidate netlists (`search_all`, `best`) and gets the best fit back;
 * `fit::fit_design(device, design, &Options)` — placement, global nets, PT allocation (cascade,
   foldback, logic doubling), UIM routing, fuse assembly → `FitResult`;
 * `jed` — JEDEC writer (`write`, region-structured, our own layout) and reader (`parse`);
 * `cli` — the shared command line of the `fit1502`/`fit1504`/`fit1508` binaries (below).
 
-Specification: `docs/architecture/fitter/`; status and match rates: `docs/worklog/02-fitter.md`.
+Specification: `docs/architecture/fitter/` (the architecture and the passes in order: F10);
+status and match rates: `docs/worklog/02-fitter.md`.
 
 ## Fitting a `.tt2` netlist
 

@@ -2,14 +2,16 @@
 
 The library behind `atf15xx-tool build` (until 2026-11-29 this crate was `atf15xx-synth`, with its
 own binary) and, with feature `yosys`, the Yosys plugin `synth_atf15xx`
-([`tools/yosys-plugin`](../tools/yosys-plugin/README.md)): the synthesis scripts (`data/`), the
-netlist import from Yosys's JSON or straight from RTLIL, word-level lowering (`wordmap`),
-constraints, and the driver that writes `.jed`, `.svf` and the reports.
+([`tools/yosys-plugin`](../tools/yosys-plugin/README.md)). It is the **front end** only: the
+synthesis scripts (`data/`), the netlist import from Yosys's JSON or straight from RTLIL,
+word-level lowering (`wordmap`), constraints, and the outputs (`.jed`, `.svf`, reports). It
+prepares one candidate netlist per mapping and lowering; `atf15xx-fit` searches them and decides
+which fit is kept (spec F10.1).
 
 ```
-design.v ──Yosys (data/synth_atf15xx.ys)──► netlist ──import──► atf15xx_fit::netlist::Design
-   ──opt: collapse, toggle recovery──► strategy search + atf15xx_fit::fit_design ──► design.jed
-   ──atf15xx_arch::isp::generate──► design.svf (Program/Verify, as ATMISP 7.3 writes it)
+design.v ──Yosys per mapping (data/synth_atf15xx*.ys)──► netlist ──lowering per form──► import
+   ──► atf15xx_fit::search::Candidate ... ──atf15xx_fit::search::search_all / best──► the kept fit
+   ──► design.jed ──atf15xx_arch::isp::generate──► design.svf (Program/Verify, as ATMISP 7.3 writes it)
 ```
 
 All open source: Yosys (ISC) and this workspace's crates; the vendor fitter and ATMISP are only

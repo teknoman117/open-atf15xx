@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-01 (architecture)** — The fitter's architecture and passes are specified in one place
+(spec F10: who decides what, the levels of a build, every pass in order, the one ranking). Every
+choice between fits is the fitter's now (`search::rank`, `search_all`, `best`), and the netlist
+passes have their own module (`passes`); every JED of the RTL tests unchanged. Journal
+2026-12-01.
+
 **2026-11-30 (pin search)** — UIM routing failures that a new routing-stress family provokes
 (`structures.py --only rnd`) were placement problems: on the ATF1502/1504 an input pad reaches
 only 2 of a block's 40 UIM multiplexers, so the input pins decide the matching together. A seeded
@@ -114,6 +120,35 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-01** (branch `fitter-arch`; the user: study the fitting algorithm, make sure logic has
+  not leaked back into `atf15xx-yosys`, refactor the passes as needed, document the architecture
+  and its passes) — **The fitter's architecture (spec F10) and two refactors.**
+  Study: the levels of a Verilog build (candidates, candidate search, strategy search per
+  placement order, netlist passes, `fit_design`'s rounds and repairs, an attempt's passes) and
+  the `.tt2` path, written down as F10 with each pass's function and spec section.
+  Findings:
+  1. *Fit selection had leaked into the front end.* Fits were compared in four places: the
+     search's ranking, `flow::better` (the piece forms of wide compares), and two copies of the
+     mapping loop (`atf15xx-tool`'s `cli_flow` and the plugin), each rendering every mapping's full
+     outputs (reports, SVF) before keeping one. Now `search::rank` is the one ranking (the search's
+     strategies and orders use it too), `search::search_all` fits a front end's candidates side
+     by side and `search::best` keeps one, `check_bounds` runs in the fitter, and the front end's
+     `flow::fit_netlists` / `fit_mappings` (one function for the CLI and the plugin) prepare the
+     candidates and render only the kept fit. `flow::better` is gone.
+  2. *The netlist passes had no home.* Their order lived in a closure of the strategy search;
+     `passes::prepare` (passes 2–7, cached per `passes::Knobs`) and `passes::finish` (8–10) now
+     run them, with the order documented (F10.3).
+  3. *Kept in the front end, on purpose*: the importer (translation only), the word-level
+     lowering (device-aware decompositions of Yosys's word-level cells; its forms are
+     candidates), `fitted_verilog` (the source's port names).
+  Checked: the RTL tests under area, density and speed in the dev image before and after
+  (`cargo test --release -p atf15xx-tool --test rtl -- --ignored`, `RTL_GOAL=density|speed`):
+  every JED byte-identical (119 per goal, the same 2 no-fits, `latchsr`'s known check error);
+  the Yosys plugin (built against Yosys 0.71 in the dev image) fuse-identical to the command line
+  on all 119 fits (`tools/yosys-plugin/check_corpus.sh .scratch/rtl` after `make -C tests/rtl
+  build`); `cargo test --release --workspace` 92 passed. Also fixed: `positions.rs` cited F4.6b
+  (XOR synthesis) for the UIM-aware positions (F4.6a).
 
 * **2026-11-30** (branch `map-place`) — **The pin search** (HANDOFF item 2/6, spec F4.5 rule 5
   "pin search" and the UIM repair after F4.5's list, F9.7 item 3 status). Looking for routing
@@ -788,6 +823,11 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`.scratch/upstream/prjbureau`, 8b8a971) before the prjbureau pause; built `open-atf150x-tools`.
 
 ## Open issues
+
+* **Architecture leftovers** (spec F10.7): the `.tt2` path's preparation (F10.5) and the
+  vendor-style collapse of pass 8 overlap (collapse, absorb, legalise) but keep different nodes;
+  the strategy queue is data plus about 300 lines of loop in `search::search_in_order`, which
+  could become a table of strategy groups and the goals' stopping rules.
 
 * ~~`motioncontroller` does not fit~~: fits since 2026-11-24 (De Morgan foldback factoring).
 * **Vendor fitter defects** (our fitter avoids all four; how each is known, 2026-12-01):

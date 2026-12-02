@@ -247,7 +247,6 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
         if save {
             ffi::run_pass(design.as_mut(), "design -save atf15xx_rtl");
         }
-        let mut modes = modes;
         let o = FlowOptions {
             part: (!a.part.is_empty()).then(|| a.part.clone()),
             grade: a.grade.clone(),
@@ -270,74 +269,57 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             ..FlowOptions::default()
         };
         let mut notes = vec![];
-        // 1. Yosys (not thread-safe): each mapping's script from the saved RTLIL, its netlist read;
-        // 2. the fits, in parallel (pure Rust); then, if all failed, the same for the fallback
-        use rayon::prelude::*;
-        let mut fits: Vec<Result<flow::Outputs, String>> = vec![];
-        let mut done = 0;
-        for phase in 0..2 {
-            if phase == 1 {
-                if fallback.is_empty() || fits.iter().any(|r| r.is_ok()) {
-                    break;
-                }
-                modes.extend(fallback.iter().copied());
+        // Yosys (not thread-safe): each mapping's script from the saved RTLIL, one after the
+        // other, its netlist read; the fitter then searches them all (flow::fit_mappings), and
+        // runs the fallback mappings the same way only when none of them fits
+        let mut synth = |k: usize, mode: MapMode, notes: &mut Vec<String>| -> Result<Netlist, String> {
+            if k > 0 {
+                ffi::run_pass(design.as_mut(), "design -load atf15xx_rtl");
             }
-            let mut netlists: Vec<Netlist> = vec![];
-            for k in done..modes.len() {
-                let mode = modes[k];
-                if k > 0 {
-                    ffi::run_pass(design.as_mut(), "design -load atf15xx_rtl");
+            for line in flow::synth_script(InitPolicy::Error, mode).lines() {
+                let cmd = line.split('#').next().unwrap_or("").trim();
+                if !cmd.is_empty() {
+                    ffi::run_pass(design.as_mut(), cmd);
                 }
-                for line in flow::synth_script(InitPolicy::Error, mode).lines() {
-                    let cmd = line.split('#').next().unwrap_or("").trim();
-                    if !cmd.is_empty() {
-                        ffi::run_pass(design.as_mut(), cmd);
-                    }
-                }
-                // the netlist straight from RTLIL (word-level cells included for `words`)
-                let mods = ffi::read_design(design.as_mut());
-                let netlist = netlist(&mods);
-                if a.check_json {
-                    let j = Netlist::from_json(&ffi::json_text(design.as_mut())).map_err(|e| format!("JSON backend: {e}"))?;
-                    if j.modules != netlist.modules {
-                        return Err(format!("-check-json ({mode:?}): the RTLIL bridge and the JSON backend disagree"));
-                    }
-                    notes.push(format!("-check-json ({mode:?}): RTLIL bridge netlist == JSON backend netlist"));
-                }
-                if save {
-                    ffi::run_pass(design.as_mut(), &format!("design -save atf15xx_map{k}"));
-                }
-                netlists.push(netlist);
             }
-            fits.extend(netlists.par_iter().map(|n| flow::fit_netlist(n, &o, "yosys synth_atf15xx")).collect::<Vec<_>>());
-            done = modes.len();
+            // the netlist straight from RTLIL (word-level cells included for `words`)
+            let mods = ffi::read_design(design.as_mut());
+            let netlist = netlist(&mods);
+            if a.check_json {
+                let j = Netlist::from_json(&ffi::json_text(design.as_mut())).map_err(|e| format!("JSON backend: {e}"))?;
+                if j.modules != netlist.modules {
+                    return Err(format!("-check-json ({mode:?}): the RTLIL bridge and the JSON backend disagree"));
+                }
+                notes.push(format!("-check-json ({mode:?}): RTLIL bridge netlist == JSON backend netlist"));
+            }
+            if save {
+                ffi::run_pass(design.as_mut(), &format!("design -save atf15xx_map{k}"));
+            }
+            Ok(netlist)
+        };
+        let mut netlists = vec![];
+        for (k, &mode) in modes.iter().enumerate() {
+            netlists.push((mode, synth(k, mode, &mut notes)?));
         }
-        let mut best: Option<(usize, flow::Outputs)> = None;
-        let mut errs = vec![];
-        for (k, (mode, fit)) in modes.iter().zip(fits).enumerate() {
-            match fit {
-                Ok(r) => {
-                    notes.push(format!(
-                        "{mode:?}: {} macrocells{}",
-                        atf15xx_fit::search::macrocells_used(&r.result),
-                        r.fmax_mhz.map_or(String::new(), |f| format!(", fmax {f:.1} MHz"))
-                    ));
-                    if best.as_ref().map_or(true, |(_, b)| flow::better(b, &r)) {
-                        best = Some((k, r));
-                    }
-                }
-                Err(e) => {
-                    notes.push(format!("{mode:?}: {e}"));
-                    errs.push(e);
-                }
-            }
-        }
-        let Some((k, r)) = best else { return Err(errs.join("; ")) };
-        if save && modes.len() > 1 {
+        let n_first = netlists.len();
+        let mut fallback_notes = vec![];
+        let fitted = flow::fit_mappings(
+            &netlists,
+            || fallback.iter().enumerate().map(|(i, &mode)| Ok((mode, synth(n_first + i, mode, &mut fallback_notes)?))).collect(),
+            &o,
+            "yosys synth_atf15xx",
+        );
+        notes.extend(fallback_notes);
+        let fitted = fitted.map_err(|u| u.to_string())?;
+        let n_modes = fitted.notes.len();
+        notes.extend(fitted.notes.iter().cloned());
+        let k = fitted.netlist;
+        if save && n_modes > 1 {
             // the design the kept fit came from, for the annotations
             ffi::run_pass(design.as_mut(), &format!("design -load atf15xx_map{k}"));
-            notes.push(format!("mapping {:?} kept", modes[k]));
+            notes.push(format!("mapping {:?} kept", fitted.mode));
         }
+        let r = fitted.outputs;
         flow::write_outputs(&r, std::path::Path::new(&a.out_dir))?;
         if a.write_back {
             // the design becomes the fitted implementation: `<top>` with its own ports over the

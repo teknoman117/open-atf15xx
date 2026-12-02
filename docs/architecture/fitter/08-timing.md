@@ -238,8 +238,8 @@ tsu      8           # worst input setup (ns)
 optimize area        # or speed, or density
 ```
 
-**Selection** (`atf15xx_fit::search::judge` and `fit_key`, shared by the strategy loop, the wide-compare
-piece forms (F9.12) and `flow::better` across mappings):
+**Selection** (`atf15xx_fit::search::rank`, from `judge` and `fit_key`; the one ranking of the
+strategy loop, the cell orders, the wide-compare piece forms (F9.12) and the mappings, F10.6):
 
 1. A fit that meets every target beats one that does not, **whatever it costs in macrocells**.
    This is the "two levels of logic cost more area but close timing" rule. When a target is
