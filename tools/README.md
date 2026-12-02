@@ -130,6 +130,7 @@ The flow itself is the `atf15xx-yosys` crate, run as `atf15xx-tool build` (`atf1
 | `flow/rtl_summary.py` | the table of a corpus build (`OUT/results.md`, `results.json`, each run's `build.json`); run by `make -C tests/rtl build` / `check` | (by `make`) |
 | `flow/rtl_compare.py` | two builds of the RTL tests compared run by run: fits, macrocells, fmax re-timed from both sides' JEDs with the current analyser, the mixed designs apart; lists the runs that got worse or were traded | `tools/flow/rtl_compare.py BASE NEW [--list]` |
 | `flow/search_trace.py` | where the strategy search spends its time and what it repeats, from builds made with `ATF15XX_SEARCH_TRACE=1`: time by part, fit-cache hits, failed fits, repeated candidates, what each part of the queue costs and how many runs end worse without it, stop rules simulated per goal (`--stop`), the strategies that give every run its best (`--cover`) | `ATF15XX_SEARCH_TRACE=1 make -C tests/rtl build BUILD_FLAGS="--fit-time 600" OUT=DIR; tools/flow/search_trace.py DIR` |
+| `flow/pins_to_acf.py` | the pins a build chose as `set_io` constraints (all ports, or `--outputs` / `--inputs`): to keep a pinout across rebuilds | `tools/flow/pins_to_acf.py out/top.pins.json > top.acf` |
 | `flow/experiment.py` | parameter study (Yosys `--map`, `--max-products`, toggle recovery): fit / macrocells per design | `python3 tools/flow/experiment.py` |
 
 ## Silicon (`tools/silicon/`, see its README)

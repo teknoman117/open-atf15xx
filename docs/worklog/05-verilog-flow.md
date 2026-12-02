@@ -209,6 +209,37 @@ is green.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: for the unconstrained designs, see if pin
+  binding speeds up the fitter) — **Bound pins: a fifth faster, and a planner that ignored
+  them** (spec F4.5 rule 7c).
+  * *Experiment:* the 140 fitting runs without pin constraints (all but `spi` and the bench
+    designs), area goal, each built three ways in one harness (dev image, 8 at a time, search
+    trace on): free; every port bound to the pin its own best fit chose
+    (`tools/flow/pins_to_acf.py`); only the outputs bound.
+
+    | | wall, sum | search work | fits computed | failed fits |
+    |---|---|---|---|---|
+    | free | 646 s | 2444 s | 18,438 | 4385 (947 s) |
+    | all pins bound | 519 s | 1720 s | 12,494 | 2718 (579 s) |
+    | outputs bound | 543 s | 1870 s | 12,776 | 3154 (684 s) |
+
+    So yes: 20 % less time with all pins bound (30 % less search work), 16 % with the outputs
+    alone. The strategies that only move pins give the same netlist and placement and come
+    from the fit cache, and fewer fits fail on routing. Largest: `add16` on the 1504 23 → 7 s,
+    the `rnd` designs 17–20 → 6–10 s.
+  * *Results with bound pins:* outputs bound: 135 runs the same, 2 better, 2 traded, 1 worse.
+    All pins bound: 123 the same, 3 better, 4 traded, **10 worse**, although the pins are
+    those of a fit that exists (e.g. `cmp16` on the 1504: 42 macrocells at 66.7 MHz for 41 at
+    100, the same strategy and netlist).
+  * *Cause:* `plan_shared_helpers` (wide cells above input registers) counted only inputs it
+    could still place; with the inputs pinned it planned nothing. Now a helper position may
+    also be the macrocell of an input that has its pin already. All pins bound, after the
+    change: 131 the same, 2 better, 2 traded, 5 worse (wall 546 s, work 1807 s). The regular
+    RTL tests: identical under the three goals (153 runs).
+  * *Left* (open issue below): the 5 still worse (`cmp12` and `cmp16` on the 1504 at the same
+    macrocells but 15 ns for 10; `acc16`, `acc24` on the 1508 one macrocell; `alu8` on the
+    1508 two), and whether the search should bind the outputs itself after its first fits.
+
 * **2026-12-02** (branch `fitter-next`; the user: every design we fit belongs in the RTL
   tests) — **The silicon bench's Verilog designs moved into `tests/rtl`.**
   Checked first: the 69 designs of the day's scans are each a file in `tests/rtl` and each in
@@ -906,6 +937,13 @@ is green.
 - **2026-11-24**: workstream started; surveyed the IR, prjbureau prototype and simulator tools.
 
 ## Open issues
+
+* **Fixed pinouts** (2026-12-02): bound to the pins of its own best fit, a design still comes
+  out worse than that fit in 5 of 140 runs (journal 2026-12-02): the placement of buried cells
+  differs when the inputs are placed first. A fit that exists should be found again. Also to
+  try: the search binding the output pins of its best fit so far for the rest of the scan
+  (outputs bound: 16 % less time, 135 of 140 results the same, 1 worse). And the RTL tests have
+  few designs with a pinout (`spi`, the bench designs): add pinned variants.
 
 * **Slow failures in the scan** (2026-12-02): failed fits are 59 % of the fitting time of a
   full scan; routing failures cost 0.66 s each (the UIM repairs), and the `rnd*` designs spend

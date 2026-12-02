@@ -306,6 +306,11 @@ seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths
    fitted worse on the larger part (a 16-bit compare: 41 macrocells and 3 levels on the
    ATF1504AS-TQFP100, 45 and 5 on the ATF1508AS; now 42 and 2). Test
    `input_registers_packed_on_a_package_with_pinless_macrocells`.
+   (c) (2026-12-02) Inputs that already have their pin (a pin constraint) count too: a helper
+   position may be the macrocell of such an input whose register will be packed there. Before,
+   only inputs still to be placed counted, so a design with a fixed pinout got no planned
+   chains at all: bound to the pins of its own best fit a 16-bit compare took 42 macrocells at
+   66.7 MHz where the free fit had 41 at 100. Test `atf15xx-fit/tests/pinned_inputs.rs`.
 
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
 repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`

@@ -498,6 +498,23 @@ impl<'a> PlaceState<'a> {
             })
             .collect();
         let mut left = inputs.len();
+        // and the macrocells of such registers' inputs that already have their pin (a pin
+        // constraint): a chain can sit on them as well, they are where they are (2026-12-02:
+        // without this a design bound to the pins of its own best fit came out worse, 10 of
+        // 140 runs, e.g. a 16-bit compare 42 macrocells at 66.7 MHz for 41 at 100)
+        let placed: BTreeSet<u16> = design
+            .cells
+            .iter()
+            .filter(|c| !c.is_output && matches!(c.storage, Storage::Dff | Storage::Latch) && !c.active_low && pt_free_input_register(c))
+            .filter(|c| !self.place_of.contains_key(&c.name))
+            .filter_map(|c| match c.data.single_literal() {
+                Some((Signal::Pad(p), true)) if design.inputs.contains_key(p) => match self.place_of.get(p) {
+                    Some(&Place::Pin { mc, .. }) => Some(mc),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
         let mut wide: Vec<(usize, usize)> = design
             .cells
             .iter()
@@ -511,11 +528,15 @@ impl<'a> PlaceState<'a> {
             dev.mc_pin(m).is_some_and(|p| !s.reserved_pins.contains(&p) && !s.taken_pins.contains(&p)) && !s.uses[m as usize].pad_used
         };
         for (k, i) in wide {
-            if left == 0 {
+            if left == 0 && placed.is_empty() {
                 break;
             }
             let occ = occupied_mcs(&self.place_of);
             let free_mc = |s: &Self, m: u16| !occ.contains(&m) && !s.reserved_mcs.contains(&m);
+            // a helper position: a free macrocell, or a placed input's whose register will be
+            // packed there (and no other cell is)
+            let cell_mcs = self.cell_mcs(design);
+            let on_placed = |s: &Self, m: u16| placed.contains(&m) && !s.reserved_mcs.contains(&m) && !cell_mcs.contains(&m);
             // the position whose chain has the most helpers on free pins' macrocells (the first
             // in the vendor's order on a tie): all of them where the package has a pin on every
             // macrocell; on others (the ATF1508AS-TQFP100: 10 pins per block, never more than
@@ -524,12 +545,13 @@ impl<'a> PlaceState<'a> {
             for m in self.mcs_in_vendor_order() {
                 let fits = free_mc(self, m)
                     && m as usize > k
-                    && (1..=k as u16).all(|j| (m - j - 1) / 16 == (m - 1) / 16 && free_mc(self, m - j))
+                    && (1..=k as u16).all(|j| (m - j - 1) / 16 == (m - 1) / 16 && (free_mc(self, m - j) || on_placed(self, m - j)))
                     && !self.avoid.contains(&(design.cells[i].name.clone(), (m - 1) / 16));
                 if !fits {
                     continue;
                 }
-                let shared = (1..=k as u16).filter(|&j| pin_free(self, m - j)).count().min(left);
+                let shared = (1..=k as u16).filter(|&j| pin_free(self, m - j)).count().min(left)
+                    + (1..=k as u16).filter(|&j| on_placed(self, m - j)).count();
                 if shared > 0 && pick.map_or(true, |(s, _)| shared > s) {
                     pick = Some((shared, m));
                     if shared == k {
@@ -537,8 +559,9 @@ impl<'a> PlaceState<'a> {
                     }
                 }
             }
-            let Some((shared, m)) = pick else { continue };
-            let on_pins: Vec<u16> = (1..=k as u16).filter(|&j| pin_free(self, m - j)).take(shared).collect();
+            let Some((_, m)) = pick else { continue };
+            let on_pins: Vec<u16> = (1..=k as u16).filter(|&j| pin_free(self, m - j)).take(left).collect();
+            let shared = on_pins.len();
             for j in on_pins {
                 self.helper_pins.insert(dev.mc_pin(m - j).unwrap());
             }
