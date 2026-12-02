@@ -209,6 +209,47 @@ is green.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: explore the early stop, and whether we
+  duplicate work) — **The search's cost measured; a third of it removed; no early stop**
+  (spec F10.2).
+  * *Instrument:* `ATF15XX_SEARCH_TRACE=1` (a line per strategy run: seconds in the cached
+    passes, the `.tt2`, the late passes, the cache key, the fit; cache hit; hashes of the netlist
+    and the fuses; the result) and `tools/flow/search_trace.py`. Traced: all 143 runs, area
+    goal, `--fit-time 600` (a full scan), dev image.
+  * *What the scan does:* 63,071 strategy runs (441 per build), 45 % answered by the fit cache,
+    2653 s of work: fits 79 %, cached netlist passes 16 %, late passes 4 %, the rest (cache
+    key, `.tt2`, timing) under 1 %. 370 fitted strategy runs per build give 13 distinct results
+    (macrocells, delay). Failed fits are 59 % of the fitting time (capacity 690 s, routing
+    544 s).
+  * *Repeated or unproductive work found:*
+    1. 43 candidate searches were of a netlist identical to another candidate of the build
+       (15 % of the work): `search_all` now searches equal candidates once.
+    2. Shuffled cell orders: 36 % of the strategy runs, 27 % of the work, the best fit of 2
+       runs (`uart_rx` and `quadpos` on the ATF1508AS). Now 2 of the 8 seeds in every scan,
+       the others only while nothing fits.
+    3. The rescue pass: 13 % of the work, half its fits fail; 2 runs a macrocell smaller under
+       density (`cmp6`, `cmpreg` on the 1502), none under the other goals. Now only while
+       nothing fits, and for the density goal.
+  * *Early stop:* simulated on the trace, ending an order's scan after 24 strategies without a
+    better fit lost no run under area and speed; built and measured, it made 10 runs worse
+    under area and 13 under speed (`cmp16` 41 macrocells at 100 MHz → 44 at 66.7) for a sixth to
+    a fifth of the time. **Two mistakes of the analysis, both mine:** the simulation kept the
+    end-of-scan refinements of the full scan's best strategy, which a stopped scan never
+    reaches; and the first ablation filed the refinements of a shuffled strategy under
+    "refinements", which hid that the shuffles mattered for two runs (found when a real run lost
+    `uart_rx`). The stop is not used (hook `ATF15XX_EARLY_STOP=N` for experiments); density
+    lost 6 runs with it even in the simulation.
+  * *Measured* (`tools/flow/rtl_compare.py`, the three goals, before → after): no run worse
+    under any goal; area: 2 traded (`alu8` on the 1508, 63 macrocells at 21.3 MHz → 66 at
+    23.8, a build that used to end on the fit time; `quadpos` on the 1508, 42 at 43.5 → 39 at
+    35.7, the shuffle seed it lost), density and speed: every run the same. 138 of 143 checks
+    PROVEN per goal as before. Sum of the builds' times (8 at a time): area 777 → 583 s,
+    density 1093 → 1026 s; test wall time area 141 → 113 s, density 178 → 168 s, speed 177 →
+    154 s. Builds over 20 s: area 12 → 2, density 20 → 18. Builds that used up the fit time:
+    area 6 → 0, density 12 → 8, speed 13 → 6.
+  * Still slow: the routing-stress `rnd*` designs (19–28 s): every strategy gives the same
+    result and the failing ones fail slowly (0.66 s per routing failure). Open issue below.
+
 * **2026-12-02** (branch `fitter-next`) — **The day's totals, measured the same way.** The
   timing analysis left out paths through an output's pad until today (log 04), so the
   comparisons made earlier in the day (the entry below) used fmax figures that were too high
@@ -823,6 +864,13 @@ is green.
 - **2026-11-24**: workstream started; surveyed the IR, prjbureau prototype and simulator tools.
 
 ## Open issues
+
+* **Slow failures in the scan** (2026-12-02): failed fits are 59 % of the fitting time of a
+  full scan; routing failures cost 0.66 s each (the UIM repairs), and the `rnd*` designs spend
+  their 19–28 s on strategies that all end in the first fit's result or fail. An early stop
+  costs other designs their best fit (journal 2026-12-02). To try: stop a design's scan when
+  the first N strategies all gave the same fuses or failed for routing; or a cheaper routing
+  failure (fewer repairs once a fit exists).
 
 * **Builds that use up the fit time are not reproducible** (2026-12-02): every goal now scans
   within `--fit-time` (25 s), so on the largest designs the strategies reached depend on the

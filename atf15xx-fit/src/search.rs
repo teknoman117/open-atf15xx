@@ -69,6 +69,7 @@ pub struct SearchOptions {
 }
 
 /// The chosen fit.
+#[derive(Clone)]
 pub struct Found {
     pub result: FitResult,
     /// The `.tt2` of the chosen strategy's netlist (with `emit_tt2`).
@@ -163,16 +164,25 @@ pub struct Candidate {
 }
 
 /// [`search`] for every candidate, side by side (rayon): each one's outcome, in order. A
-/// candidate that cannot fit by [`check_bounds`] fails without a search.
+/// candidate that cannot fit by [`check_bounds`] fails without a search. Candidates that are
+/// the same netlist with the same options (two mappings or piece forms that came out alike) are
+/// searched once and share the outcome (2026-12-02: 43 of the searches of the 143 RTL runs, 15 %
+/// of the work).
 pub fn search_all(dev: &'static Device, candidates: Vec<Candidate>) -> Vec<Result<Found, String>> {
     use rayon::prelude::*;
-    candidates
+    let keys: Vec<u64> = candidates.iter().map(|c| hash_of(&format!("{:?}|{:?}|{:?}|{}", c.design, c.opts, c.so, c.part))).collect();
+    let first: Vec<usize> = (0..keys.len()).map(|i| keys.iter().position(|k| *k == keys[i]).expect("its own key")).collect();
+    let found: Vec<Option<Result<Found, String>>> = candidates
         .into_par_iter()
-        .map(|c| {
-            check_bounds(&c.design, dev, &c.opts, &c.part)?;
-            search(dev, c.design, &c.opts, &c.so)
+        .enumerate()
+        .map(|(i, c)| {
+            (first[i] == i).then(|| {
+                check_bounds(&c.design, dev, &c.opts, &c.part)?;
+                search(dev, c.design, &c.opts, &c.so)
+            })
         })
-        .collect()
+        .collect();
+    (0..found.len()).map(|i| found[first[i]].clone().expect("the first of its kind was searched")).collect()
 }
 
 /// The index of the best of `found` by [`rank`] (the first on a tie), if any fitted.
@@ -359,7 +369,8 @@ pub fn search(dev: &'static Device, mut d: Design, opts: &Options, so: &SearchOp
     let mut best: Option<Found> = None;
     let mut first_err = None;
     let mut front: Vec<(usize, f64)> = vec![];
-    let shared = Shared::default();
+    static SEARCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let shared = Shared { id: SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ..Default::default() };
     // a test hook keeping the netlist's order has only that one order; ATF15XX_ORDERS (test
     // hook) lists the orders to run, e.g. `0,2`
     let orders: Vec<u8> = if std::env::var("ATF15XX_CELL_ORDER").as_deref() == Ok("netlist") {
@@ -410,6 +421,23 @@ struct Shared {
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
     /// share one deadline.
     fit_cache: std::sync::Mutex<std::collections::HashMap<String, FitSlot>>,
+    /// The search's number in this process (for `ATF15XX_SEARCH_TRACE`).
+    id: usize,
+}
+
+/// `ATF15XX_SEARCH_TRACE`: one line per strategy run on stderr (`trace: search … order … si …`):
+/// where its time went, whether its fit came from the cache, and the result. For studies of the
+/// search's cost (`tools/flow/search_trace.py`).
+fn tracing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("ATF15XX_SEARCH_TRACE").is_some())
+}
+
+fn hash_of<T: std::hash::Hash + ?Sized>(x: &T) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    h.finish()
 }
 
 /// One cell order's search (`order`, [`Strategy::order`]): the strategies of spec F7.4/F9.9, the
@@ -539,10 +567,11 @@ fn search_in_order(
     let mut queue: std::collections::VecDeque<Strategy> = dense_first
         .into_iter()
         .chain(plain)
-        // the shuffled cell orders too, for every goal: the speed goal without them missed fits
-        // as fast and smaller (36-bit compare: 118 macrocells, where density found 98 at the same
-        // 32.3 MHz)
-        .chain(shuffled)
+        // the first SHUFFLE_SEEDS shuffled cell orders; the others only while nothing fits
+        // (`shuffled_tried` below). All 8 were in every scan until 2026-12-02: 36 % of the
+        // strategy runs of the 143 RTL runs and 27 % of the work, for the best fit of 2 runs;
+        // two seeds keep one of the two (the other is 2.5 % worse by the area goal's cost)
+        .chain(shuffled.iter().copied().filter(|st| st.seed <= SHUFFLE_SEEDS))
         // an explicit --max-products is used as given
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
@@ -596,9 +625,12 @@ fn search_in_order(
         n_buried: usize,
         n_pins_in: usize,
         fit: Result<FitResult, crate::fit::FitError>,
+        /// For `ATF15XX_SEARCH_TRACE`: seconds in the cached passes, the `.tt2`, the late passes,
+        /// the cache key and the fit; the fit came from the cache; the netlist's hash.
+        trace: ([f64; 5], bool, u64),
     }
     let base = d;
-    let Shared { toggle_analysis, prefix_cache, fit_cache } = shared;
+    let Shared { toggle_analysis, prefix_cache, fit_cache, id: search_id } = shared;
     let run = |st: Strategy, si: usize| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
         let Strategy {
@@ -635,7 +667,9 @@ fn search_in_order(
         });
         let mut d = pd.clone();
         let mut log = plog.clone();
+        let s_prep = t_pass.elapsed().as_secs_f64();
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
+        let s_tt2 = t_pass.elapsed().as_secs_f64() - s_prep;
         let flat_products = if so.max_products_given { mp } else { MAX_CHAIN_PTS };
         let late = crate::passes::Late { retime, mp, flat, flat_products, keep: &opts.keep_nodes };
         log.extend(crate::passes::finish(&mut d, vcollapse, special_foldback, fold_one_level, late, si));
@@ -684,8 +718,12 @@ fn search_in_order(
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
         let key = format!("{special_foldback}|{pack_inputs}|{rescue}|{share}|{d:?}");
+        let net = if tracing() { hash_of(&key) } else { 0 };
+        let s_key = t_fit.elapsed().as_secs_f64();
         let slot = fit_cache.lock().expect("fit cache").entry(key).or_default().clone();
+        let hit = slot.get().is_some();
         let fit = slot.get_or_init(|| fit_design(dev, d, &sopts)).clone();
+        let trace = ([s_prep, s_tt2, passes_s - s_prep - s_tt2, s_key, t_fit.elapsed().as_secs_f64() - s_key], hit, net);
         if std::env::var_os("ATF15XX_FLOW_TIMING").is_some() {
             let ((mh, mm), (ch, cm)) = crate::logic::memo_stats();
             eprintln!(
@@ -696,7 +734,7 @@ fn search_in_order(
                 ch + cm
             );
         }
-        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit })
+        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace })
     };
     let mut unpacked_best_tried = false;
     // the scanning goals' second pass (Options::rescue): the strategies whose failure it addresses,
@@ -711,8 +749,20 @@ fn search_in_order(
     const RESCUE_MISSES: usize = 3;
     // seconds a search without any fit may run (see the fit-time check below)
     const NO_FIT_TIME: u64 = 60;
+    // shuffled cell orders in every scan (the rest of the seeds while nothing fits)
+    const SHUFFLE_SEEDS: u64 = 2;
     let mut rescue_misses = 0;
     let mut refining: Vec<Strategy> = vec![];
+    let shuffled: Vec<Strategy> =
+        shuffled.into_iter().filter(|st| st.seed > SHUFFLE_SEEDS && (!so.max_products_given || st.mp == mp)).collect();
+    let mut shuffled_tried = false;
+    // early stop, off (spec F10.2; `ATF15XX_EARLY_STOP=N`, a test hook, turns it on): the scan
+    // ended after N strategies in a row without a better fit, the best strategy's refinements
+    // still run. Measured 2026-12-02 on the 143 RTL runs with N = 24: a sixth to a fifth of the
+    // remaining time saved, 10 runs worse under the area goal and 13 under speed (the registered
+    // compares at 66.7 instead of 100 MHz: their best fit is a late cut-mapper strategy, retimed).
+    let early_stop: usize = std::env::var("ATF15XX_EARLY_STOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut since_better = 0usize;
     while let Some(st) = queue.pop_front().or_else(|| {
         // when everything is fitted, the best strategy unpacked once more (the plain strategies
         // were, but the best may be a capacity or dense-design one)
@@ -739,13 +789,26 @@ fn search_in_order(
                 }
             }
         }
+        // nothing fits: the plain strategies with the cells in shuffled orders
+        if best.is_none() && !shuffled_tried {
+            shuffled_tried = true;
+            queue.extend(shuffled.iter().copied());
+            if let Some(first) = queue.pop_front() {
+                return Some(first);
+            }
+        }
+        // the strategies that failed for capacity again with the rescue: while nothing fits,
+        // and for the density goal (2 of 143 runs a macrocell smaller by it; 13 % of the work,
+        // half of its fits fail, and no run of the other goals needs it)
         if !rescue_started {
             rescue_started = true;
-            capacity_failed.sort_by_key(|(order, _)| !order);
-            let mut again = capacity_failed.iter().map(|(_, s)| Strategy { rescue: true, ..*s });
-            let first = again.next();
-            queue.extend(again);
-            return first;
+            if best.is_none() || targets.goal == Goal::Density {
+                capacity_failed.sort_by_key(|(order, _)| !order);
+                let mut again = capacity_failed.iter().map(|(_, s)| Strategy { rescue: true, ..*s });
+                let first = again.next();
+                queue.extend(again);
+                return first;
+            }
         }
         None
     }) {
@@ -758,7 +821,12 @@ fn search_in_order(
         // the fit time ends the scan once there is a fit; without one the search goes on, up to
         // NO_FIT_TIME (a design that only a late strategy fits)
         let elapsed = t0.elapsed().as_secs();
-        if si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME)) && !refining.contains(&st) {
+        let out_of_time = si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME));
+        let settled = early_stop > 0 && since_better >= early_stop && best_key.is_some_and(|k| k.0);
+        if (out_of_time || settled) && !refining.contains(&st) {
+            if out_of_time {
+                warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
+            }
             // (the best strategy's refinements still run: put them first and go on)
             if !refined {
                 refined = true;
@@ -768,17 +836,25 @@ fn search_in_order(
                     queue.extend(refining.iter().copied());
                     rescue_started = true;
                     unpacked_best_tried = true;
+                    shuffled_tried = true;
                     tried.pop();
-                    warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
                     continue;
                 }
             }
-            warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
             break;
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
-        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit } = run(st, si)?;
+        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace } = run(st, si)?;
+        let trace_line = |result: String| {
+            if tracing() {
+                let ([prep, tt2, late, key, fit], hit, net) = trace;
+                eprintln!(
+                    "trace: search {search_id} order {order} si {si} t {:.3} prep {prep:.4} tt2 {tt2:.4} late {late:.4} key {key:.4} fit {fit:.4} hit {hit} net {net:016x} cells {n_cells} {result} | {st:?}",
+                    t0.elapsed().as_secs_f64()
+                );
+            }
+        };
         if si == 0 {
             tt2 = t.clone();
             if let (Some(t), Some(dir), 0) = (&t, &so.debug_dir, order) {
@@ -808,19 +884,33 @@ fn search_in_order(
                 // timing first (F8.7): a fit that meets the targets beats one that does not, even
                 // with more macrocells (e.g. one logic level wider instead of two); of fits that
                 // all miss, the one that misses by less; then the goal's order ([`rank`])
+                let tm = std::time::Instant::now();
                 let m = measure(&r, so)?;
+                trace_line(format!(
+                    "ok mcs {} delay {:.1} met {} measure {:.4} fuses {:016x}",
+                    m.macrocells,
+                    m.delay_ns,
+                    m.rank.0,
+                    tm.elapsed().as_secs_f64(),
+                    hash_of(&r.fuses.bits)
+                ));
                 points.push((m.macrocells, m.delay_ns));
                 let k = m.rank;
                 if best_key.map_or(true, |b| k > b) {
                     best_key = Some(k);
                     best = Some((used, r, t, desc));
                     best_st = Some(st);
+                    since_better = 0;
+                } else {
+                    since_better += 1;
                 }
             }
             Err(e) => {
                 if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
                     eprintln!("strategy {si}: {e} ({n_cells} cells)");
                 }
+                trace_line(format!("fail {:?}", e.kind()));
+                since_better += usize::from(best.is_some());
                 if e.rescuable() && !st.rescue {
                     capacity_failed.push((e.rescuable_by_order(), st));
                 }

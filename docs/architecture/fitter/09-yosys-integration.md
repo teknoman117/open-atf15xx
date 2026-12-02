@@ -594,4 +594,7 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   search (another order, as another Yosys run might give); `ATF15XX_CELL_ORDER=netlist` keeps
   the given order and runs one placement order (the flow before 2026-11-30, apart from the
   netlist passes' changes above); `ATF15XX_ORDERS=0,1,2` chooses the placement orders;
-  `ATF_COLLAPSE_CHECK` reports a substitution the inlining bound rejected that would have fitted.
+  `ATF_COLLAPSE_CHECK` reports a substitution the inlining bound rejected that would have fitted;
+  `ATF15XX_SEARCH_TRACE=1` writes a line per strategy run (its time by part, cache hit, result;
+  read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
+  strategies without a better fit (F10.2: measured, not used).

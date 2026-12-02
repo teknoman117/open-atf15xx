@@ -43,6 +43,8 @@ render the kept fit (outputs) ◄───────────────�
    `search::Candidate`.
 2. **Candidate search** (`search::search_all`): every candidate searched side by side; a
    candidate that cannot fit by its cell and pin counts (`search::check_bounds`) fails at once.
+   Candidates that are the same netlist with the same options (two mappings or piece forms
+   that came out alike) are searched once and share the outcome.
    `search::best` keeps the first best by `rank`; per mapping the front end notes its best form.
 3. **Strategy search** (`search::search`, F9.13): the cells put into the structural order (the
    passes see it); then three placement orders (structural, the names' natural order, structural
@@ -51,7 +53,8 @@ render the kept fit (outputs) ◄───────────────�
    limit, inlining ties, enable recovery, output spreading, shuffle seed, vendor-style collapse,
    toggles, foldback signals, input-register packing, rescue, the cut mapper, shared helpers):
    * dense designs (more cells than macrocells) first the vendor-style collapse;
-   * the plain strategies (7), then the same with shuffled orders (8 seeds × 3);
+   * the plain strategies (7), then three of them with the cells in shuffled orders, 2 seeds
+     (the other 6 seeds only while nothing fits);
    * wider sums, unpacked input registers and the cut mapper's strategies;
    * the capacity strategies (below) and three plain strategies with control terms as foldback
      signals (a shared enable or reset term costs a product term per block instead of a
@@ -63,8 +66,26 @@ render the kept fit (outputs) ◄───────────────�
      time): retimed; retimed with block-sized groups; retimed and flattened by one level;
      retimed and flattened as far as it goes. At the end the same four on the best strategy
      (these also run past the fit time);
-   * at the end the strategies that failed for capacity again with the rescue
-     (`Options::rescue`), and the best strategy with its input registers unpacked.
+   * at the end the best strategy with its input registers unpacked; and, while nothing fits
+     or for the density goal, the strategies that failed for capacity again with the rescue
+     (`Options::rescue`).
+
+   What each part of the queue costs and brings was measured on a full scan of the 143 RTL
+   runs (2026-12-02; `tools/flow/search_trace.py` on builds with `ATF15XX_SEARCH_TRACE=1`): 441
+   strategy runs per build, 45 % of them answered by the fit cache, 13 distinct results per
+   build; 59 % of the fitting time in fits that fail. From it:
+   * the shuffled orders were 36 % of the strategy runs and 27 % of the work for the best fit of
+     2 runs: 2 of the 8 seeds stay in the scan;
+   * the rescue pass was 13 % of the work, half of its fits fail, and it gives 2 runs a
+     macrocell under the density goal and nothing under the others: density and no-fit only;
+   * 43 candidate searches (15 % of the work) repeated an identical candidate;
+   * **an early stop is not used.** Ending an order's scan after 24 strategies in a row without
+     a better fit (the best strategy's refinements still run) saved a sixth to a fifth of the
+     remaining time and made 10 runs worse under the area goal and 13 under speed: the
+     registered compares at 66.7 instead of 100 MHz, their best fit being a late cut-mapper
+     strategy, retimed. (A simulation on the trace had predicted no loss; it kept the
+     refinements of the full scan's best strategy, which a stopped scan never reaches.) The
+     hook `ATF15XX_EARLY_STOP=N` turns it on for experiments.
 
    Every goal fits every strategy of the queue within the fit time (`--fit-time`, 25 s: it ends
    the scan once there is a fit; without one the search goes on for up to 60 s); the goals differ

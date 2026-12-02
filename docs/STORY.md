@@ -1133,3 +1133,17 @@ fewer and 59.4 MHz instead of 44.5, speed 191 fewer and 66.6 instead of 50.4, no
 run worse than the vendor, and 19 of 19 on the bench with a retimed 40-bit counter on the chip.
 The arithmetic that started the whole exercise is still slow: lookahead adders need the fitter
 to take an XOR operand and foldback propagate terms from the netlist, and that is not built.
+
+A postscript on cost. The scan had become twice as slow, and the user asked two things: would
+an early stop help, and were we repeating work. A trace of every strategy run of every build
+answered the second at once: 441 strategy runs per build for 13 distinct results, a third of
+them shuffled cell orders that decided two builds out of 143, an eighth of the work in a rescue
+pass that helped one goal on two builds, and whole candidate netlists searched twice because
+two mappings had come out identical. Removing those took a quarter off the default goal's
+build time and changed no result for the worse. The early stop went the other way. Simulated
+on the trace it lost nothing; built, it lost ten builds, the registered compares back at
+66.7 MHz, because the simulation had quietly kept the final refinements of the best strategy,
+which a scan that stops early never finds. The first analysis had also filed the refinements
+of shuffled strategies under "refinements" and so reported the shuffles as useless, until a
+real run lost a macrocell on the UART receiver. Both mistakes were in the analysis, not in the
+fitter, and both were caught only by building and comparing. The stop stayed out.
