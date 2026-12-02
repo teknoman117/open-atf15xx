@@ -121,6 +121,20 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-12-01** (branch `fitter-next`; the user: analyse the algorithm and the result history,
+  propose changes for density, speed, area) — **Analysis and proposals:
+  `docs/plan/density-speed.md`.** Measured on the 121 RTL runs under each goal (3146 / 3086 /
+  3338 macrocells for area / density / speed, 2613 of them mandatory; against the vendor on the
+  same netlists 1914 to 2067 where both fit, the vendor fitting 94 and ours 119). The loss is in
+  arithmetic: adders and accumulators run through 5–28 levels of carry nodes (4–30 MHz),
+  compares through 2–5. More search time changes nothing (density at 120 s = at 25 s on all
+  119). Search defects found: a larger part gives a worse fit in 16 pairs (the capacity
+  strategies run only after a capacity failure); the speed goal is dominated by another goal's
+  fit in 20 runs. An 8-bit accumulator by carry lookahead, hand-written as `.tt2`: 55.6 MHz
+  PROVEN with the propagate terms as macrocell nodes (the flow: 32.3 MHz, speed goal 43.5); as
+  foldbacks it could not be built (hosting never uses cascade helpers; the XOR decomposition
+  skips cells reading foldbacks). Nothing implemented.
+
 * **2026-12-01** (branch `fitter-arch`; the user: study the fitting algorithm, make sure logic has
   not leaked back into `atf15xx-yosys`, refactor the passes as needed, document the architecture
   and its passes) — **The fitter's architecture (spec F10) and two refactors.**
@@ -823,6 +837,13 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`.scratch/upstream/prjbureau`, 8b8a971) before the prjbureau pause; built `open-atf150x-tools`.
 
 ## Open issues
+
+* **Density and speed: the proposals of `docs/plan/density-speed.md`** (2026-12-01), in its
+  order: A the search policy (capacity strategies without a capacity failure, one search for the
+  three goals, foldback hosting on logic for speed, exchange rates: the user's decision); B
+  arithmetic by carry lookahead with foldback propagate terms (needs XOR with foldback inputs,
+  foldback hosting on cascade helpers, foldbacks in the block assignment); C compares likewise;
+  D collapse along the critical path only; E cascade helpers on idle register macrocells.
 
 * **Architecture leftovers** (spec F10.7): the `.tt2` path's preparation (F10.5) and the
   vendor-style collapse of pass 8 overlap (collapse, absorb, legalise) but keep different nodes;
