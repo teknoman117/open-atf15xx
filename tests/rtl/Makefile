@@ -98,7 +98,14 @@ rnd60x16_PARTS := ATF1508AS-TQFP100
 rnd60x16p6l5_PARTS := ATF1508AS-TQFP100
 add20_NOFIT := ATF1504AS-TQFP100
 
-DESIGNS ?= $(FEATURES) $(BENCH)
+# mixed designs: counters, compares, arithmetic, shifters, muxes, decoders and control in one
+# design each, as real designs have them (a UART, a timer, PWM channels, an ALU slice, FIFO
+# control, an oscillator, a stepper controller, a CRC, a display clock, a quadrature decoder);
+# fitter changes are judged on these, not on single structures
+MIXED := uart_tx uart_rx timer16 pwm3 alu8 fifo_ctl nco12 stepper crc16 bcdclock quadpos
+$(foreach d,$(MIXED),$(eval $(d)_PARTS := ATF1504AS-TQFP100 ATF1508AS-TQFP100))
+
+DESIGNS ?= $(FEATURES) $(BENCH) $(MIXED)
 
 # --- the rules -------------------------------------------------------------------------------
 
