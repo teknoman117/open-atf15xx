@@ -196,6 +196,26 @@ equivalent to their `.tt2`.
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`) — **Timing: a pad the device drives is not an outside
+  input** (spec F8.5 item 2, F8.4.1).
+  Found while reading the 64-bit counter's timing report for the fitter work: its carry path
+  (63 register outputs → a buried AND node → the upper T inputs) was listed under *input setup*
+  as "pad of MC128 → q40, 2 UIM passes", and fmax was 100 MHz. The fitter routes an
+  always-enabled output's feedback through its pad, as the vendor does, and `timing.rs` launched
+  paths from a pad only as an outside input. So every register read back through its pin was
+  missing from the register-to-register paths.
+  Fix: a pad driven by its macrocell carries that macrocell's output plus tOD (by slew) plus
+  tIO; a pad whose output enable is not always on is also an outside input.
+  Effect on the reports (the 141 area fits of the day, re-timed): 40 change, e.g. `counter64`
+  100 → 43.5 MHz, `counter16` 100 → 66.7, `quadpos` 100 → 27.8, `fifo_ctl` 100 → 43.5, `tribus`
+  100 → 43.5, `crc16` 55.6 → 43.5; `fsm`, `parity`, `twoclk` had "no register-to-register
+  path" and have one (62.5–66.7 MHz). **Every fmax in the logs before this date is too high
+  for designs whose output registers feed logic.**
+  Checked against the vendor's own model: its `.vo` for an 8-bit counter takes the feedback
+  from the register's Q before the `TRI` cell (tIN + tUIM), although its fuses select the pad
+  (F8.4.1). Evidence for our figure: inferred (datasheet model and fuse semantics).
+  The fitter's side (routing the feedback instead): log 02, the same date.
+
 - **2026-11-30** (branch `inv-yosys069`) — **The "blink register conflict" with Yosys 0.69 was the
   test, not the harness or the names.** `run_tests.sh` broke a macrocell by number (`--mc 63`),
   which holds `counter26` in the 0.71 fit (a fault only reachable ~2^26 cycles from power-up,
@@ -349,6 +369,10 @@ equivalent to their `.tt2`.
   boolector; Yosys 0.33 + yosys-abc come from the tools image): `docker build -t open-atf150x-sim docker/sim/`.
 
 ## Open issues
+
+* **Pad feedback delay on silicon** (2026-12-02, spec F8.5 item 2): the tOD + tIO of a register
+  read back through its pin is inferred. A ring oscillator through a pad against one through the
+  macrocell feedback, divided down on chip and counted by the Arduino, would measure it.
 
 - **`latchsr`: formal check ends in a Yosys ERROR** (found 2026-12-01, on `main` 71c61d9 and on
   branch `order-indep` alike; PROVEN on 2026-11-29): `write_aiger` stops with "Design contains

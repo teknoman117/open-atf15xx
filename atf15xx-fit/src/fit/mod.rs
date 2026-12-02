@@ -140,6 +140,11 @@ pub struct Options {
     /// term to spare. Set by `fit_design` itself for a second attempt after a fit under
     /// [`Options::density`]; the smaller fit is kept.
     pub lend: bool,
+    /// Route an always-enabled output's macrocell feedback instead of its pad wherever the block's
+    /// multiplexers allow (spec F4.6, routing alternatives): the same value without the output
+    /// buffer's delay and the pin's load in the path (spec F8.5). Off by default (the vendor
+    /// routes the pad); the strategy search turns it on; `feedback_first on` as an option.
+    pub feedback_first: bool,
     /// Combinatorial nodes the design asks to keep (`soft_buffer NAME…`, the `.tt2` property
     /// `SOFT_BUFFER = …`): never collapsed into their readers, each in its own macrocell.
     /// Designers use them as delay ("follow") nodes that keep latches built from logic free of
@@ -187,6 +192,7 @@ impl Default for Options {
             density: false,
             share_helpers: false,
             lend: false,
+            feedback_first: false,
             keep_nodes: vec![],
             fold_nodes: vec![],
             spread_outputs: false,
@@ -833,7 +839,7 @@ fn fit_attempt(
     let mut nets = global_nets(dev, &design, opts, &placed);
     let (mut plans, fold_products) = plan_pts(dev, &design, opts, &mut placed, &mut nets)?;
     let folds = host_foldbacks(&design, opts, &mut placed, &mut plans, &fold_products)?;
-    let routing = route_uim(dev, &design, &placed, &plans, &folds)?;
+    let routing = route_uim(dev, &design, opts, &placed, &plans, &folds)?;
     assemble(dev, design, opts, placed, &nets, &plans, &folds, routing)
 }
 

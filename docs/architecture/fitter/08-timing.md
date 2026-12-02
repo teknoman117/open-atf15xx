@@ -176,6 +176,10 @@ Consequently (all **[O]**: identical SDF with and without the option):
   but not in the SDF;
 * PT clocks get tRD only (no tIC), PT control terms get tLAD (not tLAC), output enable gets tXZ
   (not tZX), and the fast-input register path is not modelled;
+* **pin feedback is taken before the output buffer**: the netlist feeds the array from the
+  register's Q (`BUF`, tIN + tUIM) although the fuses select the pad (**[O]**: an 8-bit counter,
+  `fit1504 … -strategy Verilog_sim sdf`, 2026-12-02: `TRI(.Q(q0), .A(q0_Q))` and `BUF(s, q0_Q)`);
+  the silicon path runs through the output buffer and the pin (F8.5 item 2);
 * integer truncation makes -7/-10 paths up to ~2 ns optimistic (tIN 0.5 → 0, tPEXP 0.8 → 0).
 
 The vendor SDF is therefore a functional-simulation aid, not a sign-off timing model.
@@ -192,6 +196,19 @@ An open timing analyser for fitted designs shall (implemented: `atf15xx-sim timi
    PT-driven controls and clocks, tGLOB for global networks, tRD/tCOMB, and tOD1/tOD2/tOD3 (or
    tZX/tXZ) by slew fuse and VCCIO;
 3. add tRPA to tLAD, tLAC, tIC, tACL and tSEXP of macrocells with `LowPower` set;
+   A pad that the macrocell itself drives (its output enable is not off) carries that
+   macrocell's output: the register's tRD, or the sum's arrival + tCOMB, then the output buffer
+   (tOD1/2/3 by slew and VCCIO) and the pad's input buffer (tIO). A register read back through
+   its pin therefore launches a register-to-register path that is tOD + tIO longer than through
+   the macrocell's feedback (at -10: 1 ns with fast slew, 5 ns with slow slew, the default). A
+   pad whose output enable is not always on is also an input from outside (tIO).
+   *Inferred* from the datasheet's model (F8.2: the pad is behind the output buffer) and the
+   fuse semantics (F2.8 rule 2: the UIM line carries the pad); the delay is the datasheet's
+   35 pF figure, a loaded pin is slower. A ring oscillator through a pad against one through
+   the feedback on the bench would confirm it. Until 2026-12-02 the analyser treated every pad
+   as an outside input only: such paths were listed under input setup and missing from fmax
+   (a 64-bit counter was reported at 100 MHz; its carry path through pads is 23 ns, 43.5 MHz).
+   Test `atf15xx-fit/tests/feedback.rs`.
 4. report each pin-to-pin path as max(composed, the datasheet's pin-to-pin value of its class)
    (F8.2.1), and the register-to-register period from tRD + tUIM + tLAD (+ cascades/foldbacks) + tSU;
 5. say which grade and VCCIO it assumed.

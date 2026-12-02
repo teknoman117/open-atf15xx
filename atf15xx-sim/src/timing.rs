@@ -129,6 +129,7 @@ struct Ctx<'a> {
     m: &'a Model,
     p: &'a Params,
     mode: Mode,
+    vccio: Vccio,
     memo_x: BTreeMap<u16, Option<Arrival>>,
     busy: std::collections::BTreeSet<u16>,
     loops: std::collections::BTreeSet<u16>,
@@ -164,7 +165,32 @@ impl Ctx<'_> {
         match s {
             Sig::Const(_) => None,
             Sig::Pin(pin) => (self.mode == Mode::Pin).then(|| Arrival { ns: self.p.get("tIN"), passes: 0, from: From::Pin(pin) }),
-            Sig::Pad(mc) => (self.mode == Mode::Pin).then(|| Arrival { ns: self.p.get("tIO"), passes: 0, from: From::Pad(mc) }),
+            Sig::Pad(mc) => {
+                let c = self.mc(mc).clone();
+                // driven from outside: unless this macrocell always drives the pin
+                let outside = (self.mode == Mode::Pin && c.oe != Oe::Always).then(|| Arrival {
+                    ns: self.p.get("tIO"),
+                    passes: 0,
+                    from: From::Pad(mc),
+                });
+                // the macrocell's own output read back at the pin (spec F8.5): through the
+                // output buffer and the pad's input buffer
+                let own = if c.oe == Oe::Never || c.pin.is_none() {
+                    None
+                } else {
+                    let registered = c.active && c.storage != Storage::Latch;
+                    let out = if c.out_comb || !registered {
+                        self.x(mc).map(|a| a.plus(self.p.get("tCOMB"), 0))
+                    } else if self.mode == Mode::Reg {
+                        Some(Arrival { ns: self.p.get("tRD"), passes: 0, from: From::Reg(mc) })
+                    } else {
+                        None
+                    };
+                    let through = tod(self.m, self.p, mc, self.vccio) + self.p.get("tIO");
+                    out.map(|a| a.plus(through, 0))
+                };
+                Arrival::later(outside, own)
+            }
             Sig::Fb(mc) => {
                 let c = self.mc(mc);
                 if c.fb_comb {
@@ -289,7 +315,7 @@ pub fn analyse(model: &Model, p: &Params, vccio: Vccio) -> Report {
     let regs: Vec<u16> = model.mcs.iter().filter(|c| c.active && c.storage != Storage::Latch).map(|c| c.mc).collect();
     let registered = |mc: u16| model.mcs[mc as usize - 1].active && model.mcs[mc as usize - 1].storage != Storage::Latch;
     // register to register
-    let mut ctx = Ctx { m: model, p, mode: Mode::Reg, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
+    let mut ctx = Ctx { m: model, p, mode: Mode::Reg, vccio, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
     let mut reg_to_reg = vec![];
     for &mc in &regs {
         let skew = ctx.clock_arrival(mc) - (p.get("tIN") + p.get("tGLOB"));
@@ -311,7 +337,7 @@ pub fn analyse(model: &Model, p: &Params, vccio: Vccio) -> Report {
     reg_to_reg.sort_by(|a, b| b.ns.total_cmp(&a.ns));
     let period = reg_to_reg.first().map(|r| r.ns.max(p.get("tCNT")));
     // pin paths
-    let mut ctx = Ctx { m: model, p, mode: Mode::Pin, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
+    let mut ctx = Ctx { m: model, p, mode: Mode::Pin, vccio, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
     let mut tpd = vec![];
     let mut tco = vec![];
     let mut tsu = vec![];

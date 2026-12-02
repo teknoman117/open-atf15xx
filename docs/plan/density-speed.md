@@ -6,6 +6,13 @@ for denser designs and more macrocells for faster ones, within reason.
 
 ## 1. Measurements
 
+**Correction (2026-12-02):** the fmax figures of this section were taken with a timing analysis
+that left out register paths through an output's own pad (log 04). They are too high for
+designs whose output registers feed logic (counters, shift registers, state machines: 40 of the
+141 fits; e.g. `counter64` 100 → 43.5 MHz). The macrocell figures and the arithmetic findings
+stand; the "counters are at the bound, one level" finding does not for wide counters: see
+section 3, F.
+
 All with `main` 2eb04d4, pinned Yosys 0.71 (dev image), speed grade -10:
 
 ```

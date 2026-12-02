@@ -6,6 +6,7 @@ use super::*;
 pub(super) fn route_uim(
     dev: &'static Device,
     design: &Design,
+    opts: &Options,
     placed: &Placed,
     plans: &[PtPlan],
     folds: &Folds,
@@ -94,13 +95,23 @@ pub(super) fn route_uim(
             None
         };
         let alts: Vec<Vec<Source>> = need.iter().map(|x| std::iter::once(x.0).chain(alt_of(x.0)).collect()).collect();
+        // `Options::feedback_first`: every such output through its feedback if the block's
+        // multiplexers allow; else the feedback first, the pad where it has to be
+        let feedback = opts
+            .feedback_first
+            .then(|| {
+                let only: Vec<Vec<Source>> = need.iter().map(|x| vec![alt_of(x.0).unwrap_or(x.0)]).collect();
+                let first: Vec<Vec<Source>> = need.iter().map(|x| alt_of(x.0).into_iter().chain(std::iter::once(x.0)).collect()).collect();
+                route_block_alt(f, &only).or_else(|| route_block_alt(f, &first))
+            })
+            .flatten();
         if std::env::var_os("ATF_FIT_DEBUG").is_some() && route_block_alt(f, &alts).is_none() {
             for (a, (_, name)) in alts.iter().zip(need.iter()) {
                 let n: usize = a.iter().map(|s| (0..40).filter(|&m| f.uim_choices(m).contains(s)).count()).sum();
                 eprintln!("uim block {b}: {name:?} {a:?}: {n} muxes");
             }
         }
-        let assign = route_block_alt(f, &alts).ok_or_else(|| {
+        let assign = feedback.or_else(|| route_block_alt(f, &alts)).ok_or_else(|| {
             // floating buried cells of this block, most inputs first: candidates to move elsewhere
             let mut movable: Vec<(usize, String)> = ((b * 16 + 1)..=(b * 16 + 16))
                 .flat_map(|m| [uses[m].cell, uses[m].hosted])

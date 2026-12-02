@@ -335,6 +335,13 @@ non-identical 1508 output (**open**).
   macrocells when the split ran on every strategy, `docs/plan/structural.md` E4).
 * **Routing alternatives.** An always-enabled output can be routed through its pad or its
   feedback (same value); the matcher prefers the pad (vendor choice) and falls back to the feedback.
+  With `Options::feedback_first` (ours, 2026-12-02; option `feedback_first on`; set by the
+  strategy search for every Verilog build) it is the other way round: a block is routed with
+  every such output through its feedback if its multiplexers allow, else feedback first and
+  the pad where it has to be. The pad is behind the output buffer (F8.5 item 2: tOD + tIO in the
+  path, 5 ns at -10 with slow slew, and the pin's load). Measured on the 143 RTL runs with the
+  corrected analysis: fmax +10 % (geometric mean, every goal), 33 runs faster under the area
+  goal, none worse. Test `atf15xx-fit/tests/feedback.rs`.
 * **Macrocell packing.** The D/Q group (F2.3.1: `DMux`, the shared `OMux`/dfast fuse, `FbMux`)
   lets one macrocell hold two functions:
 

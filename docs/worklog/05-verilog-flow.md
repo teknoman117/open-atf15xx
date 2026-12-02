@@ -2,6 +2,13 @@
 
 ## Status
 
+**2026-12-02** — Fitter work of `docs/plan/density-speed.md`, steps A and E plus a timing
+correction, on the 143 RTL runs (22 of them mixed designs), all fits re-timed with the
+corrected analysis: area 4087 → 4035 macrocells at 44.0 → 54.5 MHz (geometric mean), density
+4003 → 3929 at 44.5 → 51.4, speed 4364 → 4098 at 50.4 → 56.5; no run worse than the vendor.
+fmax figures in this log before this date are too high where output registers feed logic
+(log 04). Journal 2026-12-02.
+
 **2026-12-01** (branch `order-indep`, not merged): a fit no longer depends on the order Yosys
 lists its cells in (spec F9.13): 140 of 140 builds give the same JED in every incoming order.
 Against `main`: 31 better, 2 one macrocell more but faster, 107 the same, none worse; wall
@@ -201,6 +208,25 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`) — **The day's totals, measured the same way.** The
+  timing analysis left out paths through an output's pad until today (log 04), so the
+  comparisons made earlier in the day (the entry below) used fmax figures that were too high
+  on 40 of 141 fits. Re-timed with the corrected analysis (`.scratch/compare.py`, which runs
+  the current `atf15xx-sim timing` on every JED of both sides), morning baseline → now:
+
+  | goal | macrocells | fmax, geometric mean | mixed designs: macrocells, fmax | runs better / traded / worse |
+  |---|---|---|---|---|
+  | area | 4087 → 4035 | 44.0 → 54.5 MHz | 941 → 932, 32.3 → 41.6 MHz | 60 / 12 / 0 |
+  | density | 4003 → 3929 | 44.5 → 51.4 MHz | 917 → 889, 34.2 → 37.4 MHz | 61 / 9 / 1 |
+  | speed | 4364 → 4098 | 50.4 → 56.5 MHz | 1026 → 955, 38.0 → 44.7 MHz | 75 / 2 / 1 |
+
+  The one "worse" under density and speed is `mix` on the ATF1502AS (period 10 → 11 ns for a
+  pin-to-pin delay of 21 → 13 ns: a trade by the metric, which ranks by the longer of the two).
+  What contributed: the cost-based rank and one scan (step A), input registers packed on every
+  package and lender compaction (step E, log 02), and feedback-first routing (log 02).
+  Build time for the 143 runs, 8 at a time: area 127 s, density 160 s, speed 162 s (morning:
+  83, 97, 97).
 
 * **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step A; the user: "come up
   with a metric", judge on mixed designs) — **One scan for every goal, ranked by a cost of

@@ -645,6 +645,8 @@ fn search_in_order(
         // the goals that rank by macrocells first (area, the default, and density): the fewest
         // macrocells in each fit too (Options::density); speed keeps the vendor's order
         sopts.density = true;
+        // and the internal feedback of outputs instead of their pads (spec F8.5: faster)
+        sopts.feedback_first = true;
         sopts.share_helpers |= share;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
         sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));

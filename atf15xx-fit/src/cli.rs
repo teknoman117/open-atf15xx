@@ -77,6 +77,8 @@ pub fn apply(o: &mut Options, key: &str, v: &[String]) -> bool {
         }
         // accepted and ignored (no effect on the bitstream in the cases studied)
         "xor_synthesis" => o.xor_synthesis = b(true),
+        // ours: an always-enabled output's feedback instead of its pad (spec F4.6)
+        "feedback_first" => o.feedback_first = b(true),
         // nodes to keep (`SOFT_BUFFER = A`) or to build as foldbacks (`FOLD = A, B`,
         // `global_fold A`): names separated by commas or spaces
         k @ ("global_fold" | "fold" | "soft_buffer") => {

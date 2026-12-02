@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-02 (feedback)** — Outputs that feed logic are routed through their macrocell
+feedback, not their pad (`Options::feedback_first`, on in every Verilog build): the pad is
+behind the output buffer, which the timing analysis now counts (log 04). fmax +10 % on the 143
+RTL runs by the corrected analysis; earlier fmax figures in this log are too high where output
+registers feed logic. Journal 2026-12-02.
+
 **2026-12-02 (density)** — Cascade helpers cost a macrocell far less often: input registers are
 packed with their pins also on packages with pinless macrocells (they were not at all on the
 ATF1508AS-TQFP100), and one-product registers move into helpers' macrocells after a fit (lender
@@ -126,6 +132,21 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`) — **Feedback first** (spec F4.6 routing alternatives,
+  F8.5 item 2). After the timing analysis was corrected (log 04: a register read back through
+  its pin goes through the output buffer), the fitter's vendor-like preference for the pad
+  showed as lost speed: `counter16` 66.7 MHz instead of 100. `Options::feedback_first` routes a
+  block with every always-enabled output through its feedback if the multiplexers allow, else
+  feedback first; the strategy search sets it, the `.tt2` path keeps the vendor's choice
+  (conformance) unless `feedback_first on` is given.
+  Measured, all fits re-timed with the corrected analysis (`.scratch/compare.py e4 f1`; it
+  re-times every JED with the current `atf15xx-sim`): area 4030 → 4035 macrocells, fmax 49.3 →
+  54.5 MHz geometric mean (33 runs better, 3 traded, none worse); density 3929 → 3929, 46.7 →
+  51.4 MHz (37 better); speed 4087 → 4098, 50.8 → 56.5 MHz. `counter16` is at 100 MHz again,
+  `counter64` at 55.6 (its carry node is a second level: the block-partitioning work).
+  The whole day against the morning's baseline, same analysis (`compare.py base f1`): see
+  log 05. Against the vendor on the same netlists: no run worse under any goal.
 
 * **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` step E) — **Cascade
   helpers on macrocells that hold a register** (spec F4.3 lender compaction, F4.5 rule 7,
