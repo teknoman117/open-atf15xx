@@ -38,7 +38,8 @@ register and a lender and into an XOR cell (`exp_chain.py` on two fits of `chain
 with the lender patched to three more settings), the
 output enable from PT5 under its four fuse settings (`exp_oept5.py`), OE1 as
 a global output
-enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
+enable (`exp_oe1.py`), a counter whose outputs OE1 turns off reading its registers, not the
+pins the bench drives (`exp_voecnt.py`; the vendor's fit of it reads a pin, spec F2.8 rule 16), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
 (`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
 and the lender test again, which leaves a correct image on the chip. One line per check, a summary,

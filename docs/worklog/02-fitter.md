@@ -1147,8 +1147,9 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
      the OE is off (prototype `counter` on 3 families, `mix`, the user's `spi_controller_mode0`,
      sample `led32ser` on the 1502, whose JED fails equivalence against its `.tt2` while the OE
      is off; ours refuses it). Evidence: our model of the vendor JEDs (PROVEN with the OE held
-     on, FAIL with it off); it rests on prjbureau's label of that UIM choice (pad vs macrocell
-     feedback), never checked on silicon. A bench test would settle it (log 06).
+     on, FAIL with it off), and **silicon** since 2026-12-03: the vendor's fit of
+     `tests/rtl/voecnt.v` counts from the pin the bench drives while the outputs are off, 32 of
+     32 rounds; ours from its registers (log 06, `bench/exp_voecnt.py`).
   2. *The `-open_collector` list truncated after 43 entries*: *labelled* (the vendor's `.fit`
      echoes `OUT0, … OUT43, O,`) and the JED sets open-drain on 44 macrocells only. The user's
      `shift-register` board therefore has OUT44–OUT63 push-pull: *inferred* from the fuse, not

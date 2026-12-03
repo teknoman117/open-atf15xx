@@ -337,11 +337,11 @@ D source, output/feedback taps, OE; UIM and GOE selections; global settings). Ev
 | 9 | storage: `Storage` = 1 edge-triggered on the **rising** clock edge, gated by CE (`pt4` if `Pt4Mux` ∧ ¬`Pt4Func`, else 1); `Storage` = 0 transparent latch, open while the clock/enable is 1 | O-sim |
 | 10 | clock: `pt4` if `Pt4Mux` ∧ `Pt4Func`; **constant 1** if ¬`Pt4Mux` ∧ `Pt4Func` (a latch is then always transparent, a flip-flop never clocks — the vendor's encoding of `-strategy global_fold` nodes); global network if ¬`Pt4Func`: (`Gclk1`,`Gclk0`) 11 → GCLK1, 00 → GCLK2, 10 → GCLK3; network n = its pin ⊕ GCLK n invert bit | O-sim (1508 `system-controller` `CPU_Peripheral_Select`; agrees with prjbureau's PT4 table [P]; invert bit: O by encoding only) |
 | 11 | async reset `AR = (Pt3Mux ? pt3 : 0) ∨ (GclrMux = 0 ? GCLR pin ⊕ ¬GclrInvert : 0)`; async preset `AP = (Pt5Mux ∧ Pt5Func) ? pt5 : 0`; **reset has priority** over preset | O-sim; **priority and GCLR polarity silicon-verified** (F2.9) |
-| 12 | pin data = `x` if `OMux` = 1 else `Q`; feedback (`Xnfb`) = `x` if `FbMux` = 1 else `Q`; pad (`Xnp`) = the pin's value, i.e. the driven value when enabled, else the external level | O-sim |
+| 12 | pin data = `x` if `OMux` = 1 else `Q`; feedback (`Xnfb`) = `x` if `FbMux` = 1 else `Q`; pad (`Xnp`) = the pin's value, i.e. the driven value when enabled, else the external level | O-sim; the pad of a disabled output reading the external level **silicon** (2026-12-03, `bench/exp_voecnt.py`: 32 of 32 rounds) |
 | 13 | OE (F2.3.2): code 0 → off; 7 ∧ `Pt5Func` → on; 7 ∧ ¬`Pt5Func` → `pt5` if `Pt5Mux` = 1, **off if PT5 is in the sum**; else GOE n = selected input ⊕ ¬(GOE n invert bit) | O-sim; the PT5-in-sum case **silicon** (2026-12-03, F2.9) |
 | 14 | `OpenDrain` = 1: drives 0 when data is 0 and OE true, otherwise high-Z | O-sim (motioncontroller/spi `INT`) |
 | 15 | power-up state of registers: 0, independent of `Invert` | **silicon, after ISP** (F2.9); cold power-up not yet tested |
-| 16 | the vendor routes register feedback of an output *with* an OE through the pad (F7.1) — a JED written that way reads the pin, not Q | O |
+| 16 | the vendor routes register feedback of an output *with* an OE through the pad (F7.1) — a JED written that way reads the pin, not Q | O; **silicon** (2026-12-03, `bench/exp_voecnt.py` on the vendor's fit of `tests/rtl/voecnt.v`: with the outputs off the counter follows the pin the bench drives, 32 of 32 rounds; ours follows its registers, 32 of 32) |
 
 **Notes on the two inferred rules (11, 15).**
 

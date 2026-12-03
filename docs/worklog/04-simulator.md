@@ -431,10 +431,11 @@ equivalent to their `.tt2`.
   that relies on power-up state should be checked under both `--power-up 0` and `--power-up fuse`.
   For our fitter, a power-up-robust choice is `Invert` = 0 on registers without reset or initial value.
 - **Vendor `blink.v` fit (pass-2 cascade)**: four LED registers with the wrong `Invert` polarity
-  under the model. Reproduce with
+  under the model; the bench agrees (log 06, vendor defect 3). Reproduce with
   `equiv.py .scratch/sim/vflow/blink/vendor/blink.jed --device P1508C84 --tt2 .scratch/sim/vflow/blink/vendor/blink.tt2 --fit .scratch/sim/vflow/blink/vendor/blink.fit`.
 - **Vendor fitter: register feedback of an OE'd output is routed via the pad** (Journal
-  2026-11-24). Our fitter must keep using `fb`. Byte-compatibility with the vendor here would copy
+  2026-11-24; on silicon 2026-12-03, log 06: the vendor's fit of `voecnt` follows the driven
+  pin). Our fitter must keep using `fb`. Byte-compatibility with the vendor here would copy
   the bug; the equivalence check is the arbiter.
 - ~~**decode.rs: `OutputEnable::ProductTerm` is returned for code 7 even when PT5 is in the
   sum**~~: `MacrocellConfig::oe_effective` has given the gated reading since 2026-11-24, and

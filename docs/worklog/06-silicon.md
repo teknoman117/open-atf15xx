@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-03 (vendor pad feedback).** The vendor fitter's register feedback through the pad
+of an OE'd output (vendor defect 1) is confirmed on silicon: its fit of `tests/rtl/voecnt.v`
+counts from the pin the bench drives while the outputs are off, ours from its registers (32
+of 32 rounds each). Periodic check of the branch with that test added: **45 of 45**.
+Journal 2026-12-03.
+
 **2026-12-02 (what vouches for each setting).** Every macrocell setting our fits use is in a
 vendor fit or in an image a bench experiment passed with, checked by the RTL tests
 (`tools/fuzzers/fuse-coverage`); five kinds that were in neither got experiments. Periodic
@@ -69,6 +75,7 @@ signals ≤ ~20 kHz (user note).
 | dual-edge on one pin with network sharing (`designs/vedges.v`, flow default) | rise → a, fall → b, ×8, twice; no start-up edge (b = 0 after programming) | inline (journal) |
 | cascade lender XOR (`lender`, `lender2` + `patch_jed.py`) | A = 1 with `CasMux` = 1, also with a sum PT: model default changed in both simulators | inline (journal) |
 | vendor `blink.v` fit polarity | vendor JED: leds0 = 0 right after start (source 1) ×3; ours: 1 ×3; both 2.00 Hz → vendor defect 3 confirmed | inline (journal) |
+| vendor fit of a counter with OE'd outputs (`tests/rtl/voecnt.v`, OE1 off, P4/P5 driven by the bench, one clock) | vendor JED: the counter follows the driven P4 (its `q[0]` fed back as `MC16.pad`), 32/32 rounds; ours (`MC16.fb`): the source, 32/32 → vendor defect 1 confirmed; a disabled output's pad reads the external level (F2.8 rule 12) | `bench/exp_voecnt.py` |
 | two-level foldback OE (`designs/fold4.tt2`), common-cube De Morgan (`fold3.tt2`) | 64/64 each | `bench/truth.py`, inline |
 | input register packing (`designs/vinreg.v`) | 0/200 random steps wrong | inline (journal) |
 | 40-bit carry chain (`vcnt40.v`, R4: 39 T flip-flops + 1 carry node), counted across the 40-bit wrap | 36/36, all registers read over JTAG | `bench/exp_vcnt40.py` |
@@ -84,6 +91,7 @@ signals ≤ ~20 kHz (user note).
 | lender cells from our fitter (2026-11-29; 8 one-product nodes on cascade helpers' macrocells, 4 with `Invert`; 116 cells + 20 helpers on 128 macrocells), inputs driven and 36 outputs read over EXTEST | 72/72 vectors right; negative control (`--patch N73.Invert=0`): exactly the output reading N73 wrong, 6/72 | `bench/exp_lender.py` |
 | periodic check of `main` 243cda2 (2026-11-30): every bench design rebuilt, proven, programmed, exercised | 18 of 19 checks pass (all 8 images PROVEN; vblink 33.3 Hz at 66.6 MHz; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72 and its negative control 6/72); `vcount` intermittent, a bench clock-line effect (next row) | `tools/silicon/check.sh` |
 | periodic check of `main` 70210a4 (2026-12-01: order-independent placement, cut-mapper and inlining changes, foldback hosting repair): every bench design rebuilt, proven, programmed, exercised | **19 of 19 checks pass** (all 8 images PROVEN; vblink and vcount on silicon; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72, negative control 6/72 as designed, correct image back); 7 min | `tools/silicon/check.sh` |
+| periodic check of branch `fitter-next` 605946d + `voecnt` (2026-12-03: the mapper, output pins by their inputs, the counter with OE'd outputs added) | **45 of 45 checks pass** (17 images PROVEN, 28 bench checks incl. `exp_voecnt.py`), 20 min | `tools/silicon/check.sh` |
 | `vcount` miscounts (2026-11-30): the counter gains a count (8 of 11 bursts) or clears (3) on about 0.1–0.4 % of hand-clocked steps (Uno D4 → P81); the **vendor's fit of the same netlist fails the same way** (7 and 8 bursts per 3,000 steps against ours 4 and 4, alternating, same stimulus) | bench, not fitter: both images PROVEN equal to `vcount.v`; the same image passed 500/500 hours earlier | `.scratch` scripts in the journal entry |
 
 ## Evidence levels
@@ -111,6 +119,23 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-03** (branch `fitter-next`; the user: the still open issues) — **The vendor's pad
+  feedback, on silicon (vendor defect 1).** `tests/rtl/voecnt.v`: a 2-bit counter on P4/P5
+  whose outputs OE1 enables, built by our flow (`--emit-tt2`) and fitted from the same `.tt2`
+  by `fit1508` (wine, the flow's vendor command line; both images keep JTAG). The vendor feeds
+  `q[0]` back as `MC16.pad`, ours as `MC16.fb`; `equiv.py`: ours PROVEN, the vendor's FAIL
+  (step 1988, pin 4). On the bench (`exp_voecnt.py`): clear, count to q with the outputs on,
+  OE1 off, the bench drives the pins to w, one clock, outputs on, read. All 16 (q, w) twice:
+  the vendor's image gives `!w0` and `q1 ⊕ w0` in 32 of 32 rounds (it counts from the pin),
+  ours `q + 1` in 32 of 32. So the defect is real on the chip, not a reading of the model,
+  and the pad entry of a disabled output reads the external level (spec F2.8 rules 12 and 16,
+  F7.1 now *silicon*). `voecnt` joins the silicon designs and the periodic check (ours only).
+  ```
+  target/release/atf15xx-tool build tests/rtl/voecnt.v --top voecnt -d ATF1508AS-PLCC84 --emit-tt2 -o .scratch/silicon/voecnt/ours
+  (cd .scratch/silicon/voecnt/vendor && sh ../../../../tools/fuzzers/common/fit.sh $(cat ../ours/voecnt.vendor-cmd))
+  python3 tools/silicon/bench/exp_voecnt.py .scratch/silicon/voecnt/vendor .scratch/silicon/voecnt/ours
+  ```
 
 * **2026-12-03** (branch `fitter-next`; the mapper's proofs in the dev image, worklog 10) —
   **A clock enable on the third global clock.** One more fit stopped by the audit:
@@ -397,19 +422,17 @@ signals ≤ ~20 kHz (user note).
   scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
 * Cold power-up state (needs power cycling the board); slow vs fast slew; f_max measurement (the
   bench can clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock).
-* Depth: fixed for vblink by a larger toggle-analysis budget (every counter bit but one becomes a 1–2
-  product T flip-flop) plus longer cascades (`--max-products 15`). Still to do: XOR synthesis
-  (PT2 ⊕ sum; would make c6 two PTs instead of a 3-cell cascade), timing-driven choice of the
-  cascade length, and a timing check (F8.5). See docs/architecture/fitter/09-yosys-integration.md.
+* ~~Depth: … Still to do: XOR synthesis, timing-driven choice of the cascade length, and a
+  timing check (F8.5).~~ All three are in the fitter: the mapper's XOR-term mode (spec F11.4),
+  its delay bound (F11.6) and the timing analysis of every fit (F8.5); `vblink` fits for
+  66.6 MHz and runs at it in every periodic check (struck 2026-12-03).
 * ~~Floating dedicated inputs: warn in the flow when `pin_keep off` leaves GCLK/OE/GCLR pins unused.~~ The flow warns (`flow.rs`, pad hazards; checked 2026-12-02).
 * **Inferred, need silicon** (from the former HANDOFF): the 1502AS GOE invert bits (prjbureau
   `C+10−n` vs the vendor `C+3+n`, F2.7; needs an ATF1502AS on the bench). ~~OE-PT5 when PT5 is
   in the sum = never enabled~~: confirmed on silicon 2026-12-03 (`bench/exp_oept5.py`).
-* **Vendor-defect tests the bench can settle** (log 02): (1) a vendor-fitted counter whose
-  outputs have an OE, OE off, pins driven from the Uno: does the counter follow the pins
-  (feedback through the pad)? (3) the vendor's `blink.v` JED: sample the four LEDs over ~20 s by
-  boundary scan: the source counts them down (`~counter`); a polarity error counts them up or out
-  of order. Program only JTAG-safe vendor JEDs, through `tools/silicon/program.sh`.
+* ~~**Vendor-defect tests the bench can settle** (log 02)~~: both settled. (3) the vendor's
+  `blink.v` polarity: confirmed (results table). (1) the pad feedback of an OE'd output:
+  confirmed 2026-12-03 (`exp_voecnt.py`, journal).
 
 ## Artifacts
 

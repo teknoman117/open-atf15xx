@@ -20,9 +20,10 @@ async reset and tri-state outputs on 1502AS/1504AS/1508AS; a latch/preset/bidire
 outputs with an output enable (`q0.OE = oe`) the vendor fitter routes the register feedback
 `q0.Q` through the **pad** (`A1p`, its own `.fit` says `q0 (MC1 P) : MUX 1 Ref (A1p)`), so the counter
 reads its own pins and breaks whenever `oe` is low. Our fitter routes the feedback (`A1fb`) and
-only uses the pad for always-enabled outputs (where the two are equal). Unless the silicon behaves
-differently from prjbureau's and our description of the pad entries, this is a vendor-fitter
-defect; it is the reason our JEDs are not byte-identical for these designs.
+only uses the pad for always-enabled outputs (where the two are equal). This is a vendor-fitter
+defect, confirmed on silicon (2026-12-03, F2.8 rule 16: the vendor's fit of `tests/rtl/voecnt.v`
+counts from the pin the bench drives while the outputs are off; ours from its registers); it is
+the reason our JEDs are not byte-identical for these designs.
 
 ## F7.2 How the crates fit in
 
