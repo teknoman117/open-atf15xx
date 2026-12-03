@@ -99,6 +99,16 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`, the day's final tools: lookahead adders, pinout
+  refits, cascade-or-foldback choice) — **Periodic check: 19 of 19**, after a run with 18
+  (the Verilog-flow check again; run directly three times right after, it passed three times).
+  That check has now failed inside the full check in 2 of 4 runs of the day and in none of 5
+  direct runs, always the known hand-toggled-clock effect or something that only shows in the
+  full sequence; the check threw the experiment's output away, so it could not be told. The
+  check now keeps every experiment's output (`.scratch/silicon/exp_<n>.out`) and names the file
+  on a failure. On the chip in this run: `vcnt40` with two retimed group registers, `vblink`
+  with three retimed nodes.
+
 * **2026-12-02** (branch `fitter-next`) — **The bench's Verilog designs are `tests/rtl/v*.v`
   now** (also RTL tests; log 05), and `check.sh` builds them from there. The check after the
   move, with the shared fit cache and the pruned scan: 18 of 19; the one failure is
@@ -214,6 +224,12 @@ signals ≤ ~20 kHz (user note).
   verified, and ran a verify negative control.
 
 ## Open issues
+
+* **The Verilog-flow check inside `check.sh`** (2026-12-02): failed in 2 of 4 full runs of the
+  day, passed in 5 of 5 direct runs of `exp_verilog.py` on the same images. Read
+  `.scratch/silicon/exp_1.out` at the next failure: whether it is `vcount`'s hand-toggled
+  clock (2026-11-30) or `vblink`, and whether being the first experiment after the builds
+  matters.
 
 * Simulation harness start-up artefacts with negative/inverted clocks: iverilog's testbench
   (`reg x = 1'b0` → x→0 counts as a negedge in the source model) and Verilator (an inverted network

@@ -34,7 +34,8 @@ enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inre
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
 (`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
 and the lender test again, which leaves a correct image on the chip. One line per check, a summary,
-exit 1 if anything failed (about 4 minutes). Needs Yosys, iverilog or Verilator, OpenOCD and the bench: the FT232H shows
+exit 1 if anything failed; each experiment's whole output is kept in
+`.scratch/silicon/exp_<n>.out` (about 4 minutes). Needs Yosys, iverilog or Verilator, OpenOCD and the bench: the FT232H shows
 up only as USB `0403:6014` (no tty), the Uno as `/dev/ttyACM0`. Known bench effect (2026-11-30,
 log 06): `vcount`'s hand-toggled clock (Uno D4 → P81) is now and then counted twice and the counter
 now and then clears, with the vendor's image of the same netlist too, so the Verilog-flow check

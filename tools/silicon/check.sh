@@ -37,7 +37,11 @@ for n in vblink vcount vcnt40 vxor voe1 inreg_cascade fold3 fold4; do
       --fit $S/$n/$n.fit --budget 120 --work .scratch/sim/silicon_$n 2>&1 | grep -oE 'GUARANTEE: [A-Z]+( [0-9]+)?')
   [ "$g" = "GUARANTEE: PROVEN" ]; note $? "prove $n ($g)"
 done
-run() { local name=$1; shift; out=$(timeout 1500 "$@" 2>&1); r=$?; note $r "$name: $(echo "$out" | tail -1)"; }
+# (each experiment's whole output is kept in $S/exp_<n>.out: a failure can be read afterwards)
+nexp=0
+run() { local name=$1; shift; nexp=$((nexp + 1)); out=$(timeout 1500 "$@" 2>&1); r=$?
+  printf '%s\n%s\n' "# $name" "$out" > $S/exp_$nexp.out
+  note $r "$name: $(echo "$out" | tail -1)"; [ $r = 0 ] || echo "     output: $S/exp_$nexp.out"; }
 B=tools/silicon/bench
 run "Verilog flow (vblink at 66.6 MHz, vcount)" python3 $B/exp_verilog.py
 run "40-bit carry chain over boundary scan" python3 $B/exp_vcnt40.py
