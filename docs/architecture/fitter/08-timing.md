@@ -278,7 +278,7 @@ strategy loop, the cell orders, the wide-compare piece forms (F9.12) and the map
 
      | goal | e | one way to read it |
      |---|---|---|
-     | `optimize density` | 0.1 | 1 % fewer macrocells is worth up to 10 % more delay |
+     | `optimize density` | 0.07 | 1 % fewer macrocells is worth up to 15 % more delay (0.1, 10 %, until 2026-12-03: with the mapper's faster fits that took one design over the vendor's macrocell count, which a density build must not exceed; worklog 10) |
      | `optimize area` (the default) | 0.5 | 1 % fewer macrocells is worth up to 2 % more delay |
      | `optimize speed` | 2 | 1 % less delay is worth up to 2 % more macrocells |
 

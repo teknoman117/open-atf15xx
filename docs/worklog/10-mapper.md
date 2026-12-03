@@ -8,8 +8,9 @@ under each goal, every fit proven: against the scan, by each goal's own cost 79,
 runs better and 1, 1 and 2 worse (`counter64`, 69 macrocells at 100 MHz for 67;
 `acc16_pinned` under speed, 49 for 48); 4545 → 3766 macrocells and 70.2 → 77.0 MHz under the
 area goal; the sums of build times 587, 872 and 825 s for the scan's 868, 1169 and 1190.
-Silicon check 43 of 43. Structural choices are in the mapper (F11.3a: block-sized groups;
-the lowerings as choices measured and not adopted). Open issues below.
+Silicon check 43 of 43. Against the vendor fitter no run is worse under any goal (the density
+goal's exchange rate lowered to 0.07 for that). Structural choices are in the mapper (F11.3a:
+block-sized groups; the lowerings as choices measured and not adopted). Open issues below.
 
 ## Scope and ownership
 
@@ -80,6 +81,7 @@ mapper's strategies and then the whole scan.
 |---|---|---|---|---|---|---|
 | area | 164 of 164 pass | 161 = 161 | 4545 → 3766 | 70.2 → 77.0 MHz | 79 / 83 / 1 | 868 → 587 s |
 | density | 164 of 164 pass | 161 = 161 | 4374 → 3595 | 64.2 → 69.3 MHz | 73 / 89 / 1 | 1169 → 872 s |
+| density, exponent 0.07 | 164 of 164 pass | 161 = 161 | 4374 → 3574 | 64.2 → 66.2 MHz | (by its own rate) | 1169 → 925 s |
 | speed | 164 of 164 pass | 161 = 161 | 4638 → 3824 | 72.1 → 78.7 MHz | 79 / 82 / 2 | 1190 → 825 s |
 
 The runs worse: `counter64` (69 macrocells at 100 MHz for 67 at 100; under density 65 at
@@ -314,6 +316,32 @@ Each with what else was on the table.
     the end of a search).
   * **Silicon check** with the search without the scan: 43 of 43 (`tools/silicon/check.sh`;
     the loop that finds the foldback adder's strategy now runs over the mapper's queue).
+  * **Against the vendor fitter** (`tools/fuzzers/fitter-conformance`: the vendor's fitter on
+    the `.tt2` of each run's netlist, wine, the dev image's runs of the scan's removal):
+    ```
+    tools/fuzzers/fitter-conformance/vendor_oracle.sh RUN-DIRS
+    python3 tools/fuzzers/fitter-conformance/coverage.py --flow RUNS --bin-dir target/release [--density]
+    ```
+    area: the vendor fits 123 of 164, we 162; where both fit ours smaller in 53, the same in
+    70, larger in 0 (2149 macrocells for the vendor's 2371). Speed: 126 both, ours smaller in
+    54, larger in 1 and faster (2252 for 2454). Density: 127 both, ours smaller in 53, **one
+    larger**: `add16` on the ATF1504AS, 58 macrocells at 100 MHz for the vendor's 57 at 21.7.
+    A density build must not use more than the vendor (CLAUDE.md). The density goal's
+    exchange rate took 6 macrocells for a delay 3.9 times shorter; recomputed from the
+    trade-off lists of all density runs, 0.07 in place of 0.1 keeps every run at or under the
+    vendor (21 macrocells fewer in all, 8 runs slower). The exponent is now 0.07 (spec F8.7).
+    Rerun on the final tree (dev image, all goals proven): area and density no run larger
+    than the vendor's, speed one larger and faster; 2149 / 2289 / 2252 macrocells for the
+    vendor's 2371 / 2617 / 2454 where both fit.
+  * **Tried, reverted: retiming over more than one stage** (a retimed cut whose leaves may be
+    nodes that have retimed cuts of their own, their next values composed): correct (the
+    self-check and the proofs) and it changed no run. What the late pass does for `acc32` it
+    does on the mapped netlist, whose carries are wide cells; in the mapper a carry's next
+    value composed over the stages below is as wide as the flat cut, and over the limit.
+  * **The foldback adders' netlists are fixed structures**: in their lowering every node is
+    kept by number, so the mapper maps their registers only (150 cells, 150 cuts for
+    `acc32`'s `FOLD` forms). The mapper's own foldback adders would be the forms as choices
+    of F11.3a, which lost.
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -326,8 +354,10 @@ Each with what else was on the table.
 * **The late refinements** (`retime.rs`, `flatten_critical`) stay until what they do is a
   style of the mapper: retiming over more than one register stage, flattening. Two runs
   still gain from them.
-* **`counter64`**: 69 macrocells at 100 MHz for the scan's 67. The price for wide cuts makes
-  the mapper take five groups where three do.
+* **`counter64`** (the RTL test, built with `jtag off`): 69 macrocells at 100 MHz for the
+  scan's 67. At a price of 0.02 for wide cuts the mapper takes three groups and 67 macrocells
+  route without `jtag off`; with it only the cover of 0.05 (five groups) routes. Both prices
+  are queued after a routing failure.
 * **Forms as choices** (F11.3a) lose to separate candidates: a merged netlist would need the
   foldback adders' structure priced as a whole.
 * **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).

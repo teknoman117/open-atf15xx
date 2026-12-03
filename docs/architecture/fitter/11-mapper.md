@@ -278,10 +278,10 @@ of strategy are queued by what the fits say:
   device's macrocells, or nothing fits: both `helper` prices with foldbacks at 0.10.
 * **A fit slower than mapped** (below), at most three times per cell order.
 * **A block that cannot be routed**, or a cell that reads more than a block gets: the same
-  mapping with a price for wide cuts (`Prices::input`: 0.05 cells per leaf beyond half a
-  block's inputs, so that cells sharing structure, such as the groups of F11.3a, become
-  cheaper than cells that each read everything), and with cuts of at most 30, then 24, then
-  16 leaves. A block reads 40 signals for its 16 cells; cells of up to 36 leaves need not
+  mapping with a price for wide cuts (`Prices::input`: 0.02 and 0.05 cells per leaf beyond
+  half a block's inputs, so that cells sharing structure, such as the groups of F11.3a,
+  become cheaper than cells that each read everything), and with cuts of at most 30, then
+  24, then 16 leaves. A block reads 40 signals for its 16 cells; cells of up to 36 leaves need not
   share them (a 40-bit counter flat is 41 cells of which one block would read 43 signals; at
   30 leaves it is 42 cells and routes; the 64-bit counter routes at 100 MHz with the price).
   Only for the fastest mapping of each price, as it was queued: a routing-stress design fails

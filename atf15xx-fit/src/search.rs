@@ -169,11 +169,15 @@ pub fn delay_ns(rep: &atf15xx_sim::timing::Report) -> f64 {
 }
 
 /// How much delay a goal gives for macrocells (spec F8.7): the cost of a fit is
-/// `macrocells × delay^e`. Density: 1 % fewer macrocells is worth up to 10 % more delay; area
+/// `macrocells × delay^e`. Density: 1 % fewer macrocells is worth up to 15 % more delay; area
 /// (the default): 2 %; speed: 1 % less delay is worth up to 2 % more macrocells.
 pub fn delay_exponent(goal: Goal) -> f64 {
     match goal {
-        Goal::Density => 0.1,
+        // (0.1 until 2026-12-03: with the mapper's faster fits it took 58 macrocells at 100 MHz
+        // for 52 at 25.6 on a 16-bit adder on the ATF1504AS, one more than the vendor's 57,
+        // where a density build must use no more than the vendor; 0.07 keeps every RTL run at
+        // or under the vendor's count, worklog 10)
+        Goal::Density => 0.07,
         Goal::Area => 0.5,
         Goal::Speed => 2.0,
     }
@@ -375,8 +379,10 @@ const MAP_POINTS: u8 = 5;
 /// reads 40 signals for its 16 cells, and cells that each read up to 36 need not share them.
 const NARROWER: [u8; 3] = [30, 24, 16];
 
-/// The price of a wide cut's leaves after such a failure, in hundredths of a cell per leaf.
-const INPUT_PRICE: u8 = 5;
+/// The prices of a wide cut's leaves after such a failure, in hundredths of a cell per leaf
+/// (two: `counter64` routes at 100 MHz with 67 macrocells at 0.02 and with `jtag off` at 0.05
+/// only, with 69; 2026-12-03).
+const INPUT_PRICES: [u8; 2] = [2, 5];
 
 /// A foldback's price for the mapper (spec F11.5): a quarter of a cell (one of a cell's five
 /// terms, and a little for the block it ties its readers to); a tenth where macrocells are
@@ -902,9 +908,10 @@ fn search_in_order(
                     // first a price for wide cuts (cells that share structure, such as the
                     // block-sized groups of the choices, become cheaper than cells that each
                     // read everything), then narrower cuts
-                    let priced = (st.input == 0 && st.max_in == 0).then_some(Strategy { input: INPUT_PRICE, ..st });
+                    let priced =
+                        INPUT_PRICES.iter().rev().filter(|_| st.input == 0 && st.max_in == 0).map(|&p| Strategy { input: p, ..st });
                     let narrower = NARROWER.iter().find(|&&n| st.max_in == 0 || n < st.max_in).map(|&n| Strategy { max_in: n, ..st });
-                    for v in [narrower, priced].into_iter().flatten() {
+                    for v in narrower.into_iter().chain(priced) {
                         if !tried.contains(&v) && !queue.contains(&v) {
                             queue.push_front(v);
                         }

@@ -64,7 +64,14 @@ pub fn map_points(
         }
     }
     if dbg {
-        eprintln!("mapper: {} cells, {} cuts, fastest {fastest:.1} ns ({:.2} s)", d.cells.len(), m.cut_count(), t0.elapsed().as_secs_f64());
+        eprintln!(
+            "mapper: {} cells ({} combinatorial, {} kept by number), {} cuts, fastest {fastest:.1} ns ({:.2} s)",
+            d.cells.len(),
+            d.cells.iter().filter(|c| c.storage == crate::netlist::Storage::Comb).count(),
+            d.cells.iter().filter(|c| c.storage == crate::netlist::Storage::Comb && c.node.is_some()).count(),
+            m.cut_count(),
+            t0.elapsed().as_secs_f64()
+        );
     }
     (0..points)
         .map(|k| {
