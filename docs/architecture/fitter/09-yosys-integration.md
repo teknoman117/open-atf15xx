@@ -594,14 +594,13 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   search (another order, as another Yosys run might give); `ATF15XX_CELL_ORDER=netlist` keeps
   the given order and runs one placement order (the flow before 2026-11-30, apart from the
   netlist passes' changes above); `ATF15XX_ORDERS=0,1,2` chooses the placement orders;
-  `ATF_COLLAPSE_CHECK` reports a substitution the inlining bound rejected that would have fitted;
   `ATF15XX_SEARCH_TRACE=1` writes a line per strategy run (its time by part, cache hit, result;
-  read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
-  strategies without a better fit, `ATF15XX_SAME_FUSES=N` when its first N fits gave the same
-  fuses (F10.2: both measured, not used); `ATF15XX_FORMS=ripple,lookahead,fold4,fold8,fold12` keeps
-  only the named word-level forms among the candidates (F9.14, F9.15) and
-  `ATF15XX_ONLY_STRATEGY=N` fits only the scan's strategy N: together they show what one form
+  read by `tools/flow/search_trace.py`); `ATF15XX_FORMS=ripple,lookahead,fold4,fold8,fold12`
+  keeps only the named word-level forms among the candidates (F9.14, F9.15) and
+  `ATF15XX_ONLY_STRATEGY=N` fits only strategy N of the queue: together they show what one form
   or one strategy yields by itself (the silicon check builds its foldback adder with them).
+  The mapper's own hooks are in F11.9. (`ATF_COLLAPSE_CHECK`, `ATF15XX_EARLY_STOP` and
+  `ATF15XX_SAME_FUSES` went with the strategy scan, 2026-12-03.)
 
 ## F9.14 Adders by carry lookahead (2026-12-02)
 

@@ -1341,3 +1341,24 @@ simulates the mapped netlist against the mapper's own input (the first wrong reg
 pass for inverted nodes ran over foldbacks that had just been written already inverted. One
 line. The proofs caught it before any default build could have it, which is what they are
 for; the instruments stay.
+
+**The scan, deleted.** With the mapper's strategies the default and the scan behind them for
+designs nothing else fitted, one question was left: does anything reach the scan? Nothing in
+the test suite did, so it went: the strategies, their netlist passes, the old cut mapper, the
+inlining and recovery passes, about two thousand lines. One design noticed. The 64-bit counter
+had been fitted at 100 MHz by a strategy that cut its carry chain into block-sized groups; the
+mapper's fastest cover had sixty-three cells that each read up to thirty-three signals, which
+no placement could route. The groups came back, not as a pass but as **structural choices**:
+the netlist may name another structure for a node, and the mapper's cuts may pass through
+either. That is the mechanism the textbook mappers use for choices, and the obvious next use
+of it was the front end's five adder forms, merged into one netlist so that the mapper could
+pick a form per bit. Measured, it lost: six runs better, fourteen worse, and slower. A foldback
+adder's structure pays off only as a whole, and a mapper that prices each piece against
+everything else does not see the whole. The forms stay separate candidates; the mechanism
+stays for what it does well.
+
+Removing the scan also removed its brakes, and two remedies the mapper's search had grown
+(other placements for a fit slower than mapped, narrower cuts after a routing failure) ran
+away on the routing-stress designs: 1461 strategy runs for one build when every failure
+asked for more. Capped, 530; the whole suite builds in under a minute, where the scan took
+more than two.

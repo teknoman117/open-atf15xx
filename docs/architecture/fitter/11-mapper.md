@@ -7,8 +7,8 @@ macrocells are traded against delay. Code: `atf15xx-fit/src/map/` (`arch.rs`, `t
 `cover.rs`, `mod.rs`); the passes around it: `passes::map_points`.
 
 State (2026-12-03): the mapper's strategies are the search's queue (F11.9); the strategy scan
-of F10.2 runs only for a design that none of them fits. F11.10 says what the mapper does not
-do yet. Measurements: worklog 10.
+of F10.2 that it replaced is gone. F11.10 says what the mapper does not do yet. Measurements:
+worklog 10.
 
 ## F11.1 The problem
 
@@ -94,6 +94,40 @@ differ in one literal merge). Where that matters most, a decision diagram steps 
 register's toggle function when the composed one would need expansion (a counter bit's is one
 product, and comes out of the composition as one per bit below it), and for the retimed cuts
 (F11.5a), whose function is a product of many small covers, large before it is small.
+
+## F11.3a Structural choices
+
+A netlist can name, for a node or a register, **alternatives**: combinatorial nodes whose
+value is the node's (a register's: its next state, `data ⊕ active_low` with its clock enable
+merged), each built another way (`Design::choices`). The cuts of a node include those of its
+alternatives (`Mapper::cut` with `alt`: the node's value is the alternative's, read through
+one of its cuts), so the cover may take the node from any of its structures, or from several
+at once in different readers. An alternative comes before its node in the order; it is free
+and read by nothing else, so the ones not taken are dropped with the absorbed nodes. The
+mapper clears `choices` in its netlist.
+
+**Block-sized groups** (`map::choices::add_groups`): every combinatorial node whose value is
+a product of more than `block_cells` literals (a counter's carry, a compare's "all equal",
+followed through nodes whose values are products) gets an alternative: the AND of the groups
+it contains whole and of its other literals. The groups are the register outputs those
+products read, per polarity, in the natural order of their names (a word's bits in order),
+`block_cells` at a time, and are shared by every alternative that contains them. A group
+reads registers only and can be retimed (F11.5a): a wide carry is then one level behind
+registers, and the cells that read it read a few groups in place of dozens of signals (the 40
+inputs of a block). This was a fixed pass of the scan (`opt::factor_groups`, F9.8a); as a
+choice the mapper takes it where it pays.
+
+**Forms as choices** (`map::choices::merge_structures`, the test hook `ATF15XX_CHOICES=merge`
+or `both`; not the default): the front end's lowerings of one netlist (F9.14, F9.15) merged
+into one candidate, every combinatorial cell of the other lowerings copied as a free node
+(their kept carries opaque: `Design::opaque`), each register's next state and each
+combinatorial output of another lowering an alternative of the first lowering's. Measured on
+the RTL tests (2026-12-03, host, area goal) against one candidate per lowering: 6 runs better,
+14 worse, the suite slower (a mapping of five lowerings at once in place of five mappings).
+The losses are the foldback adders (their structure needs foldbacks of propagate terms that a
+merged netlist prices against everything else) and the compares (`cmp22` on the ATF1504AS,
+30 macrocells at 100 MHz with the separate lowerings, 28 at 55.6 merged). So the candidates
+stay separate; the mechanism stays for the block-sized groups and for what comes next.
 
 ## F11.4 A register's modes
 
@@ -242,16 +276,26 @@ of strategy are queued by what the fits say:
 
 * **Macrocells short**: when the queue is done and the best fit takes more than 85 % of the
   device's macrocells, or nothing fits: both `helper` prices with foldbacks at 0.10.
-* **A fit slower than mapped** (below).
+* **A fit slower than mapped** (below), at most three times per cell order.
 * **A block that cannot be routed**, or a cell that reads more than a block gets: the same
-  mapping with cuts of at most 30, then 24, then 16 leaves. A block reads 40 signals for its
-  16 cells; cells of up to 36 leaves need not share them (a 40-bit counter flat is 41 cells
-  of which one block would read 43 signals; at 30 leaves it is 42 cells and routes).
+  mapping with a price for wide cuts (`Prices::input`: 0.05 cells per leaf beyond half a
+  block's inputs, so that cells sharing structure, such as the groups of F11.3a, become
+  cheaper than cells that each read everything), and with cuts of at most 30, then 24, then
+  16 leaves. A block reads 40 signals for its 16 cells; cells of up to 36 leaves need not
+  share them (a 40-bit counter flat is 41 cells of which one block would read 43 signals; at
+  30 leaves it is 42 cells and routes; the 64-bit counter routes at 100 MHz with the price).
+  Only for the fastest mapping of each price, as it was queued: a routing-stress design fails
+  routing in most strategies, and when every failure queued its remedies one build ran 1461
+  strategies.
+* **Nothing fits**: the smallest covers (with cheap foldbacks and without) again with shorter
+  cascade chains (15 and 10 terms), with the cells in other orders and outputs spread, and
+  with the fitter's rescue (`Options::rescue`). A design that does not fit fails in seconds
+  (the 20-bit adder on the ATF1504AS: 8 s; with the scan 86 s under load).
 
 The best strategy's refinements (the retiming pass and flattening of F4.2b, F4.2c) and the
-refits from the best pinout follow as in F10.2. The scan's strategies (F10.2) run only when
-no strategy of the mapper fits. `ATF15XX_MAPPER=off` (a test hook) runs the scan as it was,
-`only` the mapper's strategies without the scan behind them.
+refits from the best pinout follow as in F10.2. (Until 2026-12-03 the scan's strategies of
+F10.2 ran behind the mapper's for a design none of them fitted, and `ATF15XX_MAPPER` chose
+between the two; the scan is gone.)
 
 **A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
 If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
@@ -273,9 +317,8 @@ Test hooks:
 
 ## F11.10 Not yet
 
-* **Choices.** The front end's alternatives (ripple, lookahead, the foldback adders, F9.15;
-  the Yosys mappings, F9.9) are separate candidate netlists, each mapped on its own. As choice
-  nodes of one netlist the mapper would pick per word, or per bit.
+* **Forms as choices** lose against separate candidates (F11.3a). The Yosys mappings (F9.9)
+  are not merged at all (their cells have other names).
 * **Retiming over several register stages** in one step, and of nodes whose registers have
   a clock enable or different resets, is not done (the late pass of F4.2b still runs on the
   best strategy).

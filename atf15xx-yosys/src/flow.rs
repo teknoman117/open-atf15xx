@@ -349,6 +349,69 @@ struct Prepared {
     warnings: Vec<String>,
 }
 
+/// The candidates of [`fit_netlists`] with each netlist's forms merged into one candidate as
+/// structural choices (`map::choices::merge_structures`); with `keep`, the other forms too.
+/// A netlist with one form, or one whose forms did not all prepare, stays as it is.
+#[allow(clippy::type_complexity)]
+fn merge_forms(
+    jobs: Vec<(usize, Option<crate::wordmap::ChunkForm>, usize)>,
+    prepared: Vec<Result<Prepared, String>>,
+    keep: bool,
+) -> (Vec<(usize, Option<crate::wordmap::ChunkForm>, usize)>, Vec<Result<Prepared, String>>) {
+    let mut out_jobs = vec![];
+    let mut out_prep = vec![];
+    let mut i = 0;
+    let mut prepared: Vec<Option<Result<Prepared, String>>> = prepared.into_iter().map(Some).collect();
+    while i < jobs.len() {
+        let (k, _, nf) = jobs[i];
+        let group: Vec<usize> = (i..i + nf).collect();
+        let all_ok = group.iter().all(|&j| prepared[j].as_ref().is_some_and(|p| p.is_ok()));
+        if nf < 2 || !all_ok {
+            for &j in &group {
+                out_jobs.push(jobs[j]);
+                out_prep.push(prepared[j].take().expect("once"));
+            }
+            i += nf;
+            continue;
+        }
+        // the merged design (the first form's, the others merged in), then the forms' own
+        // candidates if they stay: the first form's carries the merged design, and with `keep`
+        // the first form comes again as its own candidate
+        let mut design = match &prepared[i] {
+            Some(Ok(p)) => p.design.clone(),
+            _ => unreachable!("checked"),
+        };
+        let mut n = 0;
+        for (m, &j) in group.iter().enumerate().skip(1) {
+            if let Some(Ok(p)) = &prepared[j] {
+                n += atf15xx_fit::map::choices::merge_structures(&mut design, &p.design, &format!("form{m}"));
+            }
+        }
+        if n == 0 {
+            for &j in &group {
+                out_jobs.push(jobs[j]);
+                out_prep.push(prepared[j].take().expect("once"));
+            }
+            i += nf;
+            continue;
+        }
+        // (with `keep`: the merged candidate in place of the first form's, the other forms)
+        let total = if keep { nf } else { 1 };
+        let mut merged = prepared[i].take().expect("once").expect("checked");
+        merged.design = design;
+        out_jobs.push((k, jobs[i].1, total));
+        out_prep.push(Ok(merged));
+        if keep {
+            for &j in group.iter().skip(1) {
+                out_jobs.push((k, jobs[j].1, total));
+                out_prep.push(prepared[j].take().expect("once"));
+            }
+        }
+        i += nf;
+    }
+    (out_jobs, out_prep)
+}
+
 /// Fit the netlists of a design's mappings (spec F9.9). Each netlist with word-level cells is
 /// lowered (`wordmap`) in each of its forms (wide compares built from pieces in two ways, the
 /// first form kept on a tie, F9.12), each candidate is prepared (import, constraints, pins,
@@ -416,6 +479,12 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
             }
         })
         .collect();
+    // the forms of a netlist as structural choices of one candidate (spec F11.3a): the first
+    // form's netlist with the others merged in, the mapper choosing per register and output
+    // which structure to build it from. `ATF15XX_CHOICES` (a test hook): `off` keeps one
+    // candidate per form, `both` the merged one in place of the first form's and the others
+    let mode = std::env::var("ATF15XX_CHOICES").unwrap_or_default();
+    let (jobs, prepared) = if mode == "merge" || mode == "both" { merge_forms(jobs, prepared, mode == "both") } else { (jobs, prepared) };
     // the fitter's search, over the candidates that could be prepared (all for the same part)
     let dev = prepared.iter().find_map(|p| p.as_ref().ok().map(|p| p.part.device));
     let mut found: Vec<Result<atf15xx_fit::search::Found, String>> = Vec::with_capacity(jobs.len());

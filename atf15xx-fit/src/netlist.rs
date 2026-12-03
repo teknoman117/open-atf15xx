@@ -113,6 +113,15 @@ pub struct Design {
     /// place of computing it (which, for a cover the mapper chose because the other polarity
     /// has none within its caps, does not end).
     pub complements: BTreeMap<String, (Sop, Sop)>,
+    /// Structural choices for the mapper (spec F11.3a): node or register -> combinatorial
+    /// nodes whose value is the node's (a register's: its next state, `data` ⊕ `active_low`,
+    /// with its clock enable merged), each built another way. The mapper picks among their
+    /// structures; the alternatives it does not use are dropped. Only the mapper reads it.
+    pub choices: BTreeMap<String, Vec<String>>,
+    /// Nodes of structural choices that their structure keeps as nodes (a lowering's kept
+    /// carries, `node = Some(0)` in their own netlist): the mapper does not look through them,
+    /// but leaves them out where nothing reads them.
+    pub opaque: BTreeSet<String>,
 }
 
 impl Design {

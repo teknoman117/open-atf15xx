@@ -53,37 +53,28 @@ render the kept fit (outputs) ◄───────────────�
    `search::best` keeps the first best by `rank`; per mapping the front end notes its best form.
 3. **Strategy search** (`search::search`, F9.13): the cells put into the structural order (the
    passes see it); then three placement orders (structural, the names' natural order, structural
-   reversed), each a full search, side by side, sharing the netlist passes and the fits of equal
-   netlists; the best by `rank` kept. Per order a queue of strategies (`Strategy`: product
-   limit, inlining ties, enable recovery, output spreading, shuffle seed, vendor-style collapse,
-   toggles, foldback signals, input-register packing, rescue, the cut mapper, shared helpers):
-   * dense designs (more cells than macrocells) first the vendor-style collapse;
-   * the plain strategy, then three plain ones with the cells in shuffled orders, 2 seeds
-     (the other 6 seeds, and the six other plain strategies, only while nothing fits);
-   * wider sums and the cut mapper's strategies;
-   * the capacity strategies (below) and three plain strategies with control terms as foldback
-     signals (a shared enable or reset term costs a product term per block instead of a
-     macrocell and a logic level);
-   * after the first failure for capacity, the capacity strategies (foldback signals, D instead of
-     T flip-flops, the cut mapper), put first;
-   * the level-saving passes (F4.2b, F4.2c, F9.8a) on the first plain strategy and on the cut
-     mapper's, right after the first strategy (so that large designs reach them within the fit
-     time): retimed; retimed with block-sized groups; retimed and flattened by one level;
-     retimed and flattened as far as it goes. At the end the same four on the best strategy
-     (these also run past the fit time);
-   * at the end the best strategy with its input registers unpacked; and, while nothing
-     fits, the strategies that failed for capacity again with the rescue (`Options::rescue`).
+   reversed), each a full search, side by side, sharing the mapper's netlists and the fits of
+   equal netlists; the best by `rank` kept. Per order a queue of strategies (`Strategy`: the
+   mapper's prices and limits and delay bound, F11.9; the late passes; how it is placed):
+   * the mapper's 20 covers: a helper at its cost or cheap (with the wide cells over input
+     registers), foldbacks at none or a quarter of a cell, five delay bounds;
+   * queued by what the fits say (F11.9): cheaper foldbacks when macrocells are short; other
+     placements of a fit slower than mapped; a price for wide cuts, then narrower cuts, after a
+     block that cannot be routed;
+   * at the end the best strategy with its input registers unpacked, and its level-saving
+     passes (F4.2b, F4.2c): retimed; retimed and flattened by one level; retimed and flattened
+     as far as it goes (these also run past the fit time);
+   * while nothing fits, last resorts: the smallest covers with shorter cascade chains, with
+     the cells in other orders and outputs spread, and with the fitter's rescue
+     (`Options::rescue`).
 
-   What left the queue on 2026-12-03, by a trace of full scans of the 163 RTL runs
-   (`tools/flow/search_trace.py`, worklog 05): six of the seven plain strategies, the plain
-   strategies with unpacked input registers, and the rescue under the density goal once
-   something fits. No run under any goal ends worse without them (*oracle-verified*: the RTL
-   tests under the three goals, equal macrocells and fmax in all 489 runs).
-
-   **Since 2026-12-03 the queue is the mapper's strategies (F11.9)**: per order 20 mappings
-   (two helper prices, with and without foldbacks, five delay bounds), more where the fits
-   ask for them. The strategies listed above run only for a design that none of the mapper's
-   fits. The refinements, the unpacked refit and the refits from the pinout apply as before.
+   **The strategy scan** (until 2026-12-03; removed when the mapper's strategies matched or
+   beat it on every RTL test run under every goal, worklog 10) was a queue of 7 plain
+   strategies of netlist passes with knobs (product limit, inlining ties, enable recovery,
+   output spreading, shuffle seeds, vendor-style collapse, toggles, foldback signals,
+   input-register packing, rescue, the E5 cut mapper, shared helpers, block-sized groups),
+   up to 759 strategy runs per build for 27 distinct results (worklog 05, the trace of
+   2026-12-03). Its history is in the paragraphs below and in git.
 
    **Refits from the best fit's pinout** (2026-12-02, at the end of each order's scan): the
    best strategy and its four refinements once more with every floating port bound to the pin
@@ -139,30 +130,32 @@ render the kept fit (outputs) ◄───────────────�
 
 ## F10.3 The netlist passes (Verilog flow)
 
-In this order (`search::search`, `passes`; the cache key of passes 2–7 is `passes::Knobs`):
+In this order (`search::search`, `passes`; passes 2–6 are `passes::map_points`, computed once
+per set of prices and limits and shared by the strategies that need them; 7–10 are
+`passes::finish`, its knobs for 7a and 7b `passes::Late`):
 
 | # | Pass | Function | Spec |
 |---|---|---|---|
 | 1 | structural cell order (on entry to the search) | `order::structural_order` | F9.13 |
-| 2 | toggle recovery: T flip-flops; dead cells removed; wide carries factored into nodes | `opt::toggle_analysis` (once per search), `opt::apply_toggles`, `opt::remove_dead`, `opt::factor_wide` | F7.4, F9.9 |
-| 2a | block-sized groups (strategies with `groups`), before the wide carries are factored: register outputs shared by wide cells as group nodes | `opt::factor_groups` | F9.8a |
-| 3 | clock-enable recovery; dead cells removed | `opt::recover_enables` | F7.4 |
-| 4 | the cut mapper (strategies with `cuts`): macrocell-cost covers by cuts | `cuts::map_cuts` | F4.2a, F9.13 |
-| 5 | greedy inlining of buried nodes (a substitution over 64 × the product limit not minimised) | `opt::collapse_limited` | F7.4, F9.13 |
-| 6 | latch resets recovered; dead cells removed | `opt::recover_latch_resets` | F7.4 |
-| 7 | sums over the product limit split into buried OR nodes | `opt::split_large` | F4.3 |
+| 2 | clock enables merged into the registers' data (the mapper finds them again) | `Design::merge_enables` | F11.4 |
+| 3 | structural choices: wide ANDs as ANDs of block-sized groups | `map::choices::add_groups` | F11.3a |
+| 4 | the mapper: cuts, costs, the cover for each delay bound; a register's mode (D, T, clock enable, XOR term), a node's style (cell, factored, foldback, retimed) | `map::Mapper` | F11 |
+| 5 | latch resets recovered; dead cells removed | `opt::recover_latch_resets`, `opt::remove_dead` | F7.4 |
+| 6 | sums over the product limit split into buried OR nodes | `opt::split_large` | F4.3 |
 | — | (with `--emit-tt2`: the netlist rendered as `.tt2`, the vendor fitter's input) | `tt2out::write` | F3 |
-| 8 | vendor-style collapse (strategies with `vcollapse`): nodes that feed control functions kept, with foldback signals made foldbacks first; without the collapse (strategies with foldback signals only) the shared control nodes whose complement is a product become foldbacks | `Design::collapse_comb_nodes`, `Design::nodes_to_foldbacks_with` | F4.2, F4.6a |
-| 8a | state-only nodes retimed into registers (strategies with `retime`) | `retime::retime_state_nodes` | F4.2b |
-| 8b | the longest paths flattened by one level, or as far as they go (strategies with `flat`) | `opt::flatten_critical` | F4.2c |
-| 9 | output registers absorbed into their pins' cells | `Design::absorb_output_registers` | F4.2 |
-| 10 | special functions legalised (foldback or helper node) | `Design::legalize_special_functions_with` | F4.2 |
-| 10a | toggle flip-flops read off the covers (strategies with toggles); XOR operands absorbed: a cell that is `product ⊕ node` takes the node into its macrocell | `Design::toggles_from_covers`, `Design::absorb_xor_nodes` | F7.4, F4.6b |
-| 10b | the front end's foldback hints made foldbacks (strategies with foldback signals), readers first | `Design::node_to_foldback` over `Design::fold_hints` | F9.15 |
+| 7a | state-only nodes retimed into registers (the refinements with `retime`) | `retime::retime_state_nodes` | F4.2b |
+| 7b | the longest paths flattened by one level, or as far as they go (refinements with `flat`) | `opt::flatten_critical` | F4.2c |
+| 8 | output registers absorbed into their pins' cells | `Design::absorb_output_registers` | F4.2 |
+| 9 | special functions legalised (foldback or helper node) | `Design::legalize_special_functions_with` | F4.2 |
+| 9a | toggle flip-flops read off the covers; XOR operands absorbed: a cell that is `product ⊕ node` takes the node into its macrocell | `Design::toggles_from_covers`, `Design::absorb_xor_nodes` | F7.4, F4.6b |
+| 10 | the nodes the mapper built as foldbacks (and the front end's foldback hints) made foldbacks (strategies with foldbacks), readers first | `Design::node_to_foldback` over `Design::fold_hints` | F11.5, F9.15 |
 | 11 | the placement order of the strategy; its shuffle (seed); output pins spread by fan-in (spread) | `order::*`, `search::spread_pins` | F9.13, F4.5 |
 
-Passes 2–7 are `passes::prepare`, 8–10 `passes::finish` (its knobs for 8a and 8b:
-`passes::Late`).
+Until 2026-12-03 passes 2–6 were toggle recovery (`opt::apply_toggles`), wide carries factored
+(`opt::factor_wide`), block-sized groups (`opt::factor_groups`), clock-enable recovery
+(`opt::recover_enables`), the E5 cut mapper (`cuts::map_cuts`) and greedy inlining
+(`opt::collapse_limited`), each a knob of the scan, and pass 8 had a vendor-style collapse.
+The mapper does what they did, by cost.
 
 ## F10.4 The fitter's passes (`fit::fit_design`)
 

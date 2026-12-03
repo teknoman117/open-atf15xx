@@ -2,6 +2,18 @@
 
 ## Status
 
+**2026-12-03 (the mapper).** The Verilog flow's fitting strategy scan (up to 759 strategy runs
+a build) is replaced by a mapper (`atf15xx-fit/src/map/`, spec F11, log 10): which functions
+become cells, by the macrocell's own cost and a delay model, for a bound on the delay,
+parametric in the architecture (the ATF15xx, and in its tests an XC9500XL-like cell and a plain
+one). Against the scan on the 163 RTL runs, every fit proven (dev image): 4545 → 3763
+macrocells and 70.2 → 76.8 MHz geometric-mean fmax under the area goal, 79 runs better and 1
+worse (`counter64`, 69 macrocells at 100 MHz for 67), the suite in under half the time.
+Retiming moved into the mapper: logic behind input registers may be computed in front of
+them, and the registers go (more input setup time; `--no-retime` keeps them). Three more
+macrocell settings confirmed on the chip (log 06). Release tag `v0.0.2` (local) on the step
+before. Log 10.
+
 **2026-12-02 (a model error).** The bench contradicted a proven fit: a T flip-flop has no
 product term on its XOR (spec F2.8 row 6a). The simulators had it wrong and the fitter had
 used it since 2026-11-24: 15 of 161 RTL runs per goal were PROVEN and would not have worked
@@ -32,7 +44,7 @@ There is no separate handoff document (the user, 2026-12-01): what is open or ne
 | device configuration | `atf15xx-arch` (`config`, `fuses`, `jedec`); `atf15xx-tool config show/build/diff` | **done** (spec C1–C3) | lossless: every committed JED survives fuses → model → TOML text → model → JEDEC unchanged; spec tables tested against the code; the fitter's fuse assembly writes through it, 106/106 fits identical (log 09) |
 | `.tt2` format | `atf15xx-tt2` (library: reader, canonical writer, checks; its CLI was retired 2026-11-30) | **done** (spec F3) | byte-identical round trip of the 5 CUPL-written files of the user's designs and the 95 committed vectors; all 106 local `.tt2` fit identically before and after (log 09) |
 | `.tt2` → `.jed` | `atf15xx-fit`; `atf15xx-tool fit` (native CLI; also the binary `atf15xx-fit`), `fit1502/1504/1508` (the vendor's command line) | **done for the user's designs** | all 8 real CUPL designs fit with their vendor options (`motioncontroller` too: BOUNDED 20 against its `.tt2`, as the vendor's JED is, 2026-11-29); fuse-identical to the vendor (JED in our own layout, F5.0) on the `feat` corpus 98.5 % (1502) / 99.7 % (1504) / 92.8 % (1508) |
-| Verilog → `.jed` → SVF | `atf15xx-yosys` (library; until 2026-11-29 `atf15xx-synth`); `atf15xx-tool build` | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (65 MCs at 100 MHz, ATF1508AS, 2026-12-01) |
+| Verilog → `.jed` → SVF | `atf15xx-yosys` (library; until 2026-11-29 `atf15xx-synth`); `atf15xx-tool build`; the mapper `atf15xx-fit/src/map` (spec F11, since 2026-12-03) | **first version done** | every corpus design that fits is PROVEN against its Verilog, incl. the user's Xilinx `blink.v` (ATF1508AS) and `spi_controller_mode0.v` (ATF1504AS) and a behavioural 64-bit counter (65 MCs at 100 MHz, ATF1508AS, 2026-12-01) |
 | programming + in-circuit debugging | `atf15xx-tool` (module `dbg`, feature `jtag`; commands `program`, `erase`, `part`, `idcode`, `probe`, `sample`, `watch`, `capture`, `drive`, `seq`, `release`/`sample` inside `seq`) | **first version done**; `program`/`erase` checked on the bench (13 s / 6 s at 4 MHz, verify failure detected) | boundary-scan SAMPLE/watch/VCD capture/EXTEST through OpenOCD, cell maps generated at build time from the prjbureau BSDLs (all 12 part/package pairs agree with the device tables); bench: named readout of a 40-bit counter 8/8 (spec D1, log 08) |
 | `.jed` simulation / equivalence | `atf15xx-sim`, `tools/sim/` | **done** | self-checks (emitter vs iverilog, the former Python model 95/95 until 2026-11-25), mutation tests; Verilator engine 100/100; `tools/sim/tests/run_tests.sh` 12/12 |
 | Architecture / fuse semantics | `atf15xx-arch`, `docs/architecture/fitter/` | **done**, with evidence level per item (incl. UIM routing fuses, F2.4) | oracle experiments (`tools/fuzzers/`), prjbureau database and cross-check, silicon |

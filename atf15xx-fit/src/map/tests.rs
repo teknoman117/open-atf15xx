@@ -311,7 +311,7 @@ fn random_netlists_keep_their_function() {
             let m = Mapper::new(&d, arch, &MapOptions::for_arch(arch));
             let mut last = f64::INFINITY;
             // (every other netlist with foldbacks at a price, where the architecture has them)
-            let prices = if seed % 2 == 0 { Prices::PLAIN } else { Prices { helper: 0.3, fold: Some(0.25) } };
+            let prices = if seed % 2 == 0 { Prices::PLAIN } else { Prices { helper: 0.3, fold: Some(0.25), input: 0.0 } };
             for k in 0..4 {
                 let bound = m.fastest_delay(&prices) + k as f64 * m.level();
                 let r = m.map(bound, &prices);
@@ -355,7 +355,7 @@ fn foldbacks_take_the_place_of_helpers() {
     // (without the XOR term, which would take w_i and leave the complement's two terms)
     let arch = PlaArch { xor_term: false, ..atf() };
     let m = Mapper::new(&d, &arch, &MapOptions::for_arch(&arch));
-    let prices = Prices { helper: 1.0, fold: Some(0.25) };
+    let prices = Prices { helper: 1.0, fold: Some(0.25), input: 0.0 };
     let fast = m.map(0.0, &prices);
     assert_same(&d, &fast.design, 300, "flat");
     assert_eq!((fast.cells, fast.helpers, fast.folds, fast.factored), (4, 8, 0, 0));
@@ -394,7 +394,7 @@ fn an_inverted_product_is_a_foldback() {
     let d = design(&["a", "b", "c", "e", "f", "g", "d0", "d1", "d2"], cells);
     let arch = PlaArch { xor_term: false, ..atf() };
     let m = Mapper::new(&d, &arch, &MapOptions::for_arch(&arch));
-    let prices = Prices { helper: 1.0, fold: Some(0.25) };
+    let prices = Prices { helper: 1.0, fold: Some(0.25), input: 0.0 };
     let r = m.map(m.fastest_delay(&prices) + arch.delays.foldback, &prices);
     assert_same_outputs(&d, &r.design, 300, "turned");
     // (one of the two as a foldback is enough: the other's three inverted literals fit)

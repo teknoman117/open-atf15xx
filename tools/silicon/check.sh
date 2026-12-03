@@ -26,7 +26,7 @@ done
 # vaccr the same way: its input registers then host foldbacks
 for d in vacc8x:vacc8 vaccr:vaccr; do
   o=${d%%:*}; n=${d##*:}
-  for s in $(seq 30 70); do
+  for s in $(seq 0 40); do
     ATF15XX_FORMS=fold4 ATF15XX_ONLY_STRATEGY=$s ATF15XX_ORDERS=0 target/release/atf15xx-tool build tests/rtl/$n.v --top $n \
       -d ATF1508AS-PLCC84 --map words -o $S/$o --timestamp X > $S/$o.log 2>&1
     grep -q 'hinted nodes as foldbacks' $S/$o.log && break

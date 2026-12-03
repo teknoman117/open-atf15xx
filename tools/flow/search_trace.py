@@ -46,7 +46,10 @@ def parse(log):
             e.update(kind=m.group(19), measure=0.0)
         # the strategy without its placement order, and the knobs the cached passes depend on
         e['sig'] = ', '.join('%s: %s' % kv for kv in st.items() if kv[0] != 'order')
-        e['prefix'] = tuple(st[k] for k in ('mp', 'toggles', 'enables', 'ties', 'cuts', 'cut_lambda', 'groups'))
+        # (the mapper's netlists are computed once per prices and limits; the scan's passes, in
+        # traces before 2026-12-03, once per their knobs)
+        keys = ('mp', 'cut_lambda', 'fold_price', 'max_in', 'input') if 'map' in st else ('mp', 'toggles', 'enables', 'ties', 'cuts', 'cut_lambda', 'groups')
+        e['prefix'] = tuple(st.get(k) for k in keys)
         out.append(e)
     return out
 
@@ -54,6 +57,19 @@ def parse(log):
 def family(e):
     """The part of the queue a strategy run belongs to (search.rs builds the queue from these)."""
     st = e['st']
+    if 'map' in st:
+        # the mapper's queue (spec F11.9, since 2026-12-03)
+        if st['retime'] == 'true' or st['flat'] != '0':
+            return 'refine'
+        if st['seed'] != '0' or st['spread'] == 'true' or st['rescue'] == 'true' or int(st['mp']) < 30:
+            return 'other placements, last resorts'
+        if st['max_in'] != '0' or st['input'] != '0':
+            return 'after a routing failure'
+        if st['fold_price'] not in ('0', '25'):
+            return 'macrocells short'
+        if st['pack_inputs'] == 'false':
+            return 'unpacked'
+        return 'map point %s' % st['map']
     # (a refinement of a shuffled or rescued strategy exists only because of that strategy)
     if st['seed'] != '0':
         return 'shuffled'

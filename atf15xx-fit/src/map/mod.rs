@@ -28,6 +28,7 @@
 
 pub mod arch;
 pub mod check;
+pub mod choices;
 pub mod cover;
 pub mod tt;
 
@@ -367,6 +368,9 @@ struct Node {
     may_retime: bool,
     /// Its retimed cuts (spec F11.5): over the leaves of its registers' data.
     retimed: Vec<Cut>,
+    /// Structural choices (spec F11.3a): signal ids of combinatorial nodes whose value is this
+    /// node's (a register's: its next state); its cuts include theirs.
+    alts: Vec<u32>,
 }
 
 /// The cuts of a netlist for an architecture; [`Mapper::map`] covers it for a delay bound.
@@ -414,11 +418,15 @@ pub struct Prices {
     pub helper: f64,
     /// A foldback; none: no node becomes one.
     pub fold: Option<f64>,
+    /// A leaf of a cell's cut beyond half a block's inputs (0: none). A block's cells share
+    /// its inputs; cells that each read most of them leave the placement no way to route
+    /// (spec F11.9: the price after a fit failed for that).
+    pub input: f64,
 }
 
 impl Prices {
     /// Helpers at their full cost, no foldbacks.
-    pub const PLAIN: Prices = Prices { helper: 1.0, fold: None };
+    pub const PLAIN: Prices = Prices { helper: 1.0, fold: None, input: 0.0 };
 }
 
 impl<'a> Mapper<'a> {
@@ -452,6 +460,9 @@ impl<'a> Mapper<'a> {
             if c.storage == Storage::Dff {
                 sigs.push(Signal::Fb(c.name.clone(), true));
             }
+        }
+        for alts in d.choices.values() {
+            sigs.extend(alts.iter().map(|a| Signal::Fb(a.clone(), false)));
         }
         sigs.sort();
         sigs.dedup();
@@ -507,7 +518,7 @@ impl<'a> Mapper<'a> {
                     // (with retiming a buried register is in the cover only while something
                     // reads it)
                     free: !kept && (comb || (opts.retime && c.storage != Storage::Latch)),
-                    through: comb && c.node.is_none() && !opts.keep.contains(&c.name),
+                    through: comb && c.node.is_none() && !opts.keep.contains(&c.name) && !d.opaque.contains(&c.name),
                     low: c.active_low,
                     special,
                     xor_ok: arch.xor_term && matches!(c.storage, Storage::Comb | Storage::Dff),
@@ -536,6 +547,7 @@ impl<'a> Mapper<'a> {
                         && !opts.keep.contains(&c.name)
                         && matches!(c.node, None | Some(0)),
                     retimed: vec![],
+                    alts: vec![],
                 }
             })
             .collect();
@@ -570,12 +582,24 @@ impl<'a> Mapper<'a> {
                 }
             }
         }
+        // the structural choices: each alternative a free combinatorial node, read through the
+        // node it stands for
+        for (name, alts) in &d.choices {
+            let Some(&v) = index.get(name.as_str()) else { continue };
+            for a in alts {
+                let sig = id_of[&Signal::Fb(a.clone(), false)];
+                if let Some(u) = driver[sig as usize].filter(|&u| nodes[u].free && nodes[u].through && u != v) {
+                    nodes[v].alts.push(sig);
+                    nodes[u].fanout += 1;
+                }
+            }
+        }
         // topological order of the combinatorial nodes; a cycle (a latch built of gates) is
         // broken at the node that closes it: nobody looks through it, and it arrives as a pin
         let n = nodes.len();
         let deps = |v: usize, nodes: &[Node], driver: &[Option<usize>]| -> Vec<usize> {
             let mut out = vec![];
-            let mut todo: Vec<u32> = nodes[v].fanins.clone();
+            let mut todo: Vec<u32> = nodes[v].fanins.iter().chain(&nodes[v].alts).copied().collect();
             let mut seen_folds: Vec<u32> = vec![];
             while let Some(s) = todo.pop() {
                 if let Some(u) = driver[s as usize] {
@@ -678,6 +702,16 @@ impl<'a> Mapper<'a> {
             return f64::INFINITY;
         }
         self.arch.area(c.terms, weight).unwrap_or_else(|| c.terms.div_ceil(self.arch.cell_terms) as f64)
+    }
+
+    /// [`Mapper::cut_area`] at `prices`, its leaves' price included.
+    fn priced_area(&self, c: &Cut, prices: &Prices) -> f64 {
+        self.cut_area(c, prices.helper) + self.input_price(c, prices)
+    }
+
+    /// What a cut's leaves cost at `prices` (see [`Prices::input`]).
+    fn input_price(&self, c: &Cut, prices: &Prices) -> f64 {
+        prices.input * c.leaves.len().saturating_sub(self.arch.block_inputs / 2) as f64
     }
 
     fn enumerate(&mut self) {
@@ -794,7 +828,12 @@ impl<'a> Mapper<'a> {
             }
             // (the first of them: the composition of a wide function is the mapper's most
             // expensive step, and a node has a cut of registers per level it looks back)
-            for (leaves, choice) in partial.into_iter().take(1) {
+            // (two of them: the one with the fewest nodes among its leaves, and the one with
+            // the fewest leaves)
+            let fewest = (0..partial.len()).min_by_key(|&k| (partial[k].0.len(), k));
+            let picks: Vec<(Vec<u32>, Vec<u16>)> =
+                partial.iter().enumerate().filter(|(k, _)| *k == 0 || Some(*k) == fewest).map(|(_, x)| x.clone()).collect();
+            for (leaves, choice) in picks {
                 let n = leaves.len();
                 let pos_of = |s: u32| leaves.binary_search(&s).expect("a leaf of the cut") as u8;
                 let covers: Vec<(Option<Cover>, Option<Cover>)> = regs
@@ -933,7 +972,18 @@ impl<'a> Mapper<'a> {
             }
             partial = next;
         }
-        let mut cuts: Vec<Cut> = partial.into_iter().filter_map(|(leaves, choice)| self.cut(v, leaves, &choice, memo)).collect();
+        let mut cuts: Vec<Cut> = partial.into_iter().filter_map(|(leaves, choice)| self.cut(v, leaves, &choice, None, memo)).collect();
+        // the cuts of the node's structural choices, as cuts of the node (spec F11.3a)
+        for &a in &node.alts {
+            let u = self.driver[a as usize].expect("an alternative is a node");
+            for (k, c) in self.nodes[u].cuts.iter().enumerate() {
+                if (c.pos.is_some() || c.neg.is_some()) && !cuts.iter().any(|x| x.leaves == c.leaves) {
+                    if let Some(x) = self.cut(v, c.leaves.clone(), &[k as u16 + 1], Some(a), memo) {
+                        cuts.push(x);
+                    }
+                }
+            }
+        }
         if cuts.len() <= self.opts.cuts {
             return cuts;
         }
@@ -967,16 +1017,24 @@ impl<'a> Mapper<'a> {
 
     /// The cut of node `v` with these leaves, each fanin read as `choice` says: its covers and
     /// its cost. None if the node's function over the leaves has no cover within the caps (the
-    /// node's own fanins always give a cut).
-    fn cut(&self, v: usize, leaves: Vec<u32>, choice: &[u16], memo: &mut Memo) -> Option<Cut> {
+    /// node's own fanins always give a cut). With `alt`, the node's value is that of its
+    /// structural choice `alt` (a signal), read through `alt`'s cut `choice[0] − 1`.
+    fn cut(&self, v: usize, leaves: Vec<u32>, choice: &[u16], alt: Option<u32>, memo: &mut Memo) -> Option<Cut> {
         let node = &self.nodes[v];
         let n = leaves.len();
-        let native = choice.iter().all(|&k| k == 0);
+        let native = alt.is_none() && choice.iter().all(|&k| k == 0);
+        let alt_local: Vec<Vec<(u32, bool)>>;
+        let (local, fanins, low): (&[Vec<(u32, bool)>], &[u32], bool) = match alt {
+            None => (&node.local, &node.fanins, node.low),
+            Some(a) => {
+                alt_local = vec![vec![(a, true)]];
+                (&alt_local, std::slice::from_ref(alt.as_ref().expect("given")), false)
+            }
+        };
         let cap = (2 * self.opts.max_terms).max(16);
         let at = |s: u32| leaves.binary_search(&s).expect("a leaf of the cut") as u8;
         // per fanin: its covers over the cut's leaves (the fanin's value and its complement)
-        let fanin_covers: Vec<(Option<Cover>, Option<Cover>)> = node
-            .fanins
+        let fanin_covers: Vec<(Option<Cover>, Option<Cover>)> = fanins
             .iter()
             .zip(choice)
             .map(|(&s, &k)| {
@@ -991,7 +1049,7 @@ impl<'a> Mapper<'a> {
                 }
             })
             .collect();
-        let (pos, neg, table) = self.value_covers(&node.local, node.low, &node.fanins, &fanin_covers, n, cap, false, memo);
+        let (pos, neg, table) = self.value_covers(local, low, fanins, &fanin_covers, n, cap, false, memo);
         let own_q = node.q.and_then(|q| leaves.binary_search(&q).ok());
         let q = own_q.filter(|_| node.may_toggle);
         let mut enable: Option<(usize, Enable)> = None;
@@ -1353,13 +1411,13 @@ impl<'a> Mapper<'a> {
             }
         };
         match style {
-            Style::Cell => (c.terms != usize::MAX).then(|| (cell(c.terms, 0.0), 0, self.cut_area(c, prices.helper), NEVER)),
+            Style::Cell => (c.terms != usize::MAX).then(|| (cell(c.terms, 0.0), 0, self.priced_area(c, prices), NEVER)),
             Style::Factored => {
                 let (fb, price, (terms, folds)) = (self.arch.foldback?, prices.fold?, c.factored?);
                 if level as usize + 1 > fb.levels {
                     return None;
                 }
-                let area = self.arch.area(terms, prices.helper)? + folds as f64 * price;
+                let area = self.arch.area(terms, prices.helper)? + folds as f64 * price + self.input_price(c, prices);
                 Some((cell(terms, dl.foldback), 0, area, NEVER))
             }
             Style::Fold => {
@@ -1375,7 +1433,7 @@ impl<'a> Mapper<'a> {
                 None => Some((
                     [dl.reg_out, NEVER],
                     0,
-                    self.cut_area(c, prices.helper),
+                    self.priced_area(c, prices),
                     at[0] + self.cell_delay(c.terms.min(self.arch.max_terms())) + dl.setup,
                 )),
                 // (a retimed cut with its sum factored)
@@ -1384,7 +1442,7 @@ impl<'a> Mapper<'a> {
                     if level as usize + 1 > fb.levels {
                         return None;
                     }
-                    let area = self.arch.area(terms, prices.helper)? + folds as f64 * price;
+                    let area = self.arch.area(terms, prices.helper)? + folds as f64 * price + self.input_price(c, prices);
                     Some(([dl.reg_out, NEVER], 0, area, at[0] + self.cell_delay(terms) + dl.foldback + dl.setup))
                 }
             },
@@ -1646,9 +1704,19 @@ impl<'a> Mapper<'a> {
                         best = Some((rank, k, style, out, level, end));
                     }
                 }
-                let (_, k, style, out, level, end) = best.expect("the current way");
-                let f = sel.flow[v];
-                self.take(&mut sel, v, k, style, out, level, f, end);
+                // (none: the current way became impossible as the nodes before it changed, a
+                // foldback now a level too deep; the fastest way that is possible)
+                let best = best.or_else(|| {
+                    self.variants(v, retimed)
+                        .filter_map(|(k, style)| {
+                            self.variant(v, k, style, &sel, prices).map(|(out, level, _, end)| ((0.0, 0, 0.0), k, style, out, level, end))
+                        })
+                        .min_by(|a, b| self.key(a.3).max(a.5).total_cmp(&self.key(b.3).max(b.5)))
+                });
+                if let Some((_, k, style, out, level, end)) = best {
+                    let f = sel.flow[v];
+                    self.take(&mut sel, v, k, style, out, level, f, end);
+                }
                 self.reference(self.chosen(v, &sel), &sel, &mut refs, prices);
             }
         }
@@ -1661,9 +1729,9 @@ impl<'a> Mapper<'a> {
         match (sel.style[u], prices.fold, c.factored) {
             (Style::Fold, Some(p), _) => p,
             (Style::Factored | Style::Retimed, Some(p), Some((terms, folds))) => {
-                self.arch.area(terms, prices.helper).unwrap_or(f64::INFINITY) + folds as f64 * p
+                self.arch.area(terms, prices.helper).unwrap_or(f64::INFINITY) + folds as f64 * p + self.input_price(c, prices)
             }
-            _ => self.cut_area(c, prices.helper),
+            _ => self.priced_area(c, prices),
         }
     }
 
@@ -1905,6 +1973,9 @@ impl<'a> Mapper<'a> {
         d.xor_given.extend(xors);
         d.flat_sums.extend(flat);
         d.complements.extend(given);
+        // (the structural choices are the mapper's: the alternatives it did not take are gone)
+        d.choices.clear();
+        d.opaque.clear();
         // the special functions and the netlist's foldbacks read the turned and the retimed
         // nodes as the cells do
         if turned.iter().any(|t| *t) || renamed.iter().any(|r| r.is_some()) {
