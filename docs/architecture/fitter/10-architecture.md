@@ -38,7 +38,8 @@ render the kept fit (outputs) ◄───────────────�
    `--map auto`: gates and words (`flow::auto_modes`; `density` and `speed` add `abc-lut4` and
    `abc-lut6`); when none fits, the goal's fallback mappings (`flow::fallback_modes`: `abc-lut4`,
    `abc-lut6` for `area`). A netlist with word-level cells is lowered once per form
-   (`wordmap::CHUNK_XOR4`, and `CHUNK_FLAT3` when it has a wide compare). Each lowering is
+   (`wordmap::CHUNK_XOR4`; `CHUNK_FLAT3` when it has a wide compare; `LOOKAHEAD4` when it has
+   an adder, F9.14). Each lowering is
    imported and prepared (power-up policy, part, options, constraints, pins, timing targets) as a
    `search::Candidate`.
 2. **Candidate search** (`search::search_all`): every candidate searched side by side; a

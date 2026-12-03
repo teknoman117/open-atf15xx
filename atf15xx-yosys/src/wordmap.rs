@@ -7,7 +7,8 @@
 //! * `==` / `<` share one `a_i ⊕ b_i` node per bit pair (common subexpressions across cells), and
 //!   compare with constants are single products;
 //! * `x + 1` carries are products of the lower bits (no ripple chain: toggle recovery and carry
-//!   chains, F9.8, take it from there); general adders ripple with majority carries;
+//!   chains, F9.8, take it from there); general adders ripple with majority carries, or, as a
+//!   second form the fitter ranks, by carry lookahead over propagate nodes (F9.14);
 //! * variable shifts / `$shiftx` (`in[s]`) and `$pmux` become one product per case.
 //!
 //! The result is the fine-cell form the importer already reads (`$sop`, flip-flops, `$_TBUF_`),
@@ -305,12 +306,17 @@ pub struct ChunkForm {
     pub xor_nodes: bool,
     /// bits per piece
     pub bits: usize,
+    /// adders by carry lookahead ([`add_lookahead`], spec F9.14) instead of a ripple of majority
+    /// carries
+    pub lookahead: bool,
 }
 
 /// XOR nodes per bit, 4-bit pieces (the default).
-pub const CHUNK_XOR4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK };
+pub const CHUNK_XOR4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: false };
 /// Flat 3-bit pieces.
-pub const CHUNK_FLAT3: ChunkForm = ChunkForm { xor_nodes: false, bits: 3 };
+pub const CHUNK_FLAT3: ChunkForm = ChunkForm { xor_nodes: false, bits: 3, lookahead: false };
+/// As [`CHUNK_XOR4`], adders by carry lookahead.
+pub const LOOKAHEAD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true };
 
 /// `a == b` over a chunk as a flat cover of its bits: Π (a_i·b_i + !a_i·!b_i), expanded.
 fn eq_flat(a: &[Lb], b: &[Lb]) -> Vec<Prod> {
@@ -400,6 +406,10 @@ fn flat_eq_node(ctx: &mut Ctx, a: &[Lb], b: &[Lb]) -> Lb {
     x
 }
 
+/// (The per-bit term stays `!a_i·b_i`. Written over the bit pair's XOR node as `!a_i·x_i`, which
+/// reads two signals per bit as the lookahead adder's carries do, the compares came out larger:
+/// a 16-bit registered compare 49 macrocells for 41, measured 2026-12-02; the mapper can then no
+/// longer take the XOR nodes into the pieces.)
 /// `a < b` for a wide compare (spec F9.12): per chunk c the flat less-than `l_c` and the equality
 /// `e_c`, then `a < b = Σ_c l_c·Π_{d>c} e_d`. Every cell reads at most ~3·CHUNK signals, and the
 /// combining cell two per chunk.
@@ -486,12 +496,92 @@ fn add(ctx: &mut Ctx, a: &[Lb], b: &[Lb], cin: Lb) -> Vec<Lb> {
             return out;
         }
     }
+    if ctx.form.lookahead && n > 2 {
+        return add_lookahead(ctx, a, b, cin);
+    }
     let mut c = cin;
     for i in 0..n {
         let s = ctx.xor_small(&[a[i], b[i], c]);
         out.push(s);
         if i + 1 < n {
             c = ctx.emit(vec![vec![(a[i], true), (b[i], true)], vec![(a[i], true), (c, true)], vec![(b[i], true), (c, true)]]);
+        }
+    }
+    out
+}
+
+/// Bits per carry-lookahead group: a sum bit of the group is the XOR of its propagate node with
+/// a carry of at most four products, one macrocell by XOR synthesis (spec F4.6b).
+const LOOKAHEAD_GROUP: usize = 4;
+/// Lower bits a group carry is flat over (three groups: 24 signals, one product per bit and
+/// one more); the group carry at the start of that span continues the chain. Measured with 8
+/// and 12 on the adders and accumulators of the RTL tests (2026-12-02): 12 is as fast or
+/// faster (a 24-bit accumulator 29.4 MHz for 23.8).
+const LOOKAHEAD_SPAN: usize = 12;
+
+/// `a + b + cin` by carry lookahead (spec F9.14; LSB first, width of `a`), with the macrocell
+/// in mind:
+///
+/// * per bit a propagate node `x_i = a_i ⊕ b_i` (two product terms through the XOR; shared with
+///   the compares of the same operands); generate `a_i·b_i = a_i·!x_i` and kill
+///   `!a_i·!b_i = !a_i·!x_i` are products of two literals that need no `b_i`: the carries read
+///   two signals per bit;
+/// * groups of [`LOOKAHEAD_GROUP`] bits; the carry into a group is one node, flat over the
+///   generate and propagate of the up to [`LOOKAHEAD_SPAN`] bits below it (one product per bit)
+///   and the group carry at the start of that span;
+/// * a sum bit is `x_i ⊕ c_i`, the carry into the bit flat over the lower bits of its group and
+///   the group carry, written out with its complement (the same sum with kill for generate):
+///   up to 8 products that XOR synthesis fits into one macrocell (`x_i` on the XOR's product
+///   term, 4 products in the sum).
+///
+/// Depth: the propagate nodes, one group-carry node per span, the sum: 3 levels up to 16 bits,
+/// one more per further 12 bits, where the ripple has one per bit.
+fn add_lookahead(ctx: &mut Ctx, a: &[Lb], b: &[Lb], cin: Lb) -> Vec<Lb> {
+    let n = a.len();
+    let x: Vec<Lb> = (0..n).map(|i| ctx.xor_small(&[a[i], b[i]])).collect();
+    // the carry into bit `to`, flat over the bits from `from`, given the carry `c` into `from`;
+    // `kill`: its complement
+    let carry = |from: usize, to: usize, c: Lb, kill: bool| -> Vec<Prod> {
+        let mut prods: Vec<Prod> = vec![];
+        for m in from..to {
+            // generate a·b = a·!x, kill !a·!b = !a·!x: with the propagate node the carries read
+            // two signals per bit instead of three (a block has 40 inputs)
+            let mut p: Prod = vec![(a[m], !kill), (x[m], false)];
+            p.extend((m + 1..to).map(|l| (x[l], true)));
+            prods.push(p);
+        }
+        let mut p: Prod = (from..to).map(|l| (x[l], true)).collect();
+        p.push((c, !kill));
+        prods.push(p);
+        prods
+    };
+    let mut out = vec![];
+    // the group carries by the bit they enter
+    let mut group_carry: BTreeMap<usize, Lb> = BTreeMap::from([(0, cin)]);
+    for s in (0..n).step_by(LOOKAHEAD_GROUP) {
+        let c_in = if s == 0 {
+            cin
+        } else {
+            let base = if s <= LOOKAHEAD_SPAN { 0 } else { (s - 1) / LOOKAHEAD_SPAN * LOOKAHEAD_SPAN };
+            let c = ctx.emit(carry(base, s, group_carry[&base], false));
+            group_carry.insert(s, c);
+            c
+        };
+        for i in s..(s + LOOKAHEAD_GROUP).min(n) {
+            if i == s {
+                out.push(ctx.xor_small(&[a[i], b[i], c_in]));
+                continue;
+            }
+            let mut prods: Vec<Prod> = vec![];
+            for mut p in carry(s, i, c_in, true) {
+                p.push((x[i], true));
+                prods.push(p);
+            }
+            for mut p in carry(s, i, c_in, false) {
+                p.push((x[i], false));
+                prods.push(p);
+            }
+            out.push(ctx.emit(prods));
         }
     }
     out
@@ -782,11 +872,82 @@ pub fn has_wide_compare(netlist: &Netlist) -> bool {
     })
 }
 
-/// Lower every module of a netlist, wide compares in the given form.
+/// Does the netlist add words of more than two bits ([`LOOKAHEAD4`] builds them otherwise)?
+pub fn has_adder(netlist: &Netlist) -> bool {
+    netlist.modules.values().any(|m| m.cells.values().any(|c| matches!(c.ty.as_str(), "$add" | "$sub" | "$neg") && param(c, "Y_WIDTH") > 2))
+}
+
+/// Lower every module of a netlist, wide compares and adders in the given form.
 pub fn lower(netlist: &mut Netlist, form: ChunkForm) -> Result<usize, String> {
     let mut n = 0;
     for m in netlist.modules.values_mut() {
         n += lower_module(m, form)?;
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value of a lowered bit: a constant, an input net (from `inputs`), or the `$sop` cell
+    /// that drives it.
+    fn eval(ctx: &Ctx, b: Lb, inputs: &BTreeMap<u64, bool>) -> bool {
+        let n = match ctx.res(b) {
+            Lb::C(v) => return v,
+            Lb::Net(n) => n,
+        };
+        if let Some(&v) = inputs.get(&n) {
+            return v;
+        }
+        let cell = ctx.out.values().find(|c| c.connections["Y"] == vec![Bit::Net(n)]).expect("a driver");
+        let a: Vec<bool> = cell.connections["A"].iter().map(|x| eval(ctx, to_lb(x), inputs)).collect();
+        let (w, depth) = (a.len(), param(cell, "DEPTH"));
+        let Const::Str(table) = &cell.parameters["TABLE"] else { panic!("TABLE") };
+        let bits: Vec<bool> = table.chars().rev().map(|c| c == '1').collect();
+        (0..depth).any(|k| (0..w).all(|j| (!bits[2 * w * k + 2 * j + 1] || a[j]) && (!bits[2 * w * k + 2 * j] || !a[j])))
+    }
+
+    /// The lookahead adder against integer addition: 14 bits (four groups, two spans of the
+    /// carry chain) with carry in, 4000 random operand pairs, and the corners.
+    #[test]
+    fn lookahead_adder_adds() {
+        const N: usize = 14;
+        let mut ctx = Ctx {
+            next: 1000,
+            n: 0,
+            alias: BTreeMap::new(),
+            out: BTreeMap::new(),
+            xors: BTreeMap::new(),
+            chunk_eq: BTreeMap::new(),
+            form: LOOKAHEAD4,
+        };
+        let a: Vec<Lb> = (0..N as u64).map(Lb::Net).collect();
+        let b: Vec<Lb> = (0..N as u64).map(|i| Lb::Net(100 + i)).collect();
+        let cin = Lb::Net(200);
+        let sum = add(&mut ctx, &a, &b, cin);
+        assert_eq!(sum.len(), N);
+        let mask = (1u64 << N) - 1;
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut cases: Vec<(u64, u64, bool)> =
+            vec![(0, 0, false), (mask, 0, true), (mask, mask, true), (0x1555, 0x2aaa, true), (mask, 1, false)];
+        for _ in 0..4000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            cases.push((seed & mask, (seed >> 20) & mask, seed >> 60 & 1 == 1));
+        }
+        for (x, y, c) in cases {
+            let mut inputs: BTreeMap<u64, bool> = BTreeMap::from([(200, c)]);
+            for i in 0..N as u64 {
+                inputs.insert(i, x >> i & 1 == 1);
+                inputs.insert(100 + i, y >> i & 1 == 1);
+            }
+            let want = (x + y + u64::from(c)) & mask;
+            let got = (0..N).fold(0u64, |acc, i| acc | u64::from(eval(&ctx, sum[i], &inputs)) << i);
+            assert_eq!(got, want, "{x:#x} + {y:#x} + {c}");
+        }
+        // one propagate node per bit, a group carry for the groups at 4, 8 and 12, and no ripple
+        assert!(ctx.out.len() <= N + 3 + N, "{} cells", ctx.out.len());
+    }
 }

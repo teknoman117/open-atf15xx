@@ -145,6 +145,15 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`) — **The partitioner before the greedy placement:
+  worse** (the user: always question the placement algorithm). The buried cells are placed
+  first fit in the vendor's block order; the block assignment by fan-in (`Placer::Partition`)
+  only follows a failure. Tried the other way round (a hook, not kept), 161 runs: area no run
+  better, 3 traded, 8 worse (`stepper` 54 → 56 macrocells, `cmpreg` 17 → 19, `timer16` 49 →
+  50); density 4 better, 3 traded, 3 worse; speed 2 better, 4 traded, 7 worse. Fewer inputs per
+  block is not what saves macrocells; where helpers and foldback hosts fall is (the two entries
+  below). The greedy order stays.
+
 * **2026-12-02** (branch `fitter-next`; the user: go after the open issues, always question
   the placement algorithm) — **Fixed pinouts: cascade or foldbacks, refits from a pinout, two
   dead ends** (spec F4.5 rule 7d, F10.2, F10.4).
@@ -998,28 +1007,16 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   planning comes after it). To try: an estimate of each block's foldbacks before the buried
   cells are placed, or the partitioner's cost extended by it.
 
-* **Carries of adders, accumulators and compares: not done** (2026-12-02;
-  `docs/plan/density-speed.md` B and C). After retiming and flattening these limit the mixed
-  designs (`alu8` 17 MHz, `nco12` 26, `stepper` 28, `acc16` 21, `add16` 26). The design, for
-  whoever takes it up:
-  * The Verilog flow has no `.tt2` in the middle (Yosys JSON → importer → `Design`; the `.tt2`
-    is only written for the vendor oracle), and the word-level cells are lowered in the front
-    end (`atf15xx-yosys/src/wordmap.rs`), its forms being candidates the fitter ranks. A
-    lookahead form belongs there, as one more candidate.
-  * The form: per bit a generate product `a·b` (inline) and a propagate `a + b` as a foldback
-    (its complement is one product); the carry into bit i flat over them (i products); an
-    accumulator bit as a T flip-flop `T = b ⊕ c` with `b` on the XOR's product term; an adder
-    bit as `(a ⊕ b) ⊕ c` with an `a ⊕ b` node (which retiming registers where the operands are
-    registers). Two levels and a foldback whatever the width, in groups of a block's inputs.
-  * What the fitter lacks: (1) an XOR operand given by the netlist (`Design::xor` exists as
-    the carrier) for cells of more than 12 signals and cells that read foldbacks
-    (`find_xor_splits` skips both); (2) foldbacks hosted on cascade helpers' PT1, and chains
-    planned so that a block keeps hosts free (the 2026-12-01 experiment failed on this: 13
-    foldbacks, 16 free product terms, all on helpers); (3) the block assignment counting a
-    block's 16 foldbacks.
-  * The 2026-12-01 experiment (an 8-bit accumulator by hand): propagate terms as macrocell
-    nodes 55.6 MHz in 37 macrocells, PROVEN; as foldbacks an estimated 16–18 macrocells at
-    66.7 MHz, not built.
+* **Arithmetic: propagate terms as foldbacks** (2026-12-02). Adders by carry lookahead are
+  in, with a propagate node per bit (spec F9.14, log 05): `add16` 55.6 MHz. What is left of
+  `docs/plan/density-speed.md` B: the node-free form for accumulators (`acc16` 38.5 MHz, a
+  level behind the adders): the sum bit a T flip-flop `T = b ⊕ c` with `b` on the XOR's product
+  term, the propagate `a + b` a foldback (its complement is one product). It saves a macrocell
+  per bit and a level. The fitter lacks: (1) an XOR operand given by the netlist
+  (`Design::xor` is the carrier) for cells of more than 12 signals and cells that read
+  foldbacks (`find_xor_splits` skips both); (2) foldbacks hosted on cascade helpers' PT1, and
+  chains planned so that a block keeps hosts free (the 2026-12-01 experiment failed on this);
+  (3) the block assignment counting a block's 16 foldbacks.
 * **Retiming in front of input registers and input setup** (2026-12-02): the rank does not
   count tSU unless a `tsu` target is given. To consider: a default bound on the setup time a
   retimed fit may add, or reporting the setup time next to fmax in the trade-off list.

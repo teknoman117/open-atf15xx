@@ -359,13 +359,17 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
     // the candidates: (netlist, its form or none, its number of forms)
     let mut jobs: Vec<(usize, Option<wordmap::ChunkForm>, usize)> = vec![];
     for (k, (_, n)) in netlists.iter().enumerate() {
-        let forms: Vec<Option<wordmap::ChunkForm>> = if !wordmap::has_coarse(n) {
+        let mut forms: Vec<Option<wordmap::ChunkForm>> = if !wordmap::has_coarse(n) {
             vec![None]
         } else if wordmap::has_wide_compare(n) {
             vec![Some(wordmap::CHUNK_XOR4), Some(wordmap::CHUNK_FLAT3)]
         } else {
             vec![Some(wordmap::CHUNK_XOR4)]
         };
+        // adders also by carry lookahead (spec F9.14)
+        if wordmap::has_coarse(n) && wordmap::has_adder(n) {
+            forms.push(Some(wordmap::LOOKAHEAD4));
+        }
         let nf = forms.len();
         jobs.extend(forms.into_iter().map(|f| (k, f, nf)));
     }
@@ -454,7 +458,14 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
         ));
     }
     if jobs[j].2 > 1 {
-        outputs.warnings.push(format!("wide compares built as {:?} (of {} forms fitted)", jobs[j].1.expect("a form"), jobs[j].2));
+        let f = jobs[j].1.expect("a form");
+        outputs.warnings.push(format!(
+            "word-level cells lowered with {} compare pieces of {} bits, adders by {} (of {} forms fitted)",
+            if f.xor_nodes { "XOR-node" } else { "flat" },
+            f.bits,
+            if f.lookahead { "carry lookahead" } else { "ripple" },
+            jobs[j].2
+        ));
     }
     Ok(Fitted { outputs, netlist: k, mode: netlists[k].0, notes })
 }

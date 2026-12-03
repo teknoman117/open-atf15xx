@@ -133,8 +133,10 @@ level).
 
 ## 3. Proposals
 
-Status (2026-12-02): A, D and E are done, and F (below) was added and done (logs 05 and 02); B
-and C are open. The metric is `macrocells × delay^e`,
+Status (2026-12-02): A, D, E and F (added below) are done (logs 05 and 02). B is done in a
+form with a propagate node per bit, which needs no fitter change (spec F9.14: `add16` 29.4 →
+55.6 MHz); its foldback form is open (log 02). C needed nothing: the compares already are flat
+over the XOR nodes. The metric is `macrocells × delay^e`,
 e = 0.1 / 0.5 / 2 for density / area / speed. E became two general mechanisms: input registers
 packed on every package, and lender compaction (one-product registers in helpers' macrocells). Section 1.3 item 1's cause was wrong: it is the package (pins per
 block), not the strategies; see E.

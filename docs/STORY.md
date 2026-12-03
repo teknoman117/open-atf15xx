@@ -1147,3 +1147,16 @@ which a scan that stops early never finds. The first analysis had also filed the
 of shuffled strategies under "refinements" and so reported the shuffles as useless, until a
 real run lost a macrocell on the UART receiver. Both mistakes were in the analysis, not in the
 fitter, and both were caught only by building and comparing. The stop stayed out.
+
+The adders came last and turned out not to need the fitter at all. The plan had been lookahead
+with the propagate terms as foldbacks, which waits on two changes deep in the product-term
+planner. A humbler form was sitting next to it: keep a propagate node per bit, the same
+`a ⊕ b` node the compares already share, cut the adder into four-bit groups, and write each
+sum bit as that node XORed with a carry of at most four products, which the existing XOR
+synthesis puts into one macrocell. The first version made a 16-bit adder a little larger and
+a third faster. Then one line: the generate term `a·b` equals `a·!x` once `x = a ⊕ b` exists,
+so a carry needs two signals per bit instead of three, and the same adder came out smaller
+than the ripple and at 55.6 MHz instead of 29.4. The limit had been the forty inputs of a
+block all along. Trying the same rewrite on the compares made them worse, and trying the
+partitioner ahead of the greedy placement made eight designs worse and none better; both went
+into the log and out of the code.

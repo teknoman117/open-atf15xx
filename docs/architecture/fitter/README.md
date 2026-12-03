@@ -16,6 +16,7 @@ This part of the specification covers what happens *before* ATMISP: the Atmel fi
 | F7 | [07-yosys-flow.md](07-yosys-flow.md) | Verilog → ATF15xx flow and prior art |
 | F8 | [08-timing.md](08-timing.md) | Timing: datasheet model, vendor speed-grade tables (all families/grades), vendor SDF composition, model for our tools |
 | F9 | [09-yosys-integration.md](09-yosys-integration.md) | Deeper Yosys integration and placement: findings, options, roadmap (exploration) |
+| F9.14 (in F9) | adders by carry lookahead: the word-level lowering's second form |
 | F10 | [10-architecture.md](10-architecture.md) | The fitter's architecture: who decides what, the levels of a build, every pass in order, the one ranking |
 
 Implementation:

@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-02 (arithmetic)** — Adders by carry lookahead as a second word-level form (spec
+F9.14): three levels at any width up to 16 bits instead of one per bit, no fitter change.
+161 RTL runs: fmax (geometric mean) 67.0 → 71.0 MHz under area, 68.3 → 71.9 under speed;
+`add16` 29.4 → 55.6 MHz with fewer macrocells; all fits PROVEN as before. Journal 2026-12-02.
+
 **2026-12-02** — Fitter work of `docs/plan/density-speed.md`, steps A and E plus a timing
 correction, on the 143 RTL runs (22 of them mixed designs), all fits re-timed with the
 corrected analysis: area 4087 → 4035 macrocells at 44.0 → 54.5 MHz (geometric mean), density
@@ -208,6 +213,33 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` steps B and C; the user:
+  lookahead as an implementation detail of the word mode) — **Adders by carry lookahead**
+  (spec F9.14, F10.2).
+  * *The design that needs no fitter change.* The plan's form (propagate terms as foldbacks,
+    sums as T flip-flops) waits on two fitter changes. A form with a propagate *node* per bit
+    does not: `x_i = a_i ⊕ b_i` (also the compares' node), 4-bit groups whose sum bits are
+    `x_i ⊕ carry` with the carry flat over the group (at most 4 products: one macrocell by the
+    existing XOR synthesis), one flat group-carry node per group. `wordmap::add_lookahead`,
+    form `LOOKAHEAD4`, a candidate next to the ripple form.
+  * *First version:* generate as `a_i·b_i`. `add16` 73 macrocells at 38.5 MHz (ripple: 71 at
+    29.4), `nco12` 25.6 → 38.5 MHz, `acc16` under speed 21.3 → 29.4. Three levels, as designed.
+  * *Generate as `a_i·!x_i`:* the carries read two signals per bit instead of three. `add16` 67
+    macrocells at 55.6 MHz, `add8` 66.7 MHz, `acc16` 46 at 38.5, `alu8` 59 macrocells for 66.
+    The block fan-in was what held the first version back.
+  * *Carry span 8 against 12 bits:* 12 the same or faster (`acc24` 29.4 MHz for 23.8).
+  * *The whole set* (161 runs, `rtl_compare.py`): area 8 better, 10 traded, none worse (fmax
+    67.0 → 71.0 MHz, mixed designs 44.6 → 47.0); density 3 better, 2 traded, 1 worse (`stepper`
+    on the 1504, a build that uses up the fit time); speed 12 better, 6 traded, none worse
+    (68.3 → 71.9 MHz, 35 macrocells fewer). 156 of 161 checks PROVEN as before. Sum of build
+    times: area 695 → 761 s, density 1128 → 1204 s, speed 1015 → 1086 s.
+  * *Compares (step C):* they already are flat over the same XOR nodes (F9.12) and reach one
+    level behind input registers with retiming. The adders' two-signals-per-bit trick applied
+    to them (`!a_i·x_i` for `!a_i·b_i`) made them larger (`cmp16` 49 macrocells for 41) and was
+    taken out.
+  * Accumulators stay a level slower than adders (their propagate nodes read the result
+    register and cannot be retimed): the foldback form would help there (open issue, log 02).
 
 * **2026-12-02** (branch `fitter-next`; the user: for the unconstrained designs, see if pin
   binding speeds up the fitter) — **Bound pins: a fifth faster, and a planner that ignored

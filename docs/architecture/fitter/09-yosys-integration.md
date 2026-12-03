@@ -599,3 +599,57 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
   strategies without a better fit, `ATF15XX_SAME_FUSES=N` when its first N fits gave the same
   fuses (F10.2: both measured, not used).
+
+## F9.14 Adders by carry lookahead (2026-12-02)
+
+`wordmap::add_lookahead`, the word-level lowering's second form for `$add`, `$sub` and `$neg`
+(form `LOOKAHEAD4`): one more candidate netlist for the mappings that keep word-level cells,
+ranked by the fitter with the others (F10.2). The ripple form (F9.9) has a carry node per bit,
+so a level of logic per bit; this one has a fixed number of levels.
+
+1. **Per bit** a propagate node `x_i = a_i ⊕ b_i`: two product terms through the macrocell's
+   XOR (F4.6b), shared with the compares of the same operands. Generate and kill need no node
+   and no `b_i`: `a_i·b_i = a_i·!x_i`, `!a_i·!b_i = !a_i·!x_i`. So a carry reads two signals per
+   bit, where `a_i·b_i` with `x_i` would read three (a block has 40 inputs).
+2. **Groups of 4 bits.** The carry into a group is one node, flat over the bits below it:
+   `C_s = Σ_m a_m·!x_m·x_(m+1)…x_(s-1) + x_base…x_(s-1)·C_base`, a product per bit and one more.
+   It is flat over at most 12 bits (24 signals, 13 products: a cascade chain of three
+   macrocells); a group further up starts from the group carry 12 bits below (`C_base`).
+3. **A sum bit** is `x_i ⊕ c_i`, the carry into the bit flat over the lower bits of its group
+   and the group carry (at most 4 products). It is written out as `x_i·!c_i + !x_i·c_i`, with
+   `!c_i` the same sum with kill for generate and `!C` for `C` (at most 8 products, 9 signals);
+   the fitter's XOR synthesis puts `x_i` on the XOR's product term and `c_i` in the sum: one
+   macrocell. The first bit of a group is the 3-input XOR of `a_i`, `b_i` and the group carry.
+4. **Depth:** propagate nodes, group carry, sum: 3 levels up to 16 bits, one more per further
+   12. Where the operands are registers of input pins, retiming (F4.2b) turns the propagate
+   nodes into registers: 2 levels.
+5. `x + 1` keeps its own form (products of the lower bits, F9.8), and adders of 1 or 2 bits the
+   ripple.
+
+**Measured** (the 161 RTL runs, the form added to the candidates, every fit PROVEN as before):
+
+| goal | better | traded | worse | fmax, geometric mean | macrocells |
+|---|---|---|---|---|---|
+| area | 8 | 10 | 0 | 67.0 → 71.0 MHz (mixed designs 44.6 → 47.0) | 4582 → 4593 |
+| density | 3 | 2 | 1 | 61.7 → 62.4 MHz | 4408 → 4407 |
+| speed | 12 | 6 | 0 | 68.3 → 71.9 MHz (mixed 47.8 → 50.2) | 4640 → 4605 |
+
+E.g. (area) `add16` on the ATF1508AS 71 macrocells at 29.4 MHz → 67 at 55.6; `add12` 38.5 →
+55.6 MHz at the same 52; `alu8` on the ATF1508AS 66 → 59 macrocells; `acc16` 40 at 21.3 MHz → 46
+at 38.5; `acc32` 97 at 15.9 → 98 at 23.8; `nco12` 46 at 25.6 → 48 at 38.5. The one worse run
+(`stepper` on the ATF1504AS under density, 50 at 23.8 MHz → 51 at 22.7) is a build that uses up
+the fit time, where one more candidate leaves the others less of it. Sum of build times +9 %.
+Test: `wordmap::tests::lookahead_adder_adds` (14 bits against integer addition).
+
+**Tried and left out.** (a) A carry span of 8 bits instead of 12: the same or slower (a 24-bit
+accumulator 23.8 MHz for 29.4). (b) Generate as `a_i·b_i`: three signals per bit; a 16-bit adder
+73 macrocells at 38.5 MHz for 67 at 55.6. (c) The compares' per-bit term `!a_i·b_i` written as
+`!a_i·x_i` likewise: larger (a 16-bit registered compare 49 macrocells for 41), the mapper can
+then no longer take the XOR nodes into the pieces. The compares (F9.12) already are flat over
+the XOR nodes and reach one level behind input registers with retiming; they are unchanged.
+
+**Not built: propagate terms as foldbacks.** An accumulator's sum bit could be a T flip-flop
+with `b_i` on the XOR and no propagate node at all, the propagate `a + b` being a foldback
+(its complement is one product). That saves a macrocell per bit. It needs an XOR operand given
+by the netlist for cells of more than 12 signals and cells that read foldbacks
+(`Design::find_xor_splits` skips both), and foldback hosts planned per block (log 02).
