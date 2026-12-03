@@ -112,6 +112,22 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) — **The
+  output enable from PT5 with PT5 in the sum: never enabled, on silicon** (spec F2.8 rule 13,
+  F2.3.2; inferred since 2026-11-24). `designs/oept5.tt2`: Y on P4 = b, enabled by PT5 = e·d.
+  `bench/exp_oept5.py` patches MC16's `Pt5Mux` and `Pt5Func` to their four settings, programs
+  each and reads the pin as 0, 1 or high impedance for the 8 inputs (the bench drives the
+  line to 0 and to 1 through its 1 kΩ and releases it: an undriven line reads what the bench
+  drove). With `Pt5Func` = 0 and PT5 in the sum the pin is high impedance for every input,
+  which rules out the two other readings (enabled by PT5 anyway; always enabled). The other
+  three settings as modelled: enabled by PT5; always enabled; always enabled with PT5 in the
+  sum (the pin is b ∨ e·d). 4/4. The simulator and `decode`'s `oe_effective` already had it;
+  the experiment is in `tools/silicon/check.sh`.
+  ```
+  target/release/atf15xx-tool fit tools/silicon/designs/oept5.tt2 -d P1508C84 -o .scratch/silicon/oept5/oept5
+  python3 tools/silicon/bench/exp_oept5.py
+  ```
+
 * **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **The
   Verilog-flow check that failed every other run: it was `vcount`'s clock line.** The check
   keeps each experiment's output since the last entry; at the next failure
@@ -352,7 +368,8 @@ signals ≤ ~20 kHz (user note).
   cascade length, and a timing check (F8.5). See docs/architecture/fitter/09-yosys-integration.md.
 * ~~Floating dedicated inputs: warn in the flow when `pin_keep off` leaves GCLK/OE/GCLR pins unused.~~ The flow warns (`flow.rs`, pad hazards; checked 2026-12-02).
 * **Inferred, need silicon** (from the former HANDOFF): the 1502AS GOE invert bits (prjbureau
-  `C+10−n` vs the vendor `C+3+n`, F2.7); OE-PT5 when PT5 is in the sum = never enabled.
+  `C+10−n` vs the vendor `C+3+n`, F2.7; needs an ATF1502AS on the bench). ~~OE-PT5 when PT5 is
+  in the sum = never enabled~~: confirmed on silicon 2026-12-03 (`bench/exp_oept5.py`).
 * **Vendor-defect tests the bench can settle** (log 02): (1) a vendor-fitted counter whose
   outputs have an OE, OE off, pins driven from the Uno: does the counter follow the pins
   (feedback through the pad)? (3) the vendor's `blink.v` JED: sample the four LEDs over ~20 s by

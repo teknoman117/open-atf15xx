@@ -165,8 +165,8 @@ prjbureau's routing tables for the PT1/PT2/XOR, PT3, PT4, PT5 and D/Q groups (it
 
 With code 7: `Pt5Func` = 0 and `Pt5Mux` = 1 → OE is PT5; `Pt5Func` = 1 → output always enabled.
 
-**Code 7, `Pt5Func` = 0, `Pt5Mux` = 0 (PT5 steered into the sum): output never enabled [I]**
-(settled 2026-11-24, worklog 05). Model: PT5 goes either to the sum or to its special-function
+**Code 7, `Pt5Func` = 0, `Pt5Mux` = 0 (PT5 steered into the sum): output never enabled**
+(inferred 2026-11-24, worklog 05; **silicon** 2026-12-03, `bench/exp_oept5.py`, F2.9). Model: PT5 goes either to the sum or to its special-function
 line (`Pt5Mux`), and `Pt5Func` routes that line to the preset or to the OE mux. With PT5 in the
 sum the line is 0, so OE code 7 ∧ ¬`Pt5Func` gives 0, just as the preset gives 0 (rule 11).
 
@@ -338,7 +338,7 @@ D source, output/feedback taps, OE; UIM and GOE selections; global settings). Ev
 | 10 | clock: `pt4` if `Pt4Mux` ∧ `Pt4Func`; **constant 1** if ¬`Pt4Mux` ∧ `Pt4Func` (a latch is then always transparent, a flip-flop never clocks — the vendor's encoding of `-strategy global_fold` nodes); global network if ¬`Pt4Func`: (`Gclk1`,`Gclk0`) 11 → GCLK1, 00 → GCLK2, 10 → GCLK3; network n = its pin ⊕ GCLK n invert bit | O-sim (1508 `system-controller` `CPU_Peripheral_Select`; agrees with prjbureau's PT4 table [P]; invert bit: O by encoding only) |
 | 11 | async reset `AR = (Pt3Mux ? pt3 : 0) ∨ (GclrMux = 0 ? GCLR pin ⊕ ¬GclrInvert : 0)`; async preset `AP = (Pt5Mux ∧ Pt5Func) ? pt5 : 0`; **reset has priority** over preset | O-sim; **priority and GCLR polarity silicon-verified** (F2.9) |
 | 12 | pin data = `x` if `OMux` = 1 else `Q`; feedback (`Xnfb`) = `x` if `FbMux` = 1 else `Q`; pad (`Xnp`) = the pin's value, i.e. the driven value when enabled, else the external level | O-sim |
-| 13 | OE (F2.3.2): code 0 → off; 7 ∧ `Pt5Func` → on; 7 ∧ ¬`Pt5Func` → `pt5` if `Pt5Mux` = 1, **off if PT5 is in the sum**; else GOE n = selected input ⊕ ¬(GOE n invert bit) | O-sim; the PT5-in-sum case [I] (F2.3.2) |
+| 13 | OE (F2.3.2): code 0 → off; 7 ∧ `Pt5Func` → on; 7 ∧ ¬`Pt5Func` → `pt5` if `Pt5Mux` = 1, **off if PT5 is in the sum**; else GOE n = selected input ⊕ ¬(GOE n invert bit) | O-sim; the PT5-in-sum case **silicon** (2026-12-03, F2.9) |
 | 14 | `OpenDrain` = 1: drives 0 when data is 0 and OE true, otherwise high-Z | O-sim (motioncontroller/spi `INT`) |
 | 15 | power-up state of registers: 0, independent of `Invert` | **silicon, after ISP** (F2.9); cold power-up not yet tested |
 | 16 | the vendor routes register feedback of an output *with* an OE through the pad (F7.1) — a JED written that way reads the pin, not Q | O |
@@ -396,6 +396,7 @@ Measured on the user's breakout board with an Arduino bench (`tools/silicon/`, l
 | **XOR term through a register, D flip-flop** (row 6), 2026-12-02 | the same design and experiment with `XorB` = 0: all 8 settings of `Pt2Mux`/`CasMux`/`Invert` load `(CasMux ? P : sum) ⊕ (Invert ∧ (CasMux ? 1 : P))`, row 6 as measured combinatorially; with it a lender's register (`Pt2Mux` = `CasMux` = 1: the register loads `pt2 ⊕ Invert`), 238 macrocells of the RTL runs' fits and until then on the bench only as a combinatorial output (`bench/exp_txor.py`, 16/16) |
 | **foldback host that is a fast input register** (row 3), 2026-12-02 | `tests/rtl/vaccr.v`: an accumulator as an adder over foldbacks whose two addend pins are registered in their own macrocells (D from the pad), which host two of the foldbacks; 41/41 (`bench/exp_vaccr.py`) |
 | **cascade chain through special macrocells** (row 5), 2026-12-02 | `designs/chain.tt2`, a 16-product parity whose chain MC13 → MC14 → MC15 → MC16 has the input register of P5 (MC14) and a lender (MC15: its own one-product register on PT2) in the middle: 61/61; fitted with `xor_split`, MC16 is an XOR cell that receives the lender's cascade: 61/61 (`bench/exp_chain.py`) |
+| **output enable from PT5** (rule 13), 2026-12-03 | `designs/oept5.tt2`: Y on P4 = b, enabled by PT5 = e∧d; MC16 patched to the four settings of (`Pt5Mux`, `Pt5Func`), the pin read as 0, 1 or high impedance for the 8 inputs. `Pt5Func` = 0, `Pt5Mux` = 1: enabled by PT5. **`Pt5Func` = 0, `Pt5Mux` = 0 (PT5 in the sum): high impedance for every input**, which rules out "the enable is PT5 whatever `Pt5Mux`" and "always enabled". `Pt5Func` = 1: always enabled, and with `Pt5Mux` = 0 the pin is b ∨ e∧d (PT5 in the sum). 4/4 as modelled (`bench/exp_oept5.py`) |
 | fast input register **and** cascade helper in one macrocell (P2+) | `designs/inreg_cascade.tt2`: MC126 is the fast input register of P80 (GCLK2) and lends its 5-PT sum (`CasMux` = 1, all `PtkMux` = 0) to an 8-PT parity in MC127; 4 register loads × 8 inputs, pad flipped after each load, P4/P5 and both macrocells' scan cells: 32/32 correct (`bench/exp_inreg_cascade.py`) |
 | fast input register (`DMux` = 0, `OMux` = 0: D = pad) | `designs/vinreg.v`: register in the input pin's own macrocell, 200 random clock/reset steps, 0 wrong |
 | T flip-flops, carry chains with combinational buried nodes, cascades | correct (exact counts up to 10⁶ at 1 MHz) |

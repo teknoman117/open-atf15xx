@@ -35,7 +35,7 @@ done
 # .tt2 designs through the fitter (inreg_cascade packs its input register: input_registers=on;
 # chain: the density fit, a lender and an input register in its cascade chain; chainx: the
 # same design with the XOR split, an XOR cell that receives a cascade)
-for n in inreg_cascade fold3 fold4 txor chain chainx; do
+for n in inreg_cascade fold3 fold4 txor oept5 chain chainx; do
   f=$n; [ $n = chainx ] && f=chain
   mkdir -p $S/$n; set=()
   case $n in inreg_cascade) set=(--set input_registers=on);;
@@ -48,9 +48,9 @@ done
 pass=0; fail=0
 note() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 # every image proven against its source before it is programmed
-for n in vblink vcount vcnt40 vxor voe1 vacc8 vacc8x vaccr inreg_cascade fold3 fold4 txor chain chainx; do
+for n in vblink vcount vcnt40 vxor voe1 vacc8 vacc8x vaccr inreg_cascade fold3 fold4 txor oept5 chain chainx; do
   f=$n; [ $n = vacc8x ] && f=vacc8; [ $n = chainx ] && f=chain
-  case $n in inreg_cascade|fold3|fold4|txor|chain|chainx) src=(--tt2 tools/silicon/designs/$f.tt2);;
+  case $n in inreg_cascade|fold3|fold4|txor|oept5|chain|chainx) src=(--tt2 tools/silicon/designs/$f.tt2);;
                                                          *) src=(--verilog tests/rtl/$f.v --top $f);; esac
   g=$(timeout 600 python3 tools/sim/equiv.py $S/$n/$f.jed --device P1508C84 "${src[@]}" \
       --fit $S/$n/$f.fit --budget 120 --work .scratch/sim/silicon_$n 2>&1 | grep -oE 'GUARANTEE: [A-Z]+( [0-9]+)?')
@@ -90,6 +90,7 @@ k=$(has $S/chainx/chain.jed 'receives XorB=0 Pt2Mux=1')
 [ "$k" -ge 1 ]; note $? "chainx: an XOR cell that receives a cascade ($k)"
 run "XOR cell receiving a cascade" python3 $B/exp_chain.py chainx
 run "OE1 global output enable" python3 $B/exp_oe1.py
+run "output enable from PT5 (4 fuse settings)" python3 $B/exp_oept5.py
 run "input register + cascade helper" python3 $B/exp_inreg_cascade.py
 run "common-cube De Morgan foldback (fold3)" python3 $B/truth.py $S/fold3/fold3.svf $S/fold3/fold3.jed \
   "(L and a and (b or c or not d)) or ((not L) and (b + c + d) % 2 == 1)" "L and d"

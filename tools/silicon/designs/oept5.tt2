@@ -1,0 +1,16 @@
+#$ DEVICE  f1508plcc84
+#$ PINS  4 b+:1 e+:81 d+:80 Y+:4
+# The output enable from PT5 (spec F2.8 rule 13, F2.3.2): Y on P4 (MC16) = b, enabled by e & d.
+# bench/exp_oept5.py patches MC16's Pt5Mux and Pt5Func and reads the pin as 0, 1 or high
+# impedance for every input: in particular OE code 7 with PT5 in the sum (Pt5Mux = 0,
+# Pt5Func = 0), which the model reads as never enabled.
+.i 3
+.o 2
+.type f
+.ilb b e d
+.ob Y Y.OE
+.phase 11
+.p 2
+1-- 10
+-11 01
+.e

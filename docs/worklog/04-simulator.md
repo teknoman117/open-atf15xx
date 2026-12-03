@@ -436,10 +436,9 @@ equivalent to their `.tt2`.
 - **Vendor fitter: register feedback of an OE'd output is routed via the pad** (Journal
   2026-11-24). Our fitter must keep using `fb`. Byte-compatibility with the vendor here would copy
   the bug; the equivalence check is the arbiter.
-- **decode.rs: `OutputEnable::ProductTerm` is returned for code 7 even when PT5 is in the sum**;
-  the simulator gates it (Decisions). Proposal for the fitter workstream: decide in §F2.3.2 /
-  §F2.8 rule 13 and in decode. Their oracle runs never compare pins the design does not use,
-  so the question is open there too.
+- ~~**decode.rs: `OutputEnable::ProductTerm` is returned for code 7 even when PT5 is in the
+  sum**~~: `MacrocellConfig::oe_effective` has given the gated reading since 2026-11-24, and
+  the rule is confirmed on silicon (2026-12-03, log 06).
 - Designs with combinational loops through their own pins get only BOUNDED results (sat
   induction does not converge). A loop-cutting transformation that is sound under the given
   `--assume` would allow PDR.

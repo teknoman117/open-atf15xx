@@ -78,6 +78,7 @@ oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=0	bench	txor/txor.jed
 oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=1	bench	chain/chain.jed
 oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=1 OMux=1	vendor	3 macrocells
 oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=1 OpenDrain=0 OMux=0	vendor	129 macrocells
+oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=1 OpenDrain=0 OMux=1	bench	oept5/v11.jed
 oe	global network OpenDrain=0 OMux=0	vendor	315 macrocells
 oe	global network OpenDrain=0 OMux=1	bench	voe1/voe1.jed
 oe	off	bench	chain/chain.jed

@@ -34,7 +34,8 @@ flip-flop under every setting of the XOR's fuses (`exp_txor.py`: PT2 is not on a
 XOR, spec F2.8 row 6a; a lender's register), an accumulator as the fitter builds it and as a
 lookahead adder over foldbacks (`exp_vacc8.py` on two builds of `vacc8`, spec F9.15),
 foldbacks hosted on fast input registers (`exp_vaccr.py`), a cascade chain through an input
-register and a lender and into an XOR cell (`exp_chain.py` on two fits of `chain.tt2`), OE1 as
+register and a lender and into an XOR cell (`exp_chain.py` on two fits of `chain.tt2`), the
+output enable from PT5 under its four fuse settings (`exp_oept5.py`), OE1 as
 a global output
 enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
