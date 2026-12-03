@@ -107,14 +107,22 @@ render the kept fit (outputs) ◄───────────────�
      up to 10 it ends 5 other runs worse (their first strategies are netlist variants that
      change nothing, and a later placement variant wins), and from N = 14 it never triggers.
 
-   Every goal fits every strategy of the queue. The fit time (`--fit-time`, 120 s,
-   `search::DEFAULT_FIT_TIME`) is a limit, not a budget: a scan of every strategy takes at
-   most 27 s on the largest designs of the RTL tests built one at a time and at most 54 s
-   with eight builds at once, and a build that reaches the limit says that its result may
-   differ on another machine or run. (Until
-   2026-12-02 it was 25 s, which the largest builds reached whenever the machine was busy:
-   the test suite runs eight builds at once, and `alu8_pinned` came out at 62 or 65
-   macrocells from one run to the next.) The goals differ
+   Every goal fits every strategy of the queue, and **a build is a function of its input**
+   (the user, 2026-12-02): the same sources, constraints, part, options and tools give the
+   same fuses on every machine and in every run. Nothing in the search reads a clock: the
+   queue is finite and is fitted to its end; the searches that run side by side (cell orders,
+   candidates) are each a function of the netlist and share only results that are functions of
+   their keys (the netlist passes, the fits by netlist and options). The date line of the
+   written files is the one thing that changes between two builds (`--timestamp`, or
+   `SOURCE_DATE_EPOCH`, fixes it: the files are then the same byte for byte). A time limit
+   exists only when asked for (`--fit-time N`): then the clock decides which strategies are
+   reached, and a build that reaches the limit says that its result may differ. (Until
+   2026-12-02 there was always a limit, 25 s: the largest builds reached it whenever the
+   machine was busy, and `alu8_pinned` came out at 62 or 65 macrocells from one run of the
+   test suite to the next. A scan of every strategy takes at most 27 s on those designs.)
+   Tests: `atf15xx-yosys/tests/order.rs` (the same netlist on 1, 3 and 16 threads and twice
+   over: the same fuses; the default options have no limit); `tools/flow/rtl_compare.py --same
+   A B` compares two builds of the RTL tests fuse map by fuse map. The goals differ
    only in the rank that picks the fit (F10.6). Per strategy: the netlist passes (F10.3), then
    `fit::fit_design` (F10.4). (Until 2026-12-02 the area goal stopped after its first fit and two
    alternatives, and only `density` and `speed` scanned.)

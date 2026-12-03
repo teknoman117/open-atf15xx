@@ -61,3 +61,30 @@ fn fit_does_not_depend_on_yosys_numbering() {
     let b = fuses(&counter(32, 1618));
     assert!(a == b, "the same counter fitted differently with its flip-flops numbered from 88 and from 1618");
 }
+
+/// A fit is a function of its input (spec F10.2; the user, 2026-12-02: rerunning the fitter
+/// must never give a different result unless the fitter has changed). The default options
+/// have no fit-time limit, so no clock is in the search; and the searches that run side by
+/// side (cell orders, candidates) do not influence each other: the same netlist fitted alone
+/// on one thread, on three and on sixteen, and twice over, gives the same fuses, the same
+/// macrocell count and the same strategy. The counter is 60 bits on an ATF1504AS: carry-chain
+/// nodes, cascades, and strategies that fail before one fits.
+#[test]
+fn a_fit_is_a_function_of_its_input() {
+    assert!(FlowOptions::default().fit_time.is_none(), "the default search must not depend on the clock");
+    let json = counter(60, 88);
+    let fit = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        pool.install(|| {
+            let o = FlowOptions { part: Some("ATF1504AS-TQFP100".into()), ..FlowOptions::default() };
+            let out = fit_json(&json, &o, "test").unwrap_or_else(|e| panic!("{e}"));
+            (out.result.fuses.bits.clone(), out.summary.clone())
+        })
+    };
+    let first = fit(1);
+    for threads in [3, 16, 1] {
+        let again = fit(threads);
+        assert!(again.0 == first.0, "different fuses on {threads} threads:\n{}\n{}", first.1, again.1);
+        assert_eq!(again.1, first.1, "on {threads} threads");
+    }
+}

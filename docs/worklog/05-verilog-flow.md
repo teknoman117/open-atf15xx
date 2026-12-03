@@ -2,8 +2,12 @@
 
 ## Status
 
-**2026-12-02 (open issues)** — The fit time is a limit (120 s) that a full scan stays under,
-so a build no longer depends on the machine's load; all 163 RTL tests pass under every goal;
+**2026-12-02 (deterministic)** — A build is a function of its input: no clock in the search
+(a time limit only with `--fit-time`), `SOURCE_DATE_EPOCH` for the date line. Pinned test
+designs are constraint files of the same Verilog, not copies. Journal 2026-12-02.
+
+**2026-12-02 (open issues)** — The fit time became a limit (120 s) that a full scan stays under
+(and, the entry above, then no limit at all); all 163 RTL tests pass under every goal;
 the setup time is reported; a third adder form over foldbacks is faster than the lookahead
 with propagate nodes at 16 bits (`acc16` 46 macrocells at 43.5 MHz for 48 at 38.5). Journal
 2026-12-02.
@@ -227,6 +231,45 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: "runs should be deterministic. rerunning the
+  fitter should never produce a different result unless changes have been made to the fitter
+  program"; and: no duplicated Verilog for pinned designs) — **A build is a function of its
+  input; one source per test design** (spec F10.2; CLAUDE.md).
+  * *The clock is out of the search.* The entry below had turned the 25 s budget into a
+    120 s limit that the tests stay under. That still left the clock in every decision of
+    whether to start another strategy, and inside a fit's retries: on a slower or busier
+    machine the result could differ. Now there is no limit unless `--fit-time N` is given
+    (`SearchOptions::fit_time: Option<u64>`, `None` everywhere by default): the strategy
+    queue is finite and is fitted to its end, and a fit's retries have no deadline. With a
+    limit given, a build that reaches it says the result may differ.
+  * *What else could differ.* Read through for it: the cell orders' and candidates' searches
+    run side by side and share only the netlist passes and the fits by netlist and options,
+    both functions of their keys; the random choices (placement restarts, shuffles) are
+    seeded; the one standard hash map that is iterated (`cuts.rs`) is sorted first. The date
+    line of the files: `--timestamp`, or now `SOURCE_DATE_EPOCH`
+    (`atf15xx_arch::isp::timefmt::build_time`, also for `fit` and `config`), makes two builds'
+    files the same byte for byte (checked on `uart_rx`: `.jed`, `.svf`, `.pin`, `.map.json`,
+    `.timing.rpt`, `.fitted.v`).
+  * *Tests.* `atf15xx-yosys/tests/order.rs::a_fit_is_a_function_of_its_input`: a 60-bit
+    counter fitted on 1, 3 and 16 threads and once more: the same fuses and summary; the
+    default options have no limit. `tools/flow/rtl_compare.py --same A B`: two builds of the
+    RTL tests, fuse map by fuse map. The whole suite built twice by the same tools in the
+    dev image (163 runs × 3 goals, eight builds at a time): the same fuse map in all 489
+    pairs, all 163 tests passing under every goal both times, and the results those of the
+    run before (no limit changes nothing: no build had reached the 120 s).
+  * *Pinned designs without copies.* The pinned designs had come with eight `NAME_pinned.v`,
+    copies of `NAME.v` with the module renamed. They are gone, and at the user's word the
+    removal is folded into the commit that introduced the pinned designs, so the history never
+    has the copies: a run `NAME_pinned` is `NAME.v` with `NAME_pinned.acf` (`NAME_SRC` in the
+    Makefile), and the free run has `NAME.acf`, a constraints file without pins. Checked: with that file `cmp16` has the same fuse map as with none. A run's files
+    are named after the top module (`NAME_pinned-PART/NAME.jed`); `rtl_summary.py`,
+    `rtl_compare.py`, the RTL test and `check_corpus.sh` find them that way.
+  ```
+  tools/flow/rtl_compare.py --same target/tmp/rtl other/rtl
+  SOURCE_DATE_EPOCH=1764547200 target/release/atf15xx-tool build tests/rtl/uart_rx.v --top uart_rx \
+      -d ATF1504AS-TQFP100 -o out/
+  ```
 
 * **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **The
   fit time is a limit; setup time reported; a faster adder over foldbacks** (spec F10.2,

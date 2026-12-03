@@ -70,6 +70,12 @@ cp -r target/tmp/rtl-density .scratch/before-density
 tools/flow/rtl_compare.py .scratch/before-density target/tmp/rtl-density --list
 ```
 
+* Two builds by the same tools, fuse map by fuse map (a build is a function of its input):
+
+```
+tools/flow/rtl_compare.py --same target/tmp/rtl other/rtl
+```
+
 * A pinned design against its free twin, within one build:
 
 ```

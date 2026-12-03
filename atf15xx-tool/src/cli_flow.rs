@@ -60,9 +60,10 @@ pub struct Common {
     /// Product terms per cell (its macrocell and cascade helpers, at most 30) when inlining or splitting logic
     #[arg(long, default_value_t = 10)]
     max_products: usize,
-    /// Seconds after which no further fitting strategy is started (default 120: a limit that a
-    /// scan of every strategy stays well under, so that the result does not depend on the
-    /// machine's load; a build that reaches it says so)
+    /// A limit in seconds after which no further fitting strategy is started. Without it
+    /// (the default) every strategy is fitted and the same input gives the same result on
+    /// every machine and in every run; with it the clock decides what is reached, and a build
+    /// that reaches the limit says so
     #[arg(long)]
     fit_time: Option<u64>,
     /// Required register-to-register frequency in MHz: strategies are tried until one meets it;
@@ -88,7 +89,9 @@ pub struct Common {
     /// SVF revision C instead of D
     #[arg(long)]
     svf_rev_c: bool,
-    /// Text for the JEDEC `Created:` and SVF `Created on:` lines
+    /// Text for the JEDEC `Created:` and SVF `Created on:` lines (default: the time of the
+    /// build, or of SOURCE_DATE_EPOCH if that is set). The date is the only thing in the
+    /// outputs that differs between two builds of the same input
     #[arg(long)]
     timestamp: Option<String>,
     /// Yosys executable
@@ -133,7 +136,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
         fit_options,
         max_products: c.max_products,
         max_products_given: c.max_products != 10,
-        fit_time: c.fit_time.unwrap_or(atf15xx_fit::search::DEFAULT_FIT_TIME),
+        fit_time: c.fit_time,
         toggles: !c.no_toggles,
         emit_tt2: c.emit_tt2,
         svf: !c.no_svf,

@@ -261,7 +261,7 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
                 })
                 .collect(),
             goal: given_goal,
-            fit_time: atf15xx_fit::search::DEFAULT_FIT_TIME,
+            fit_time: None,
             constraints: cons,
             ..FlowOptions::default()
         };

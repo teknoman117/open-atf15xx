@@ -165,7 +165,7 @@ pub fn run(family: Family, args: &[String]) -> Result<(), String> {
 /// Write `<stem>.jed`, `<stem>.fit`, `<stem>.pin` and `<stem>.map.json` for a fit result; `cmd` is
 /// the command line recorded in the `.fit` report, `created` the JEDEC date (default: now).
 pub fn write_outputs(r: &crate::fit::FitResult, stem: &str, created: Option<&str>, cmd: &str) -> Result<(), String> {
-    let created = created.map(String::from).unwrap_or_else(|| chrono::Local::now().format("%a %b %d %H:%M:%S %Y").to_string());
+    let created = created.map(String::from).unwrap_or_else(|| atf15xx_arch::isp::timefmt::build_time("%a %b %d %H:%M:%S %Y"));
     let w = |ext: &str, text: String| std::fs::write(format!("{stem}.{ext}"), text).map_err(|e| format!("{stem}.{ext}: {e}"));
     w("jed", jed::write(&r.fuses, &created, r.device.pin_count()))?;
     w("fit", report::fit_report(r, cmd))?;

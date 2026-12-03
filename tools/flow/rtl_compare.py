@@ -3,6 +3,7 @@
 
     tools/flow/rtl_compare.py BASE NEW [--list]
     tools/flow/rtl_compare.py --pinned DIR
+    tools/flow/rtl_compare.py --same A B
 
 BASE and NEW are output directories of the RTL tests (one NAME-PART directory per run, as
 `make -C tests/rtl OUT=...` or `cargo test -p atf15xx-tool --test rtl -- --ignored` writes them
@@ -13,6 +14,9 @@ analyser's modification time).
 
 --pinned DIR: within one build, each design with a fixed pinout (NAME_pinned) against the same
 design with its pins free (NAME, same part): a pinout must not cost macrocells or speed.
+
+--same A B: two builds by the same tools, every run's fuse map byte for byte; exit 1 if any
+differs. A build is a function of its input (CLAUDE.md): the same tools give the same fuses.
 
 Prints the totals (fits, macrocells, geometric-mean fmax, also for the mixed designs of
 tests/rtl/Makefile), and the runs that got worse (more macrocells and not faster, or the same
@@ -73,6 +77,17 @@ def gmean(xs):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show = '--list' in sys.argv
+    if '--same' in sys.argv and len(args) == 2:
+        # two builds by the same tools: every fuse map byte for byte (a build is a function of
+        # its input; the Makefile fixes the date in the files)
+        runs = sorted(set(os.path.basename(d) for r in args for d in glob.glob(os.path.join(r, '*-ATF*'))))
+        differ = []
+        for run in runs:
+            a, b = (jed_of(os.path.join(r, run)) for r in args)
+            if (a is None) != (b is None) or (a and open(a, 'rb').read() != open(b, 'rb').read()):
+                differ.append(run)
+        print('%d runs: %d with the same fuse map (or no fit) in both, %d different%s' % (len(runs), len(runs) - len(differ), len(differ), ': ' + ' '.join(differ) if differ else ''))
+        sys.exit(1 if differ else 0)
     if '--pinned' in sys.argv and len(args) == 1:
         A = load(args[0])
         N = {r.replace('_pinned-ATF', '-ATF'): v for r, v in A.items() if '_pinned-ATF' in r}

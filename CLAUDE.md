@@ -64,6 +64,10 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
 - Revisit algorithmic choices for computational efficiency; avoid runtimes over 30 s where
   possible; use multiple cores only where it measurably wins. When changing a library, add a
   regression test.
+- A build is deterministic (the user, 2026-12-02): rerunning the fitter never gives a different
+  result unless the fitter program has changed. No clock, machine load, thread count or hash
+  order in any decision; a time limit only when the user asks for one (`--fit-time`). Check
+  with `tools/flow/rtl_compare.py --same A B` on two builds of the RTL tests.
 
 ## Spec first
 
@@ -82,6 +86,9 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
   `atf15xx-tt2`, `atf15xx-fit`, `atf15xx-yosys`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal
   dependencies go in `[workspace.dependencies]` of the root `Cargo.toml`.
 - OpenOCD is used only as a separate process (its Tcl RPC server), never linked (it is GPL).
+- Test designs (`tests/rtl`): one Verilog file per design. A variant of a design (a fixed pinout)
+  is another constraints file for the same source, never a copy of the source (the user,
+  2026-12-02): `NAME.acf` without pins, `NAME_pinned.acf` with them.
 
 ## External toolchains
 

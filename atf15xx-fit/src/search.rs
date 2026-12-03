@@ -52,8 +52,15 @@ pub struct SearchOptions {
     pub max_products: usize,
     /// `max_products` was given explicitly (fewer strategies are tried).
     pub max_products_given: bool,
-    /// Seconds after which no further fitting strategy is started ([`DEFAULT_FIT_TIME`]).
-    pub fit_time: u64,
+    /// A limit in seconds after which no further fitting strategy is started, or none (the
+    /// default). **Without it a search is a function of its inputs**: the same netlist, part and
+    /// options give the same fuses on every machine and in every run, however busy the machine
+    /// is. With it the clock decides which strategies are reached, so the result can differ
+    /// from run to run; a search that reaches the limit says so. (Until 2026-12-02 there was
+    /// always a limit, 25 s, and the largest designs of the RTL tests came out different from
+    /// one run of the test suite to the next: `alu8_pinned` 62 or 65 macrocells. A scan of every
+    /// strategy takes at most 27 s on those designs.)
+    pub fit_time: Option<u64>,
     /// Toggle (T flip-flop) recovery.
     pub toggles: bool,
     /// Also render the netlist as `.tt2` (the first strategy's, or the chosen one's).
@@ -476,16 +483,6 @@ fn hash_of<T: std::hash::Hash + ?Sized>(x: &T) -> u64 {
     h.finish()
 }
 
-/// The default fit time, in seconds: a limit, not a budget. A scan of every strategy takes at
-/// most 27 s on the 26 largest designs of the RTL tests built one or two at a time, and at
-/// most 54 s with eight builds at once (2026-12-02), so with 120 s a build's result does not
-/// depend on what else the machine is doing. With the 25 s
-/// of before, the largest builds were cut short whenever the machine was busy (the test suite
-/// runs eight at once) and came out different from run to run (`alu8_pinned` 62 or 65
-/// macrocells). A build that does reach the limit says so; its result then depends on the
-/// machine.
-pub const DEFAULT_FIT_TIME: u64 = 120;
-
 /// One cell order's search (`order`, [`Strategy::order`]): the strategies of spec F7.4/F9.9, the
 /// best kept (spec F8.7); `t0` starts the fit time.
 fn search_in_order(
@@ -769,7 +766,7 @@ fn search_in_order(
         sopts.feedback_first = true;
         sopts.share_helpers |= share;
         // a strategy may not run past the budget (the first one gets at least the whole budget)
-        sopts.deadline = Some(t0 + std::time::Duration::from_secs(so.fit_time));
+        sopts.deadline = so.fit_time.map(|s| t0 + std::time::Duration::from_secs(s));
         let name = d.name.clone();
         let passes_s = t_pass.elapsed().as_secs_f64();
         let t_fit = std::time::Instant::now();
@@ -887,7 +884,8 @@ fn search_in_order(
         // the fit time ends the scan once there is a fit; without one the search goes on, up to
         // NO_FIT_TIME (a design that only a late strategy fits)
         let elapsed = t0.elapsed().as_secs();
-        let out_of_time = si > 0 && elapsed >= so.fit_time && (best.is_some() || elapsed >= so.fit_time.max(NO_FIT_TIME));
+        let out_of_time =
+            so.fit_time.is_some_and(|limit| si > 0 && elapsed >= limit && (best.is_some() || elapsed >= limit.max(NO_FIT_TIME)));
         let settled = early_stop > 0 && since_better >= early_stop && best_key.is_some_and(|k| k.0);
         if same_fuses > 0 && fits_seen == same_fuses && first_fuses.len() == 1 && best_key.is_some_and(|k| k.0) {
             break;
@@ -895,8 +893,8 @@ fn search_in_order(
         if (out_of_time || settled) && !refining.contains(&st) {
             if out_of_time {
                 warnings.push(format!(
-                    "fit time of {} s used up after {si} strategies: the result may differ on another machine or run (--fit-time)",
-                    so.fit_time
+                    "fit time of {} s used up after {si} strategies: the result may differ on another machine or run (without --fit-time every strategy is fitted and the result is the same everywhere)",
+                    so.fit_time.unwrap_or(0)
                 ));
             }
             // (the best strategy's refinements still run: put them first and go on)

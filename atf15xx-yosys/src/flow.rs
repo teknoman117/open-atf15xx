@@ -98,7 +98,7 @@ pub struct FlowOptions {
     /// `max_products` was given explicitly (fewer strategies are tried).
     pub max_products_given: bool,
     /// Seconds after which no further fitting strategy is started.
-    pub fit_time: u64,
+    pub fit_time: Option<u64>,
     pub toggles: bool,
     pub emit_tt2: bool,
     pub svf: bool,
@@ -126,7 +126,7 @@ impl Default for FlowOptions {
             fit_options: vec![],
             max_products: 10,
             max_products_given: false,
-            fit_time: atf15xx_fit::search::DEFAULT_FIT_TIME,
+            fit_time: None,
             toggles: true,
             emit_tt2: false,
             svf: true,
@@ -670,7 +670,10 @@ fn render(p: Prepared, found: atf15xx_fit::search::Found, o: &FlowOptions, cmdli
     } else {
         (None, None)
     };
-    let created = o.created.clone().unwrap_or_else(|| chrono::Local::now().format("%a %b %d %H:%M:%S %Y").to_string());
+    // the one thing in the outputs that is not a function of the input: the date line. Given
+    // (`--timestamp`), or from SOURCE_DATE_EPOCH (the convention for reproducible builds), the
+    // files are the same byte for byte from run to run
+    let created = o.created.clone().unwrap_or_else(|| atf15xx_arch::isp::timefmt::build_time("%a %b %d %H:%M:%S %Y"));
     let jed_text = jed::write(&result.fuses, &created, part.device.pin_count());
     let fit_report = report::fit_report(&result, cmdline);
     let pin_report = report::pin_report(&result);

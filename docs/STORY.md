@@ -1262,3 +1262,10 @@ cascade. It was wrong, in an instructive way: the neighbour it took for a lender
 idle macrocell hosting a foldback, with nothing in its sum to lend, and the vendor's fits are
 full of those. The listing learned the difference. A gate that has never fired has not been
 tested either.
+
+The user's answer to "the limit is far enough away" was shorter than the chapter: runs should
+be deterministic; rerunning the fitter should never produce a different result unless the
+fitter has changed. A limit that is never reached on this machine is still a clock in every
+decision. So the clock went out altogether: the strategy queue is finite, it is fitted to its
+end, and a time limit exists only for someone who asks for one and accepts the warning. The
+whole suite, built twice, gave the same fuse map 489 times out of 489.

@@ -84,7 +84,7 @@ pub fn run(cmd: ConfigCmd) -> Result<bool> {
             if c.device.is_none() {
                 bail!("{}: no device (give one with -d; the JEDEC QP field needs it)", file.display());
             }
-            let created = created.unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+            let created = created.unwrap_or_else(|| atf15xx_arch::isp::timefmt::build_time("%Y-%m-%d %H:%M:%S"));
             std::fs::write(&output, c.to_jedec(&created)).with_context(|| format!("writing {}", output.display()))?;
             Ok(true)
         }
