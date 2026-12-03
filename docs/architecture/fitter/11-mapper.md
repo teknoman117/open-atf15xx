@@ -110,7 +110,7 @@ itself (F4.6b); the mapper hands over the one it costed (`Design::xor_given`).
 | Style | What it is | Area | Delay through it |
 |---|---|---|---|
 | cell | the sum as it is; terms beyond `cell_terms` by expansion | `area(terms, helper)` | `route + array + expand_delay(terms)` |
-| factored cell | the sum factored by foldbacks down to the cell's terms, as the product-term planner does (F4.6a; `fit::factored_size` is the planner's own factoring) | `area(terms left, helper) + foldbacks × fold` | the cell's, plus `foldback` |
+| factored cell | the sum factored by foldbacks down to the cell's terms, by the product-term planner's own factoring (F4.6a, `fit::factored`); also a sum of more terms than any cell has (up to the cap of F11.3), if factored it fits | `area(terms left, helper) + foldbacks × fold` | the cell's, plus `foldback` |
 | foldback | the node itself, where its value or its complement is one product (F4.6a: the vendor's `FOLD` nodes) | `fold` | `foldback` (its readers add `route + array`) |
 
 `area(terms, w)`: 1 for the cell, plus `w` per cell that expansion takes (`Cells`) or `w/5` per
@@ -124,11 +124,13 @@ A node whose **value** is one product is a foldback too: the foldback is its com
 the literals of its readers turn (a reader of the node itself reads the product's signals).
 Foldbacks may read foldbacks up to `foldback.levels`.
 
-The planner must build what the mapper chose: a cell the mapper leaves flat with helpers is
+The planner must build what the mapper chose. A cell the mapper leaves flat with helpers is
 named in `Design::flat_sums`, and the planner does not factor its sum
-(`Planner::plan_sum`; placement reserves its helpers by `capacity::pt_demand_flat`). Without
+(`Planner::plan_sum`; placement reserves its helpers by `capacity::pt_demand_flat`): without
 that the planner factors every sum that does not fit its cell, and a path the mapper counted
-at a cascade's delay (`tPEXP`, 0 ns at −10) has a foldback's (`tSEXP`, 5 ns).
+at a cascade's delay (`tPEXP`, 0 ns at −10) has a foldback's (`tSEXP`, 5 ns). A factored cell
+comes out of the mapper factored: its sum reads foldback signals, and their products are
+foldbacks of the netlist (`Design::folds`), so the planner finds a sum that fits.
 
 ## F11.6 Delay
 
@@ -185,6 +187,16 @@ With `ATF15XX_MAPPER=only` the search's queue is the mapper's strategies alone; 
 them in front. Per order (F9.13): `helper` ∈ {1, 0.3 with shared helpers} × foldbacks {off,
 0.25} × 4 delay bounds = 16 strategies. The best strategy's refinements (retiming, F4.2b) and
 the refits from the best pinout follow as in F10.2.
+
+**A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
+If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
+far, the same netlist is fitted with other placements: outputs spread over the blocks, another
+cell order, both. (What makes such a fit slow is placement's: a register read through its pad
+where the block's interconnect has no route for its feedback, F8.5.)
+
+Test hooks: `ATF15XX_MAP_TRACE=CELL[,CELL]` prints the cuts of nodes
+(`Mapper::describe`), `ATF15XX_MAP_CUTS` and `ATF15XX_MAP_INPUTS` set the cuts kept per node
+and the leaves a cut may have.
 
 ## F11.10 Not yet
 

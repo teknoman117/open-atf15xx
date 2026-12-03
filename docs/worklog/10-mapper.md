@@ -44,11 +44,26 @@ python3 tools/flow/rtl_compare.py .scratch/h-off .scratch/h-only --list
 | + foldback nodes, XOR-term cost | 161 | 4500 | 69.7 MHz | 36 / 107 / 20 | 0.989 | 91 s |
 | + clock enable as a register mode | 161 | 4510 | 71.1 MHz | 38 / 111 / 14 | 0.983 | 87 s |
 | + factored sums, flat sums named, inverted products as foldbacks | 161 | 4566 | 75.5 MHz | 48 / 104 / 11 | 0.967 | 87 s |
+| + other placements of a fit slower than mapped; the factored sums written by the mapper, also beyond a cell's flat limit | 161 | | | 52 / 106 / 5 | 0.963 | 102 s |
 
 (The cost is the goal's own, `macrocells × delay^0.5`, F8.7; "better" and "worse" by more than
 0.05 %. The wall time is the whole suite with six jobs, Yosys included.)
 
-Unit tests (`cargo test --release -p atf15xx-fit --lib map`, 12): truth tables and covers
+In the dev image (Yosys 0.71; the recorded setup), all three goals, with the proofs
+(`cargo test … --test rtl -- --ignored` with `ATF15XX_MAPPER=only`), the version of the fifth
+row against the scan of the same day:
+
+| Goal | fits | macrocells | fmax geo-mean | better / same / worse by the goal's cost | cost ratio | test wall time |
+|---|---|---|---|---|---|---|
+| area | 161 = 161 | 4545 → 4549 | 70.2 → 75.1 MHz | 47 / 108 / 8 | 0.968 | 154 → 123 s |
+| density | 161 = 161 | 4374 → 4325 | 64.2 → 67.1 MHz | 41 / 113 / 9 | 0.988 | 197 → 169 s |
+| speed | 161 = 161 | 4638 → 4595 | 72.1 → 76.6 MHz | 53 / 104 / 6 | 0.901 | 200 → 166 s |
+
+Every one of the 483 fits is proven against its Verilog. The suite's only failures were the
+audit of macrocell settings (4, 1 and 3 runs): three settings the scan's fits never had, all
+three since run on the chip (log 06).
+
+Unit tests (`cargo test --release -p atf15xx-fit --lib map`, 13): truth tables and covers
 against each other; a counter of gates becomes T flip-flops of one term (and, per
 architecture, D flip-flops with the XOR term or with a clock enable); a delay bound trades
 cells; a hold becomes a clock enable; foldbacks take the place of helpers and convert
@@ -152,6 +167,18 @@ Each with what else was on the table.
     or uninverted to a combinatorial output: 4 runs (`timer16`, `alu8`). Both run on the
     chip the same day, 61/61 checks each (log 06, `bench/exp_chain.py chain inv|comb`), and
     are in the audit's list as bench images.
+  * **A fit slower than mapped gets other placements** (spec F11.9): `cnt16` on the
+    ATF1504AS back at 100 MHz, 12 s more for the suite.
+  * **`fifo_ctl`, 55.6 MHz for the scan's 66.7.** `ATF15XX_MAP_TRACE` (new) showed the count
+    bits at one level and one register, the threshold compare, at two: its flat sum has more
+    terms than a cell with all its helpers, and the factored style was only tried for sums a
+    cell could hold flat. Now a sum up to the covers' cap is factored, and the mapper writes
+    the factored sum and its foldbacks into the netlist itself (the pass that splits sums
+    over the limit would otherwise cut it up first). `fifo_ctl`: 23 macrocells at 66.7 MHz
+    (scan: 22). Suite: 52 better, 5 worse.
+  * **Tried, no effect**: helpers nearly free (price 0.1) where input registers can host
+    them: the compares do not change. **Tried, mixed**: 16 cuts a node instead of 10: `cmp24`
+    3 macrocells smaller, six small compares one larger, 9 s more; left at 10.
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -161,12 +188,11 @@ Each with what else was on the table.
 
 * **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
   levels).
-* **The 11 runs worse than the scan** (area goal): `vcnt40` (100 → 55.6 MHz: the scan retimes
-  group carries; needs retiming as a style and covers of wide cuts that only come out small
-  minimised), `cnt16` on the ATF1504AS (pad feedback: a placement variant), `fifo_ctl` (the
-  scan's vendor-style collapse with foldback signals, 22 macrocells at 66.7 MHz for our 24 at
-  55.6), `pwm3`, `cmp16/22/24` (one to three macrocells), `alu8_pinned`.
-* **Density and speed goals** not measured yet.
+* **The runs worse than the scan** (host, area goal: 5): `vcnt40` (100 → 55.6 MHz: the scan
+  retimes group carries; needs retiming as a style and covers of wide cuts that only come out
+  small minimised), `cmp16`, `cmp16_pinned`, `cmp22`, `cmp24` (one to three macrocells: one
+  node more that the retiming pass then makes a register). Under density also `cmpreg` and
+  `pwm3` by one macrocell (dev image, the earlier version).
 * **Choices**: the adder and compare forms and the Yosys mappings as choice nodes of one
   netlist (F11.10).
 * **Retiming as a style** of a node (a register computing the node's next value), in place

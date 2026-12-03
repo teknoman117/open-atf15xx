@@ -140,7 +140,8 @@ pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Ve
 /// fastest cover's delay and `points − 1` bounds a cell level apart above it, with what
 /// expansion takes weighed by `lambda` tenths. Before the mapper clock-enable recovery (with
 /// `enables`); behind it latch resets, dead cells removed and what is still over `mp` products
-/// split (as in [`prepare`]). Each netlist with its log line.
+/// split (as in [`prepare`]). Each netlist with its log line and the delay the mapper expects
+/// of it (ns).
 pub fn map_points(
     base: &Design,
     arch: &crate::map::arch::PlaArch,
@@ -151,7 +152,7 @@ pub fn map_points(
     folds: bool,
     points: usize,
     keep: &[String],
-) -> Vec<(Design, Vec<String>)> {
+) -> Vec<(Design, Vec<String>, f64)> {
     let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() || std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
     let t0 = std::time::Instant::now();
     let mut d = base.clone();
@@ -167,17 +168,27 @@ pub fn map_points(
     o.max_terms = mp;
     o.toggles = toggles;
     o.keep = keep.to_vec();
+    // (test hooks: the cuts kept per node, the leaves a cut may have)
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
+    o.cuts = env("ATF15XX_MAP_CUTS").unwrap_or(o.cuts);
+    o.max_inputs = env("ATF15XX_MAP_INPUTS").unwrap_or(o.max_inputs);
     let m = crate::map::Mapper::new(&d, arch, &o);
     // (a foldback at a quarter of a cell: one of a cell's five terms, and a little for the
     // block it ties its readers to)
     let prices = crate::map::Prices { helper: lambda as f64 / 10.0, fold: folds.then_some(0.25) };
     let fastest = m.fastest_delay(&prices);
+    if let Ok(names) = std::env::var("ATF15XX_MAP_TRACE") {
+        for n in names.split(',') {
+            eprint!("map trace (helper {lambda}, foldbacks {folds}): {}", m.describe(n));
+        }
+    }
     if dbg {
         eprintln!("mapper: {} cells, {} cuts, fastest {fastest:.1} ns ({:.2} s)", d.cells.len(), m.cut_count(), t0.elapsed().as_secs_f64());
     }
     (0..points)
         .map(|k| {
             let r = m.map(fastest + k as f64 * m.level(), &prices);
+            let delay = r.delay;
             let mut log = log.clone();
             log.push(format!(
                 "mapped for {:.0} ns: {} cells, {} helpers, {} foldbacks, {} factored sums, {} T flip-flops, {} clock enables, {} nodes absorbed",
@@ -193,7 +204,7 @@ pub fn map_points(
             if dbg {
                 eprintln!("mapper: point {k}: {} ({:.2} s)", log.last().expect("a line"), t0.elapsed().as_secs_f64());
             }
-            (d, log)
+            (d, log, delay)
         })
         .collect()
 }

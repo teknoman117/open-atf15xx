@@ -445,7 +445,7 @@ pub fn search_sharing(dev: &'static Device, mut d: Design, opts: &Options, so: &
 }
 
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
-type MapSlot = std::sync::Arc<std::sync::OnceLock<Vec<(crate::netlist::Design, Vec<String>)>>>;
+type MapSlot = std::sync::Arc<std::sync::OnceLock<Vec<(crate::netlist::Design, Vec<String>, f64)>>>;
 type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
 
 /// The fits of a build by netlist and options ([`Shared::fit_cache`]), shared by the cell
@@ -709,6 +709,8 @@ fn search_in_order(
         /// For `ATF15XX_SEARCH_TRACE`: seconds in the cached passes, the `.tt2`, the late passes,
         /// the cache key and the fit; the fit came from the cache; the netlist's hash.
         trace: ([f64; 5], bool, u64),
+        /// The delay the mapper expects of the netlist (ns; the mapper's strategies).
+        expect: Option<f64>,
     }
     let base = d;
     let Shared { toggle_analysis, prefix_cache, map_cache, fit_cache, fit_scope, id: search_id } = shared;
@@ -746,6 +748,7 @@ fn search_in_order(
             .entry(key)
             .or_insert_with(|| std::sync::Arc::new(std::sync::OnceLock::new()))
             .clone();
+        let mut expect = None;
         let (mut d, mut log) = if map > 0 {
             // the mapper's netlists for these knobs, every delay bound at once
             let slot =
@@ -764,7 +767,9 @@ fn search_in_order(
                     &opts.keep_nodes,
                 )
             });
-            points[(map as usize - 1).min(points.len() - 1)].clone()
+            let (pd, plog, delay) = &points[(map as usize - 1).min(points.len() - 1)];
+            expect = Some(*delay);
+            (pd.clone(), plog.clone())
         } else {
             let (pd, plog) = slot.get_or_init(|| {
                 crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda, groups }, toggle_analysis)
@@ -846,7 +851,7 @@ fn search_in_order(
                 ch + cm
             );
         }
-        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace })
+        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect })
     };
     let mut unpacked_best_tried = false;
     // the scanning goals' second pass (Options::rescue): the strategies whose failure it addresses,
@@ -978,7 +983,7 @@ fn search_in_order(
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
-        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace } = run(st, si, None)?;
+        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect } = run(st, si, None)?;
         let trace_line = |result: String| {
             if tracing() {
                 let ([prep, tt2, late, key, fit], hit, net) = trace;
@@ -1028,6 +1033,21 @@ fn search_in_order(
                     hash_of(&r.fuses.bits)
                 ));
                 points.push((m.macrocells, m.delay_ns, m.tsu_ns));
+                // a fit slower than the mapper mapped it (spec F11.9): the placement put
+                // something on a path that the mapping does not have there (a register read
+                // through its pad where the block has no route for its feedback, F8.5).
+                // Other placements of the same netlist, if at the mapped delay it would be
+                // the best fit: outputs spread, another cell order, both
+                if let Some(e) = expect.filter(|e| m.delay_ns > e + 0.5 && !st.spread && st.seed == 0 && !st.retime && st.flat == 0) {
+                    let hoped = fit_key(so.targets.goal, m.rank.0, -m.rank.1, m.macrocells, e);
+                    if hoped > m.rank && best_key.is_none_or(|b| hoped > b) {
+                        for v in [Strategy { spread: true, seed: 1, ..st }, Strategy { seed: 1, ..st }, Strategy { spread: true, ..st }] {
+                            if !tried.contains(&v) && !queue.contains(&v) {
+                                queue.push_front(v);
+                            }
+                        }
+                    }
+                }
                 if same_fuses > 0 && fits_seen < same_fuses {
                     fits_seen += 1;
                     first_fuses.insert(hash_of(&r.fuses.bits));

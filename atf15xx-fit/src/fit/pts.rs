@@ -391,35 +391,36 @@ impl Planner<'_> {
     }
 }
 
-/// What [`Planner::factor_sum`] makes of a sum for `free` product terms: the products left and
-/// the foldbacks used, for `mine` (the cover of the chosen polarity) or, if that still does not
-/// fit and `other` (the other polarity's) factors to fewer, for that. For the mapper's cost of a
-/// factored cell (spec F11.5).
-pub(crate) fn factored_size(mine: &Cover, other: Option<&Cover>, free: usize) -> (usize, usize) {
+/// A sum factored by foldbacks for `free` product terms, as [`Planner::factor_sum`] does it:
+/// `mine` (the cover of the chosen polarity) or, if that still does not fit and `other` (the
+/// other polarity's cover) factors to fewer products, `other`. Returns the factored sum, whether
+/// it is `other`'s, and the foldbacks it reads (name, product). For the mapper, which costs a
+/// factored cell by it and writes the factored sum into its netlist (spec F11.5).
+pub(crate) fn factored(mine: &Cover, other: Option<&Cover>, free: usize) -> (Cover, bool, Vec<(String, Vec<(Signal, bool)>)>) {
     let factor = |mut s: Cover| {
-        let mut folds = 0;
+        let mut created = vec![];
         while s.len() > free {
             match factor_with_foldback(&s) {
-                Some((x, _, _)) => {
-                    folds += 1;
+                Some((x, key, fold)) => {
+                    created.push((key, fold));
                     s = x
                 }
                 None => break,
             }
         }
-        (s.len(), folds)
+        (s, created)
     };
     let a = factor(mine.clone());
     match other {
-        Some(o) if a.0 > free && !o.is_empty() && o.len() < 99 && !o.iter().any(|p| p.is_empty()) => {
+        Some(o) if a.0.len() > free && !o.is_empty() && o.len() < 99 && !o.iter().any(|p| p.is_empty()) => {
             let b = factor(o.clone());
-            if b.0 < a.0 {
-                b
+            if b.0.len() < a.0.len() {
+                (b.0, true, b.1)
             } else {
-                a
+                (a.0, false, a.1)
             }
         }
-        _ => a,
+        _ => (a.0, false, a.1),
     }
 }
 

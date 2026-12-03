@@ -152,6 +152,29 @@ enum FoldKind {
     And,
 }
 
+/// The cover of a cut's mode that foldbacks may factor, the other polarity's (where the sum may
+/// have either), and whether the first is the complement's.
+fn factor_choice<'c>(
+    mode: Mode,
+    pos: Option<&'c Cover>,
+    neg: Option<&'c Cover>,
+    tog: Option<&'c Cover>,
+    enable: Option<&'c Enable>,
+    invert: bool,
+) -> Option<(&'c Cover, Option<&'c Cover>, bool)> {
+    match mode {
+        Mode::Data => match (pos, neg) {
+            (Some(p), Some(ng)) if invert && ng.len() < p.len() => Some((ng, Some(p), true)),
+            (Some(p), ng) => Some((p, ng.filter(|_| invert), false)),
+            (None, Some(ng)) if invert => Some((ng, None, true)),
+            _ => None,
+        },
+        Mode::Toggle => tog.map(|t| (t, None, false)),
+        Mode::Enable => enable.map(|e| (&*e.cover, None, e.low)),
+        Mode::Xor => None,
+    }
+}
+
 /// How a node of the cover is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Style {
@@ -451,10 +474,11 @@ impl<'a> Mapper<'a> {
             // the node's arrival and flow by its best cuts (as cells)
             let mut best_key = f64::INFINITY;
             let mut best_flow = f64::INFINITY;
-            for c in cuts.iter().filter(|c| c.terms != usize::MAX) {
+            for c in cuts.iter() {
+                let Some((d, area)) = self.as_cell(c) else { continue };
                 let at = c.leaves.iter().fold([NEVER, NEVER], |a, &l| later(a, self.leaf_arr(l, &out)));
-                let a = plus(at, self.cell_delay(c.terms.min(self.arch.max_terms())) + if self.nodes[v].comb { comb_out } else { 0.0 });
-                let f = self.cut_area(c, 1.0) + self.leaf_flow(&c.leaves, &flow);
+                let a = plus(at, d + if self.nodes[v].comb { comb_out } else { 0.0 });
+                let f = area + self.leaf_flow(&c.leaves, &flow);
                 if self.key(a) < best_key {
                     best_key = self.key(a);
                     out[v] = a;
@@ -548,8 +572,8 @@ impl<'a> Mapper<'a> {
             .iter()
             .map(|c| {
                 let (_, key, through, lf) = stats(&c.leaves);
-                let d = if c.terms == usize::MAX { 0.0 } else { self.cell_delay(c.terms) };
-                (key + d, self.cut_area(c, 1.0) + lf, through, c.terms)
+                let (d, area) = self.as_cell(c).unwrap_or((0.0, f64::INFINITY));
+                (key + d, area + lf, through, c.terms)
             })
             .collect();
         let mut keep = vec![false; cuts.len()];
@@ -806,36 +830,26 @@ impl<'a> Mapper<'a> {
             (false, true) => Some(FoldKind::And),
             _ => None,
         };
-        // the sum factored by foldbacks, where it has more terms than the cell
+        // the sum factored by foldbacks, where it has more terms than the cell (also where
+        // it has more than a cell can have at all: factored it may fit)
         let mut factored = None;
-        if let (Some(_), Some(flat)) = (self.arch.foldback, own.filter(|&t| t > self.arch.cell_terms)) {
-            let products = |c: &Cover| -> Vec<Vec<(Signal, bool)>> {
-                c.iter()
-                    .map(|q| {
-                        (0..n)
-                            .filter(|&i| q.care >> i & 1 == 1)
-                            .map(|i| (self.sigs[leaves[i] as usize].clone(), q.val >> i & 1 == 1))
-                            .collect()
-                    })
-                    .collect()
-            };
-            let covers: Option<(&Cover, Option<&Cover>)> = match mode {
-                Mode::Data => match (&pos, &neg) {
-                    (Some(p), Some(ng)) if ng.len() < p.len() => Some((ng, Some(p))),
-                    (Some(p), ng) => Some((p, ng.as_ref())),
-                    (None, Some(ng)) => Some((ng, None)),
-                    _ => None,
-                },
-                Mode::Toggle => tog.as_ref().map(|(t, nt)| (t, nt.as_ref())),
-                Mode::Enable => enable.as_ref().map(|e| (&*e.1.cover, None)),
-                Mode::Xor => None,
-            };
-            if let Some((mine, other)) = covers {
-                let extra = flat - mine.len().min(flat);
+        let extra = node.special + usize::from(mode == Mode::Enable);
+        if self.arch.foldback.is_some() {
+            let choice = factor_choice(
+                mode,
+                pos.as_ref(),
+                neg.as_ref(),
+                tog.as_ref().map(|t| &t.0),
+                enable.as_ref().map(|e| &e.1),
+                self.arch.invert,
+            );
+            if let Some((mine, other, _)) = choice.filter(|c| c.0.len() + extra > self.arch.cell_terms) {
+                let products = |c: &Cover| self.products(c, &leaves, &[]);
                 let free = self.arch.cell_terms.saturating_sub(extra).max(1);
-                let (left, folds) = crate::fit::factored_size(&products(mine), other.map(&products).as_ref(), free);
-                if folds > 0 && left + extra < flat {
-                    factored = Some((left + extra, folds));
+                let (sum, _, folds) = crate::fit::factored(&products(mine), other.map(products).as_ref(), free);
+                let left = sum.len() + extra;
+                if !folds.is_empty() && left <= self.opts.max_terms && own.is_none_or(|flat| left < flat) {
+                    factored = Some((left, folds.len()));
                 }
             }
         }
@@ -894,7 +908,7 @@ impl<'a> Mapper<'a> {
             Style::Cell => (c.terms != usize::MAX).then(|| (cell(c.terms, 0.0), 0, self.cut_area(c, prices.helper))),
             Style::Factored => {
                 let (fb, price, (terms, folds)) = (self.arch.foldback?, prices.fold?, c.factored?);
-                if c.terms == usize::MAX || level as usize + 1 > fb.levels {
+                if level as usize + 1 > fb.levels {
                     return None;
                 }
                 let area = self.arch.area(terms, prices.helper)? + folds as f64 * price;
@@ -1161,6 +1175,7 @@ impl<'a> Mapper<'a> {
         let mut d = self.d.clone();
         let (mut cells, mut helpers, mut toggles, mut enables, mut area) = (0, 0, 0, 0, 0.0);
         let mut flat: Vec<String> = vec![];
+        let mut new_folds: Vec<(String, Vec<(Signal, bool)>)> = vec![];
         let mut folds: Vec<String> = vec![];
         let mut factored = 0;
         let mut xors = vec![];
@@ -1200,8 +1215,38 @@ impl<'a> Mapper<'a> {
             cells += 1;
             match (sel.style[v], c.factored) {
                 (Style::Factored, Some((terms, _))) => {
+                    // the factored sum itself, and its foldbacks as foldbacks of the netlist:
+                    // the planner finds a sum that fits its cell and leaves it
                     helpers += self.arch.helpers(terms);
                     factored += 1;
+                    let (mine, other, low) = factor_choice(
+                        c.mode,
+                        c.pos.as_deref(),
+                        c.neg.as_deref(),
+                        c.tog.as_ref().map(|t| &*t.0),
+                        c.enable.as_ref(),
+                        self.arch.invert,
+                    )
+                    .expect("a factored cut has its cover");
+                    let extra = node.special + usize::from(c.mode == Mode::Enable);
+                    let free = self.arch.cell_terms.saturating_sub(extra).max(1);
+                    let products = |x: &Cover| self.products(x, &c.leaves, &turned);
+                    let (sum, flipped, made) = crate::fit::factored(&products(mine), other.map(products).as_ref(), free);
+                    cell.data = Sop(sum);
+                    cell.active_low = low ^ flipped;
+                    match (c.mode, &c.enable) {
+                        (Mode::Toggle, _) => {
+                            cell.storage = Storage::Tff;
+                            toggles += 1;
+                        }
+                        (Mode::Enable, Some(e)) => {
+                            cell.ce = Some(sop(&[e.ce], &c.leaves));
+                            enables += 1;
+                        }
+                        _ => {}
+                    }
+                    new_folds.extend(made);
+                    continue;
                 }
                 _ => {
                     let h = self.arch.helpers(c.terms.min(self.arch.max_terms()));
@@ -1272,6 +1317,7 @@ impl<'a> Mapper<'a> {
         }
         d.xor_given.extend(xors);
         d.flat_sums.extend(flat);
+        d.folds.extend(new_folds);
         // the special functions and the netlist's foldbacks read the turned nodes turned too
         if turned.iter().any(|t| *t) {
             let names: Vec<&Signal> = (0..turned.len()).filter(|&k| turned[k]).map(|k| &self.sigs[k]).collect();
@@ -1284,6 +1330,69 @@ impl<'a> Mapper<'a> {
             d.folds.values_mut().for_each(turn);
         }
         Mapping { design: d, cells, helpers, folds: folds.len(), factored, area, delay: self.delay(sel), toggles, enables, absorbed }
+    }
+
+    /// A cut as a cell, to rank the cuts by while they are enumerated: its delay and area with
+    /// the sum as it is, or factored where no cell holds it as it is.
+    fn as_cell(&self, c: &Cut) -> Option<(f64, f64)> {
+        if c.terms != usize::MAX {
+            return Some((self.cell_delay(c.terms.min(self.arch.max_terms())), self.cut_area(c, 1.0)));
+        }
+        let (terms, folds) = c.factored?;
+        Some((self.cell_delay(terms) + self.arch.delays.foldback, self.arch.area(terms, 1.0)? + folds as f64 * 0.25))
+    }
+
+    /// A cover as products of signals; the literals of the `turned` signals with the other
+    /// polarity.
+    fn products(&self, c: &[Cube], leaves: &[u32], turned: &[bool]) -> Vec<Vec<(Signal, bool)>> {
+        c.iter()
+            .map(|q| {
+                let mut p: Vec<(Signal, bool)> = (0..leaves.len())
+                    .filter(|&i| q.care >> i & 1 == 1)
+                    .map(|i| {
+                        (
+                            self.sigs[leaves[i] as usize].clone(),
+                            (q.val >> i & 1 == 1) ^ turned.get(leaves[i] as usize).copied().unwrap_or(false),
+                        )
+                    })
+                    .collect();
+                p.sort();
+                p
+            })
+            .collect()
+    }
+
+    /// The cuts of node `name`, one line each (`ATF15XX_MAP_TRACE=NAME`, for studying a mapping):
+    /// leaves, the covers' sizes, the terms and mode as a cell, the factored terms and
+    /// foldbacks, whether it can be a foldback.
+    pub fn describe(&self, name: &str) -> String {
+        let Some(v) = self.d.cell_index(name) else { return format!("no cell {name}") };
+        let node = &self.nodes[v];
+        let mut out = format!(
+            "{name}: comb {} free {} through {} may_fold {} special {} fanins {}\n",
+            node.comb,
+            node.free,
+            node.through,
+            node.may_fold,
+            node.special,
+            node.fanins.len()
+        );
+        for c in &node.cuts {
+            let len = |x: &Option<Arc<Cover>>| x.as_ref().map_or("-".to_string(), |x| x.len().to_string());
+            let leaves: Vec<String> = c.leaves.iter().map(|&l| self.sigs[l as usize].to_string()).collect();
+            out += &format!(
+                "  {} leaves, covers {}/{}, terms {} {:?}, factored {:?}, fold {:?}: {}\n",
+                c.leaves.len(),
+                len(&c.pos),
+                len(&c.neg),
+                if c.terms == usize::MAX { "-".to_string() } else { c.terms.to_string() },
+                c.mode,
+                c.factored,
+                c.fold,
+                leaves.join(" ")
+            );
+        }
+        out
     }
 
     /// Cuts in all, for the log.
