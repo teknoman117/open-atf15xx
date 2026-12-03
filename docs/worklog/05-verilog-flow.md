@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-03 (queue pruned)** — Three parts of the strategy queue that a trace of full scans
+showed to matter to no run are out of the scan (six plain strategies, the unpacked variants,
+the density rescue once something fits): the same results in all 489 runs, 5 to 15 % less
+build time. Next: the mapper that replaces the scan (log 10). Journal 2026-12-03.
+
 **2026-12-02 (deterministic)** — A build is a function of its input: no clock in the search
 (a time limit only with `--fit-time`), `SOURCE_DATE_EPOCH` for the date line. Pinned test
 designs are constraint files of the same Verilog, not copies. Journal 2026-12-02.
@@ -231,6 +236,37 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-03** (branch `fitter-next`; the user: "perform step 1", of the plan to replace
+  the strategy scan by a mapper) — **The parts of the queue that never matter, removed.**
+  A trace of full scans of every RTL design under the density goal (163 builds; the default
+  search no longer has a time limit, so every build is a full scan):
+  ```
+  ATF15XX_SEARCH_TRACE=1 make -s -C tests/rtl -j5 build GOAL=density OUT=$PWD/.scratch/trace-all 2> .scratch/trace-all.txt
+  python3 tools/flow/search_trace.py .scratch/trace-all --cover
+  ```
+  * 759 strategy runs per build for 26.7 distinct results (macrocells, delay); 60 % of the
+    fitting time in fits that fail (14,323 of them: `TooManyCells` 6,130 in 77 s,
+    `ChainTooLong` 3,000 in 801 s, `NoMacrocellForNode` 2,582 in 1,153 s, `NoFoldbackHost`
+    1,495 in 409 s).
+  * One strategy gives 87 to 89 of the 163 builds their best fit under each goal (the cut
+    mapper with shared helpers; under area and speed its retimed and flattened variant); 17
+    to 19 strategies give every run its best, of 126 to 140 run.
+  * By part of the queue (share of the work; runs that end worse without it under density,
+    area, speed): cuts 24 % (1, 3, 3), vendor collapse 17 % (0, 2, 2), shuffled 8 % (1, 0,
+    0), rescue 8 % (0, 0, 0), retime 6 % (1, 1, 1), plain 5 % (0, 0, 0), flat 3.5 % (7, 5,
+    7), wider sums 2.4 % (0, 1, 0), foldback signals 2.2 % (13, 10, 6), unpacked 1.6 % (0,
+    0, 0), groups 0.6 % (3, 3, 3).
+  * **Removed** (`search.rs`): the plain strategies but the first (the six others now run
+    only while nothing fits, with the shuffled orders), the plain strategies with unpacked
+    input registers, and the rescue under the density goal when something fits.
+  * **Result** (dev image, 163 runs × 3 goals, against the run of 2026-12-02): better 0,
+    traded 0, worse 0 under every goal; 4 runs have another fuse map with the same
+    macrocells and fmax (cnt16, mux8, shift32 on the ATF1504AS, nco12). Sum of build times
+    913 → 868 s (area), 1371 → 1169 s (density), 1253 → 1190 s (speed).
+  * The trace's other finding is the reason for what comes next: the scan samples a
+    trade-off curve with hundreds of fits because the mapping has no model of delay and
+    only a partial one of the cell. Log 10.
 
 * **2026-12-02** (branch `fitter-next`; the user: "runs should be deterministic. rerunning the
   fitter should never produce a different result unless changes have been made to the fitter

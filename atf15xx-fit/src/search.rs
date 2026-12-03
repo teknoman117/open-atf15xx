@@ -527,8 +527,14 @@ fn search_in_order(
                 && matches!(c.data.single_literal(), Some((crate::logic::Signal::Pad(n), _)) if d.inputs.contains_key(n))
         });
     let s = |mp: usize, ties: bool, enables: bool, spread: bool| Strategy { mp, ties, enables, spread, ..base };
-    let plain: Vec<Strategy> = vec![
-        s(mp, true, true, false),
+    // the plain strategy. (Until 2026-12-03 seven of them: this one, and variants without
+    // enable recovery, with spread outputs, with other inlining ties and without cascades. In a
+    // trace of full scans of the 163 RTL runs, 16,569 strategy runs and 5 % of the work, no run
+    // under any goal ended worse without them: the cut mapper's and the refined strategies
+    // reach every result they did. They remain as what the search falls back on while nothing
+    // fits, below.)
+    let plain: Vec<Strategy> = vec![s(mp, true, true, false)];
+    let plain_fallback: Vec<Strategy> = vec![
         s(mp, true, false, false),
         s(mp, true, true, true),
         s(mp, false, true, true),
@@ -605,8 +611,9 @@ fn search_in_order(
     } else {
         vec![]
     };
-    // the scanning goals also fit the plain strategies with input registers left unpacked
-    let unpacked: Vec<Strategy> = if packable { plain.iter().map(|s| Strategy { pack_inputs: false, ..*s }).collect() } else { vec![] };
+    // (the plain strategies with input registers left unpacked were in the scan until
+    // 2026-12-03: 7,827 strategy runs of the same trace, no run worse without them; the best
+    // strategy is still fitted unpacked once at the end)
     let mut queue: std::collections::VecDeque<Strategy> = dense_first
         .into_iter()
         .chain(plain)
@@ -618,7 +625,6 @@ fn search_in_order(
         // an explicit --max-products is used as given
         .filter(|st| !so.max_products_given || st.mp == mp)
         .chain(wider)
-        .chain(unpacked)
         .chain(cut_strategies.clone())
         // the capacity strategies in every scan too (2026-12-02): shared control terms as
         // foldback signals save macrocells and a logic level where nothing fails for capacity
@@ -848,20 +854,24 @@ fn search_in_order(
                 }
             }
         }
-        // nothing fits: the plain strategies with the cells in shuffled orders
+        // nothing fits: the other plain strategies, and all of them with the cells in
+        // shuffled orders
         if best.is_none() && !shuffled_tried {
             shuffled_tried = true;
+            queue.extend(plain_fallback.iter().copied().filter(|st| !so.max_products_given || st.mp == mp));
             queue.extend(shuffled.iter().copied());
             if let Some(first) = queue.pop_front() {
                 return Some(first);
             }
         }
-        // the strategies that failed for capacity again with the rescue: while nothing fits,
-        // and for the density goal (2 of 143 runs a macrocell smaller by it; 13 % of the work,
-        // half of its fits fail, and no run of the other goals needs it)
+        // the strategies that failed for capacity again with the rescue: while nothing fits.
+        // (Until 2026-12-03 also for the density goal, where on 2026-12-02 two of 143 runs were
+        // a macrocell smaller by it; in the trace of full scans of the 163 runs of 2026-12-03 it
+        // is 8 % of the density goal's work, 63 % of its fits fail, and no run ends worse
+        // without it.)
         if !rescue_started {
             rescue_started = true;
-            if best.is_none() || targets.goal == Goal::Density {
+            if best.is_none() {
                 capacity_failed.sort_by_key(|(order, _)| !order);
                 let mut again = capacity_failed.iter().map(|(_, s)| Strategy { rescue: true, ..*s });
                 let first = again.next();

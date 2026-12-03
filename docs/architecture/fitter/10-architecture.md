@@ -58,9 +58,9 @@ render the kept fit (outputs) ◄───────────────�
    limit, inlining ties, enable recovery, output spreading, shuffle seed, vendor-style collapse,
    toggles, foldback signals, input-register packing, rescue, the cut mapper, shared helpers):
    * dense designs (more cells than macrocells) first the vendor-style collapse;
-   * the plain strategies (7), then three of them with the cells in shuffled orders, 2 seeds
-     (the other 6 seeds only while nothing fits);
-   * wider sums, unpacked input registers and the cut mapper's strategies;
+   * the plain strategy, then three plain ones with the cells in shuffled orders, 2 seeds
+     (the other 6 seeds, and the six other plain strategies, only while nothing fits);
+   * wider sums and the cut mapper's strategies;
    * the capacity strategies (below) and three plain strategies with control terms as foldback
      signals (a shared enable or reset term costs a product term per block instead of a
      macrocell and a logic level);
@@ -71,9 +71,14 @@ render the kept fit (outputs) ◄───────────────�
      time): retimed; retimed with block-sized groups; retimed and flattened by one level;
      retimed and flattened as far as it goes. At the end the same four on the best strategy
      (these also run past the fit time);
-   * at the end the best strategy with its input registers unpacked; and, while nothing fits
-     or for the density goal, the strategies that failed for capacity again with the rescue
-     (`Options::rescue`).
+   * at the end the best strategy with its input registers unpacked; and, while nothing
+     fits, the strategies that failed for capacity again with the rescue (`Options::rescue`).
+
+   What left the queue on 2026-12-03, by a trace of full scans of the 163 RTL runs
+   (`tools/flow/search_trace.py`, worklog 05): six of the seven plain strategies, the plain
+   strategies with unpacked input registers, and the rescue under the density goal once
+   something fits. No run under any goal ends worse without them (*oracle-verified*: the RTL
+   tests under the three goals, equal macrocells and fmax in all 489 runs).
 
    **Refits from the best fit's pinout** (2026-12-02, at the end of each order's scan): the
    best strategy and its four refinements once more with every floating port bound to the pin
