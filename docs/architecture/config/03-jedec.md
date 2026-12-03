@@ -18,9 +18,13 @@ written explicitly, and no field reaches 200 bytes (ATMISP's reader limit, §3.3
 device's pin count (`0` when the configuration has no device; `atf15xx-tool config build` refuses
 that). The fuse checksum is the 16-bit sum of the 8-fuse bytes, fuse 0 = LSB.
 
-Evidence: that ATMISP 7.3 reads this layout is *inferred* from its reader's rules (§3; every
-field stays under its 200-byte limit); not run through ATMISP (to confirm:
-`tools/fuzzers/atmisp-svf/verify_jeds.py` on our JEDs). `atf15xx-tool`, which reads JEDs by
+Evidence: ATMISP 7.3 reads this layout, *oracle-verified* (2026-12-03,
+`tools/fuzzers/atmisp-svf/verify_jeds.py --instr pv,load`): eight fits of the RTL tests over
+all three families and the PLCC44, PLCC84 and TQFP100 packages (`cmp8` ATF1502AS, `fsm` and
+`tribus` and `spi` ATF1504AS-PLCC44, `uart_rx` ATF1504AS-TQFP100, `vblink` ATF1508AS-PLCC84,
+`crc16` and `counter64` ATF1508AS-TQFP100), 16 of 16 cases MATCH: ATMISP's program/verify
+SVF byte-identical to ours, its Load JEDEC the same fuses. (Before: *inferred* from its
+reader's rules, §3, every field under its 200-byte limit.) `atf15xx-tool`, which reads JEDs by
 ATMISP's rules (§3), turns them into SVF that programmed and verified on silicon (log 06). The
 `jedec`-crate reader (C3.2) gives the same fuses as the reader before it on every committed JED
 (`atf15xx-sim/tests/jed_reader.rs`).

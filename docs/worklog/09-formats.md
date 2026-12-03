@@ -105,6 +105,17 @@ Next: the handoff's next steps (§8).
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the user: the still open issues) — **ATMISP reads our
+  JEDEC layout** (spec C3.1, until now inferred). The fitter's JEDs of eight RTL test runs
+  (the dev image's runs of that day; ATF1502AS-PLCC44, ATF1504AS-PLCC44 and -TQFP100,
+  ATF1508AS-PLCC84 and -TQFP100) through ATMISP 7.3 under wine, program/verify and Load
+  JEDEC each, against `atf15xx-tool` on the same files: 16 of 16 MATCH (SVF byte for byte,
+  Load JEDEC fuse for fuse). The driver `drive.exe` was rebuilt for the prefix
+  (`--build-driver`).
+  ```
+  python3 tools/fuzzers/atmisp-svf/verify_jeds.py --build-driver --instr pv,load --work .scratch/verify-jeds RUN/*.jed
+  ```
+
 * **2026-11-29** — Configuration model. First drafted as a crate `atf15xx-config`; moved into
   `atf15xx-arch` at the user's suggestion before it was committed. The `Fuses` type of fit and sim
   and the JEDEC reader/writer moved into `atf15xx-arch` (fit's `jed` and sim's `parse_jed*`
@@ -125,7 +136,9 @@ Next: the handoff's next steps (§8).
 * Text names for PT literals are by UIM mux (`uim5`); a source-named input form
   (`MC12.fb & !MC5.pad`, resolved through the block's UIM) would be easier to write by hand.
 * A one-line functional summary per macrocell (from `decode`) in the text form's comments.
-* That ATMISP reads our JED layout is inferred (C3.1); not run through `verify_jeds.py` yet.
+* ~~That ATMISP reads our JED layout is inferred (C3.1)~~: confirmed 2026-12-03, 16 of 16
+  cases (`verify_jeds.py --instr pv,load` on eight fits of the RTL tests, three families;
+  journal).
 * Crate hygiene (`docs/plan/open-source.md` §5): `atf15xx-sim`'s library returns
   `anyhow::Result`; `jedec` 0.1.0 mis-reads default-only files (worked around in
   `atf15xx_arch::jedec::read_bytes`); fixing it upstream needs the user's go-ahead.
