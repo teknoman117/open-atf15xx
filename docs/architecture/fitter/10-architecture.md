@@ -39,8 +39,8 @@ render the kept fit (outputs) ◄───────────────�
    `abc-lut6`); when none fits, the goal's fallback mappings (`flow::fallback_modes`: `abc-lut4`,
    `abc-lut6` for `area`). A netlist with word-level cells is lowered once per form
    (`wordmap::CHUNK_XOR4`; `CHUNK_FLAT3` when it has a wide compare; when it has an adder
-   `LOOKAHEAD4`, F9.14, and, where a sum goes straight into registers or pins, `FOLD4` and
-   `FOLD8`, F9.15). Each lowering is
+   `LOOKAHEAD4`, F9.14, and, where a sum goes straight into registers or pins, `FOLD4`,
+   `FOLD8` and `FOLD12`, F9.15). Each lowering is
    imported and prepared (power-up policy, part, options, constraints, pins, timing targets) as a
    `search::Candidate`.
 2. **Candidate search** (`search::search_all`): every candidate searched side by side; a
@@ -107,8 +107,14 @@ render the kept fit (outputs) ◄───────────────�
      up to 10 it ends 5 other runs worse (their first strategies are netlist variants that
      change nothing, and a later placement variant wins), and from N = 14 it never triggers.
 
-   Every goal fits every strategy of the queue within the fit time (`--fit-time`, 25 s: it ends
-   the scan once there is a fit; without one the search goes on for up to 60 s); the goals differ
+   Every goal fits every strategy of the queue. The fit time (`--fit-time`, 120 s,
+   `search::DEFAULT_FIT_TIME`) is a limit, not a budget: a scan of every strategy takes at
+   most 27 s on the largest designs of the RTL tests built one at a time and at most 54 s
+   with eight builds at once, and a build that reaches the limit says that its result may
+   differ on another machine or run. (Until
+   2026-12-02 it was 25 s, which the largest builds reached whenever the machine was busy:
+   the test suite runs eight builds at once, and `alu8_pinned` came out at 62 or 65
+   macrocells from one run to the next.) The goals differ
    only in the rank that picks the fit (F10.6). Per strategy: the netlist passes (F10.3), then
    `fit::fit_design` (F10.4). (Until 2026-12-02 the area goal stopped after its first fit and two
    alternatives, and only `density` and `speed` scanned.)

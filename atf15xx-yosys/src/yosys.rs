@@ -669,6 +669,9 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
                 if marked(crate::wordmap::ATTR_FOLD) {
                     design.fold_hints.push(n.clone());
                 }
+                if marked(crate::wordmap::ATTR_KEEP) {
+                    design.kept_wide.push(n.clone());
+                }
                 if marked(crate::wordmap::ATTR_FOLD) || marked(crate::wordmap::ATTR_KEEP) {
                     cell.node = Some(0);
                 }
@@ -748,6 +751,7 @@ mod tests {
         // the carries: one into the second group and one per bit behind a group's first
         let kept = d.cells.iter().filter(|c| c.node == Some(0) && !d.fold_hints.contains(&c.name)).count();
         assert_eq!(kept, 1 + 4);
+        assert_eq!(d.kept_wide.len(), 1 + 4);
     }
 
     /// A `$lut` (`abc -lut K`) becomes one product per true row of its table, input 0 the

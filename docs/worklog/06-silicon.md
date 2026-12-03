@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-02 (what vouches for each setting).** Every macrocell setting our fits use is in a
+vendor fit or in an image a bench experiment passed with, checked by the RTL tests
+(`tools/fuzzers/fuse-coverage`); five kinds that were in neither got experiments. Periodic
+check with the day's final tools: **36 of 36** (14 images proven, 22 bench checks; the
+hand-clocked counter reported one bench clock glitch and no wrong count). Journal 2026-12-02.
+
 **2026-12-02 (T flip-flop XOR).** The chip showed a model error that every proof had passed:
 a T flip-flop has no product term on its XOR (the register's Q is on that input; spec F2.8 row
 6a, `bench/exp_txor.py`, 8 fuse combinations). The fitter had used the combination since
@@ -142,6 +148,14 @@ signals ≤ ~20 kHz (user note).
     design needs for its lender.)
   * *Made a rule.* `covered.tsv` lists the 120 combinations with evidence; the RTL tests fail
     a fit with any other. Checked on the accumulator runs (10 pass).
+  * *First catch, the same day, and a correction of the listing.* The adders with flat group
+    carries (log 05) failed the gate in five fits: "a foldback host that uses the XOR term
+    and receives a cascade". Reading the macrocells: the one below was a foldback-only host
+    on an input pin's macrocell with the idle pattern (`CasMux` = 1, PT1 the foldback, no
+    product term in the sum), so nothing arrives. The vendor's fits have 84 macrocells
+    beside such a neighbour. `casin` now lists that as its own case and counts a cascade
+    only when the lending macrocell's sum has something in it; `dq` leaves out the storage
+    element's kind where no tap reads it. `covered.tsv` regenerated from the same sets.
   ```
   python3 tools/fuzzers/fuse-coverage/coverage.py --runs RTLOUT... --vendor atf15xx-fit/tests/vectors \
       --bench .scratch/silicon --exclude patched
@@ -336,7 +350,7 @@ signals ≤ ~20 kHz (user note).
   product T flip-flop) plus longer cascades (`--max-products 15`). Still to do: XOR synthesis
   (PT2 ⊕ sum; would make c6 two PTs instead of a 3-cell cascade), timing-driven choice of the
   cascade length, and a timing check (F8.5). See docs/architecture/fitter/09-yosys-integration.md.
-* Floating dedicated inputs: warn in the flow when `pin_keep off` leaves GCLK/OE/GCLR pins unused.
+* ~~Floating dedicated inputs: warn in the flow when `pin_keep off` leaves GCLK/OE/GCLR pins unused.~~ The flow warns (`flow.rs`, pad hazards; checked 2026-12-02).
 * **Inferred, need silicon** (from the former HANDOFF): the 1502AS GOE invert bits (prjbureau
   `C+10−n` vs the vendor `C+3+n`, F2.7); OE-PT5 when PT5 is in the sum = never enabled.
 * **Vendor-defect tests the bench can settle** (log 02): (1) a vendor-fitted counter whose

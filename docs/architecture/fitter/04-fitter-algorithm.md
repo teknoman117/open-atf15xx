@@ -333,7 +333,15 @@ seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths
    `atf15xx-fit/tests/fold_blocks.rs` (three groups of five full cells, five foldbacks each:
    15 macrocells; without the rule the foldbacks fall back to 15 more macrocells).
 
-If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
+If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). After
+a failure for lack of macrocells only attempts that pair more cells by logic doubling are
+made (`fit_design_with`, 2026-12-02): a tighter fan-in budget cannot create macrocells, and on
+a device that is not full the further attempts paired nothing and repeated the same
+placement. A sum too long for any cascade chain ends the fit at once (without the rescue): no
+placement shortens it. Measured on full scans of ten of the largest test designs, with and
+without the two rules on the same machine: a failed fit for lack of a macrocell 0.70 → 0.39 s,
+for lack of a foldback host 0.68 → 0.26 s, all failed fits together 1000 → 723 s, the scans'
+processor time −24 %, every result the same. The UIM
 repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`
 entry: that node may not take that block): first the block's buried nodes with the most inputs,
 then buried nodes elsewhere that feed it, and last (ours, 2026-11-30) the block's floating

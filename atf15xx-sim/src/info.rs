@@ -169,12 +169,24 @@ pub fn stats(dec: &Decoded) -> Stats {
 /// itself) and `casin` (the receiving side).
 pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
     let mut out = vec![];
+    // what each macrocell hands to the next one's sum: a cascade (`CasMux` = 1 and something in
+    // its own sum or coming in from below), or nothing although `CasMux` = 1 and product terms
+    // are in use (a foldback host with the idle pattern: its sum is empty)
+    let own_sum =
+        |c: &atf15xx_arch::decode::MacrocellConfig| (0..5).any(|k| c.pt_use[k] == atf15xx_arch::decode::PtUse::Sum && c.pts[k].is_some());
+    let mut gives: Vec<bool> = vec![];
+    for (i, c) in dec.macrocells.iter().enumerate() {
+        let from_below = i % 16 != 0 && gives[i - 1];
+        gives.push(c.bit(McBit::CasMux) && (own_sum(c) || from_below));
+    }
     for (i, c) in dec.macrocells.iter().enumerate() {
         let b = |k: McBit| u8::from(c.bit(k));
         let p = |k: usize| u8::from(c.pts[k].is_some());
         let fold = c.bit(McBit::Pt1Mux) && c.pts[0].is_some();
         let fast_in = !c.bit(McBit::DMux) && !c.bit(McBit::OMux);
-        let cas_in = i % 16 != 0 && dec.macrocells[i - 1].bit(McBit::CasMux) && dec.macrocells[i - 1].uses_pts();
+        let cas_in = i % 16 != 0 && gives[i - 1];
+        // next to a macrocell with `CasMux` = 1 that uses product terms and has an empty sum
+        let empty_cascade = i % 16 != 0 && !gives[i - 1] && dec.macrocells[i - 1].bit(McBit::CasMux) && dec.macrocells[i - 1].uses_pts();
         let logic = c.pts[1..].iter().any(Option::is_some) || (c.pts[0].is_some() && !fold) || c.bit(McBit::CasMux) || fast_in || cas_in;
         // (an input pin's or an unused pin's macrocell: nothing powered, never driven; the
         // vendor's and our idle pattern has `CasMux` = 1 there)
@@ -220,6 +232,7 @@ pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
                 ),
             ));
         }
+        // (the storage element's kind only where a tap reads it)
         out.push((
             "dq",
             format!(
@@ -227,7 +240,7 @@ pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
                 b(McBit::DMux),
                 b(McBit::OMux),
                 b(McBit::FbMux),
-                b(McBit::Storage),
+                if reg { b(McBit::Storage).to_string() } else { "-".to_string() },
                 b(McBit::XorB),
                 p(1)
             ),
@@ -292,6 +305,9 @@ pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
                 ),
             ));
         }
+        if empty_cascade && logic {
+            out.push(("casin", format!("beside a foldback host with CasMux = 1 and an empty sum; own_sum={}", u8::from(own_sum(c)))));
+        }
         if cas_in {
             out.push((
                 "casin",
@@ -301,7 +317,7 @@ pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
                     b(McBit::Pt2Mux),
                     b(McBit::Pt1Mux),
                     b(McBit::CasMux),
-                    u8::from((0..5).any(|k| c.pt_use[k] == atf15xx_arch::decode::PtUse::Sum && c.pts[k].is_some()))
+                    u8::from(own_sum(c))
                 ),
             ));
         }

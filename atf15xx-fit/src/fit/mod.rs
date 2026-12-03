@@ -671,9 +671,34 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
         let demand: Vec<usize> = design.cells.iter().map(|c| pt_demand(c, design.xor.get(&c.name))).collect();
         let mut cascade_victim = None;
         let mut retry = false;
-        let mut skip_limits_for: Option<usize> = None;
+        // the register/output pairs an attempt with `extra` makes share a macrocell (logic
+        // doubling, `PlaceState::pair_for_doubling`): only when macrocells run short, and no
+        // more than there are eligible pairs
+        let pairs = {
+            let nmc = dev.family.macrocells();
+            let helpers: usize = demand.iter().map(|&d| helpers_for(d)).sum();
+            let regs = design.cells.iter().filter(|c| doubling_register_ok(c)).count();
+            let hosts = design.cells.iter().filter(|c| c.is_output && c.storage == Storage::Comb).count();
+            let most = regs.min(hosts);
+            let cells = design.cells.len();
+            let (doubling, density) = (opts.logic_doubling, opts.density);
+            move |extra: usize| {
+                let short = (cells + helpers + extra).saturating_sub(nmc);
+                if doubling && (short > 0 || density) {
+                    most
+                } else {
+                    short.min(most)
+                }
+            }
+        };
+        // after a failure for lack of macrocells: only attempts that pair more cells are worth
+        // making (a tighter fan-in limit cannot create macrocells, and neither can an `extra`
+        // that pairs nothing more: on a device that is not full, every further attempt was the
+        // same placement failing the same way, 0.70 s instead of 0.39 s per such failed fit of
+        // the largest designs)
+        let mut more_pairs_than: Option<usize> = None;
         for (limit, extra) in [(40usize, 0usize), (36, 0), (32, 0), (40, 4), (36, 8), (32, 12), (28, 16), (24, 24), (20, 32)] {
-            if skip_limits_for == Some(extra) {
+            if more_pairs_than.is_some_and(|p| pairs(extra) <= p) {
                 continue;
             }
             if let (Some(t), Some(_)) = (opts.deadline, &last) {
@@ -687,7 +712,8 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
             // then the partitioner (with the UIM position search), only if the greedy placement
             // failed: keeps the vendor's placements byte-identical
             let mut attempt = fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, Placer::Greedy);
-            if matches!(&attempt, Err(e) if e.kind() == FitErrorKind::Routing || e.is_capacity()) {
+            if matches!(&attempt, Err(e) if (e.kind() == FitErrorKind::Routing || e.is_capacity()) && !matches!(e.reason, Reason::ChainTooLong(_)))
+            {
                 match fit_attempt(dev, design.clone(), &demand, opts, limit, extra, &avoid, second) {
                     Ok(r) => attempt = Ok(r),
                     // exploration: the exact block assignment, once per round (ATF_EXACT=1)
@@ -807,9 +833,14 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                     }
                     break;
                 }
+                // a sum too long for any chain: no placement shortens it (the rescue above does)
+                Err(e) if matches!(e.reason, Reason::ChainTooLong(_)) => {
+                    log_repairs(false, repairs, max_stale, first_need, best_need);
+                    return Err(e);
+                }
                 Err(e) if e.is_capacity() => {
                     // a tighter fan-in limit cannot create macrocells: skip to more doubling
-                    skip_limits_for = Some(extra);
+                    more_pairs_than = Some(pairs(extra));
                     last = Some(e);
                 }
                 Err(e) if e.kind() == FitErrorKind::Routing => last = Some(e),

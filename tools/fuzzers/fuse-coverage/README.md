@@ -16,13 +16,13 @@ on its XOR was proven and wrong for eight days (spec F2.8 row 6a, log 06, 2026-1
   | group | spec F2.8 rows | fuses and facts in the signature |
   |---|---|---|
   | `xor` | 6, 6a, 7 | `XorB`, `Pt2Mux`, `CasMux`, `Invert`, whether there is a sum, a PT2, and where the XOR's output goes (D, a combinatorial tap) |
-  | `dq` | 8, 12 | `DMux`, `OMux`, `FbMux`, `Storage`, `XorB`, PT2 |
+  | `dq` | 8, 12 | `DMux`, `OMux`, `FbMux`, `XorB`, PT2, and `Storage` where a tap reads the register |
   | `clk` | 9, 10 | `Storage`, `Pt4Mux`, `Pt4Func`, `Gclk1`, `Gclk0`, PT4 |
   | `arap` | 11 | which of reset by PT3, reset by GCLR, preset by PT5 act |
   | `oe` | 13, 14 | off, a global network, or code 7 with what PT5 is; `OpenDrain`, `OMux` |
   | `fold` | 3 | what else a foldback host is: logic, `XorB`, `Pt2Mux`, `CasMux`, a fast input register, a cascade receiver |
   | `cas` | 5, lending side | what the macrocell whose sum goes to the cascade is itself |
-  | `casin` | 5, receiving side | what the macrocell that receives a cascade is |
+  | `casin` | 5, receiving side | what the macrocell that receives a cascade is; and a macrocell beside one with `CasMux` = 1 whose sum is empty (a foldback host with the idle pattern: nothing arrives) |
 
 * `coverage.py` runs it over three sets of fuse maps and prints, per group, the combinations of
   our fits that no vendor fit has, marked `bench` or `NEITHER`. A `NEITHER` needs a bench
@@ -63,17 +63,17 @@ python3 tools/fuzzers/fuse-coverage/coverage.py --runs target/tmp/rtl target/tmp
 
 ## Results (2026-12-02)
 
-480 fits of ours (the 162 RTL runs under three goals), 2435 vendor fits, 39 bench images:
+483 fits of ours (the 163 RTL runs under three goals), 2435 vendor fits, 39 bench images:
 
 | group | combinations in our fits | in no vendor fit | of those in no bench image |
 |---|---|---|---|
-| `xor` | 22 | 6 | 0 |
+| `xor` | 21 | 6 | 0 |
 | `dq` | 10 | 2 | 0 |
 | `clk` | 8 | 0 | 0 |
 | `arap` | 6 | 0 | 0 |
 | `oe` | 12 | 1 | 0 |
-| `fold` | 8 | 3 | 0 |
-| `cas` | 11 | 7 | 0 |
+| `fold` | 6 | 3 | 0 |
+| `cas` | 10 | 7 | 0 |
 | `casin` | 8 | 3 | 1 (accepted) |
 
 The first run of the audit, with the bench as it was, found these with neither. Each got an
@@ -87,6 +87,13 @@ experiment, and all passed:
 | a lender in the middle of a cascade chain | 23 | the same |
 | an XOR cell that receives a cascade | 226 | `chain.tt2` fitted with `xor_split`, `bench/exp_chain.py chainx` |
 | an XOR cell whose sum is the cascade alone | 33 | accepted (`accepted.tsv`) |
+
+The listing was sharpened once, the same day: the gate failed five fits of the adders with
+flat group carries for "a foldback host that uses the XOR term and receives a cascade". The
+neighbour below was a foldback-only host with the idle pattern (`CasMux` = 1, PT1 the
+foldback, an empty sum): nothing arrives from it, and the vendor's fits have the same
+neighbours (84 macrocells). `casin` now tells a cascade from that; `dq` no longer names the
+storage element's kind where nothing reads it.
 
 The vendor fits have no macrocell with `Pt2Mux` = 1 at all in this set (the vendor's XOR
 synthesis is off by default); every XOR setting of ours rests on the bench.

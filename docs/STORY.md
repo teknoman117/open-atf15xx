@@ -1246,3 +1246,19 @@ a time showed a newer Yosys writing "undefined" for set and clear asserted toget
 branch that can never be taken. And the one design whose simulation started a toggle out of
 phase had its inverted clock written as the complement of a pin rising rather than the pin
 falling, which is the same thing everywhere except at time zero.
+
+One more thing came out of running the whole test suite twice with nothing changed in
+between: one design had 62 macrocells the first time and 65 the second. The fitter had a
+time budget, 25 seconds, and the suite runs eight builds at once. A trace of complete scans
+said the budget had never been needed: the largest design finishes every strategy in 27
+seconds when it has the machine to itself. So the budget became a limit, far enough away
+that the load no longer decides which strategies a build gets to try; and for the first time
+all 163 tests passed under all three goals. The same trace showed where the time really went:
+a fit that fails for lack of a macrocell walked on through six more attempts that asked for
+"more logic doubling" on a device that was half empty, which is to say six identical
+placements with six identical failures. And the gate on macrocell settings, a few hours old,
+fired for the first time on a new adder form: a foldback host with the XOR term receiving a
+cascade. It was wrong, in an instructive way: the neighbour it took for a lender was an
+idle macrocell hosting a foldback, with nothing in its sum to lend, and the vendor's fits are
+full of those. The listing learned the difference. A gate that has never fired has not been
+tested either.

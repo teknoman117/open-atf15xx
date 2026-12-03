@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-12-02 (open issues)** — Failed fits no longer repeat attempts that cannot differ
+(failed fits −28 % on the largest designs, no result changed); kept carries stay flat for a
+third adder form over foldbacks (log 05); `acc16_pinned` was its pinout. Journal 2026-12-02.
+
 **2026-12-02 (T flip-flop XOR; foldbacks per block)** — A correction first: since
 2026-11-24 the XOR split was applied to T flip-flops, which have no product term on their XOR
 (spec F2.8 row 6a, found on the chip, log 06). 15 of 161 RTL runs per goal were PROVEN and
@@ -154,6 +158,35 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) —
+  **Failed fits that repeated themselves; kept carries left flat** (spec F4.5, F9.15).
+  1. *What a failed fit does.* A trace of full scans with the failure's reason in each line
+     (`ATF15XX_SEARCH_TRACE`: `fail Capacity_NoMacrocellForNode`) on ten of the largest
+     designs: failed fits take almost as long as the fits that succeed. `fit_design_with`
+     walks a ladder of (fan-in limit, extra pairs for logic doubling); after a failure for
+     lack of a macrocell it skipped the tighter fan-in limits and went on to "more doubling",
+     six more rungs with two placements each. But doubling pairs cells only when macrocells
+     run short: on a device that is not full every rung asked for 0 pairs and repeated the
+     first placement and its failure. Now a rung is tried only if it pairs more cells than the
+     one that failed, and a sum too long for any cascade chain ends the fit (no placement
+     shortens it).
+  2. *Measured*, the same binary with and without the two rules (a hook, removed), the same
+     quiet machine, full scans of ten large designs (17 builds): failed fits 1000 → 723 s; a
+     failure for lack of a macrocell 0.70 → 0.39 s, for lack of a foldback host 0.68 → 0.26 s;
+     processor time 2459 → 1864 s; all 17 results the same. RTL tests (163 runs × 3 goals, dev
+     image): every result the same as before.
+  3. *Not found:* a failure for a chain too long still costs 0.27 s (open issue, log 05).
+  4. *Kept carries* (`Design::kept_wide`, for the adders with flat group carries, log 05):
+     `opt::split_large` leaves a node the front end built flat whole up to a chain's 30 product
+     terms, and `opt::factor_wide` counts what its foldback hints read, not the hints. Test
+     `opt::tests::kept_wide_nodes_stay_flat`.
+  5. *`.tt2` fits:* `--set density=on`.
+  ```
+  ATF15XX_SEARCH_TRACE=1 make -C tests/rtl -j3 build GOAL=density BUILD_FLAGS="--fit-time 600" \
+      OUT=$PWD/.scratch/trace DESIGNS="alu8 stepper acc32 add16 cmp20 timer16 rnd60x16p6l5 rnd56x20p6l4 cmp16 pwm3"
+  python3 tools/flow/search_trace.py .scratch/trace
+  ```
 
 * **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) —
   **`acc16_pinned`: the open issue was the test's pinout, not the placement.** The issue
@@ -1085,24 +1118,17 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Open issues
 
-* **Foldback adders: speed, and where they are offered** (2026-12-02; spec F9.15). (1) The
-  forms over foldbacks are denser and slower than the lookahead with propagate nodes
-  (`acc16` 35 macrocells at 25.6 MHz against 48 at 38.5): tSEXP on every carry and, in
-  `FOLD4`, a ripple of group carries. To try: group generate and propagate as nodes
-  (`G`, `P` per group; the group carries flat over those, no foldbacks outside their block).
-  (2) They are offered only where the sum goes straight into registers or pins
+* **Foldback adders: where they are offered, and their hosts** (2026-12-02; spec F9.15).
+  (1) They are offered only where the sum goes straight into registers or pins
   (`wordmap::has_direct_adder`); through a load or up/down multiplexer the sum bit is inlined
   and the form is a third larger. To try: the multiplexer's select in the sum bit's own
-  products. (3) Rule 8 of F4.5 counts hosts by a bound (five own product terms = no host);
-  the planner could instead leave PT1 free where a block is short of hosts.
-* **Candidates share the fit time** (2026-12-02): two more candidates made `alu8` lose a
-  macrocell under density while none of them was its best (they ran out of fit time side by
-  side). The forms are now offered more narrowly; the cause stands: a candidate that is far
-  behind the others after its first fits could be stopped. See also *builds that use up the
-  fit time* below.
-* **Retiming in front of input registers and input setup** (2026-12-02): the rank does not
-  count tSU unless a `tsu` target is given. To consider: a default bound on the setup time a
-  retimed fit may add, or reporting the setup time next to fmax in the trade-off list.
+  products. (2) Rule 8 of F4.5 counts hosts by a bound (five own product terms = no host);
+  the planner could instead leave PT1 free where a block is short of hosts. (3) Beyond 16
+  bits `FOLD12` chains its group carries again (a 24-bit accumulator 32.3 MHz); group
+  generate and propagate nodes would keep three levels at any width.
+* **Retiming in front of input registers and input setup** (2026-12-02): the setup time is
+  now reported (the summary line; the trade-off list where its points differ), still not
+  ranked unless a `tsu` target is given. Open: whether a default bound belongs in the rank.
 
 * **Density and speed: the proposals of `docs/plan/density-speed.md`** (2026-12-01), in its
   order: A the search policy (capacity strategies without a capacity failure, one search for the
@@ -1153,10 +1179,9 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`fit-partition-bound`) as a check of how far covers are from optimal; a cut's cost does not
   count its UIM inputs; re-mapping on a `Routing` failure has no target (every such failure seen
   was solved by placement, the pin search).
-* **Lender cells as a preference** under `--optimize density` (F4.3; today only when no
-  macrocell or pin is left): would change fits that succeed today. Tried on 2026-12-01 for the
-  two order-independence regressions (one-product cells into helper macrocells first): no
-  change there; not measured on the benchmark.
+* ~~**Lender cells as a preference** under `--optimize density`~~: done 2026-12-02 as lender
+  compaction (`Options::lend`, spec F4.3: under `Options::density` the fit is made again with
+  one-product cells in the helpers' macrocells and the smaller one kept).
 * **Config bits 26–31, special bits 0/2/3, mcfg fillers**: never observed non-default.
 
 ## Artifacts

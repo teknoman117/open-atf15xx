@@ -331,6 +331,10 @@ pub const LOOKAHEAD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, look
 pub const FOLD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 4 };
 /// As [`FOLD4`], a group carry flat over the two groups below it (half the carry levels).
 pub const FOLD8: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 8 };
+/// As [`FOLD4`], a group carry flat over the three groups below it: up to 16 bits every sum
+/// bit is two levels and a foldback behind the operands (a carry of up to 13 products, a
+/// cascade chain of three macrocells).
+pub const FOLD12: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 12 };
 
 /// Cell attribute: the fitter may build this node as a foldback (`Design::fold_hints`).
 pub const ATTR_FOLD: &str = "atf15xx_fold";
@@ -1166,5 +1170,50 @@ mod tests {
             .map(|c| if let Const::Int(d) = c.parameters["DEPTH"] { d } else { panic!() })
             .collect();
         assert_eq!((sums.iter().filter(|&&d| d == 3).count(), sums.iter().filter(|&&d| d == 4).count()), (N - groups, groups));
+    }
+
+    /// The three spans of the group carries (`FOLD4`, `FOLD8`, `FOLD12`) add alike, 18 bits
+    /// with carry in; the carry into bit 12 has 5, 5 and 13 products (from the group below,
+    /// from bit 8 again, flat from bit 0).
+    #[test]
+    fn fold_adder_spans() {
+        const N: usize = 18;
+        for (form, widest) in [(FOLD4, 5), (FOLD8, 9), (FOLD12, 13)] {
+            let mut ctx = Ctx {
+                next: 1000,
+                n: 0,
+                alias: BTreeMap::new(),
+                out: BTreeMap::new(),
+                xors: BTreeMap::new(),
+                chunk_eq: BTreeMap::new(),
+                form,
+            };
+            let a: Vec<Lb> = (0..N as u64).map(Lb::Net).collect();
+            let b: Vec<Lb> = (0..N as u64).map(|i| Lb::Net(100 + i)).collect();
+            let sum = add(&mut ctx, &a, &b, Lb::Net(200));
+            let mask = (1u64 << N) - 1;
+            let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+            for _ in 0..2000 {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let (x, y, c) = (seed & mask, (seed >> 20) & mask, seed >> 60 & 1 == 1);
+                let mut inputs: BTreeMap<u64, bool> = BTreeMap::from([(200, c)]);
+                for i in 0..N as u64 {
+                    inputs.insert(i, x >> i & 1 == 1);
+                    inputs.insert(100 + i, y >> i & 1 == 1);
+                }
+                let got = (0..N).fold(0u64, |acc, i| acc | u64::from(eval(&ctx, sum[i], &inputs)) << i);
+                assert_eq!(got, (x + y + u64::from(c)) & mask, "span {}: {x:#x} + {y:#x} + {c}", form.fold);
+            }
+            let most = ctx
+                .out
+                .values()
+                .filter(|c| c.attributes.contains_key(ATTR_KEEP))
+                .map(|c| if let Const::Int(d) = c.parameters["DEPTH"] { d } else { panic!() })
+                .max()
+                .unwrap();
+            assert_eq!(most, widest, "span {}", form.fold);
+        }
     }
 }

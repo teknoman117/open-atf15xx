@@ -598,7 +598,7 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   `ATF15XX_SEARCH_TRACE=1` writes a line per strategy run (its time by part, cache hit, result;
   read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
   strategies without a better fit, `ATF15XX_SAME_FUSES=N` when its first N fits gave the same
-  fuses (F10.2: both measured, not used); `ATF15XX_FORMS=ripple,lookahead,fold4,fold8` keeps
+  fuses (F10.2: both measured, not used); `ATF15XX_FORMS=ripple,lookahead,fold4,fold8,fold12` keeps
   only the named word-level forms among the candidates (F9.14, F9.15) and
   `ATF15XX_ONLY_STRATEGY=N` fits only the scan's strategy N: together they show what one form
   or one strategy yields by itself (the silicon check builds its foldback adder with them).
@@ -653,8 +653,8 @@ the XOR nodes and reach one level behind input registers with retiming; they are
 
 ## F9.15 Adders over foldback propagate terms (2026-12-02)
 
-`wordmap::add_fold`, the lowering's third form for `$add`, `$sub` and `$neg` (forms `FOLD4`
-and `FOLD8`): two more candidate netlists. The lookahead form (F9.14) spends a macrocell per
+`wordmap::add_fold`, the lowering's third form for `$add`, `$sub` and `$neg` (forms `FOLD4`,
+`FOLD8` and `FOLD12`): three more candidate netlists. The lookahead form (F9.14) spends a macrocell per
 bit on the propagate node `a_i ⊕ b_i`; here the propagate terms are foldbacks, which cost a
 product term of some macrocell in the block and tSEXP.
 
@@ -673,7 +673,14 @@ pins (65 for 62). Test `wordmap::tests::direct_adders_are_told_apart`.
 2. **Groups of 4 bits**, the carry into a group a node, as in F9.14. `FOLD4`: a group carry
    reads the group below it and that group's carry (5 products, one macrocell: a ripple of
    group carries). `FOLD8`: it is flat over the two groups below (9 products; half the carry
-   levels).
+   levels). `FOLD12` (2026-12-02): flat over the three groups below (13 products, a cascade
+   chain of three macrocells), so that up to 16 bits every sum bit is two levels and a
+   foldback behind the operands. For that the carries are listed in `Design::kept_wide`: the
+   pass that splits sums at the product limit leaves them whole up to what a chain holds, and
+   the pass that factors cells of more than 32 inputs counts what their foldback hints read
+   instead of the hints (a foldback takes no UIM input of its own). Without the two a 12-bit
+   carry was split and factored back into three levels (test
+   `opt::tests::kept_wide_nodes_stay_flat`).
 3. **A sum bit** is `(p_i·n_i) ⊕ c_i`, the carry into the bit (at most 4 products) a node of
    its own, written `p_i·n_i·!c_i + !p_i·c_i + !n_i·c_i`. The fitter's XOR operand absorption
    (F4.6b) takes the carry node into the sum bit's macrocell: `p_i·n_i` on the XOR's product
@@ -728,8 +735,8 @@ XOR input (F2.8 row 6a); both simulators had it wrong, and so had the fitter sin
 (2(j + 1) products for the bit j of a group), was correct and no better than F9.14 (a 16-bit
 accumulator 45 macrocells at 25.6 MHz for 48 at 38.5). The third is the one above.
 
-**Tried and left out.** (a) A group carry flat over 12 bits, as in F9.14: 13 products that
-read 12 foldbacks, a 16-bit accumulator 48 macrocells where `FOLD8` has 39. (b) Foldback
+**Tried and left out.** (a) (Until `FOLD12` above: a group carry flat over 12 bits came out
+at 48 macrocells and no faster, because the passes split it again.) (b) Foldback
 hosts on macrocells whose PT1 product reads a foldback, or that have a cascade helper
 (`fit::fold_movable`): no run different once the placement kept the foldbacks within the
 hosts.

@@ -284,6 +284,10 @@ strategy loop, the cell orders, the wide-compare piece forms (F9.12) and the map
 
    * At equal delay every goal takes the fewer macrocells, so no goal returns a fit that
      another goal's fit beats in both (before, the speed goal did in 20 of 121 test runs).
+   * The input setup time is reported, not ranked (unless a `tsu` target is given): in the
+     build's summary line, and next to each point of the trade-off list where the points
+     differ in it (2026-12-02). Retiming in front of input registers (F4.2b) buys fmax with
+     setup time: a 16-bit registered compare 100 MHz with 7.0 ns setup, or 43.5 MHz with 3.0.
    * Every goal fits the same strategies (F10.2), all of them within the fit time: the goals
      differ only in `e`. Before 2026-12-02 the ranks were lexicographic (area and density:
      macrocells, then fmax; speed: fmax, then macrocells) and the area goal stopped at its first

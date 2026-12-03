@@ -47,7 +47,10 @@ pub fn split_large(d: &mut Design, max_products: usize) -> usize {
     let mut created = 0;
     let mut i = 0;
     while i < d.cells.len() {
-        let limit = data_limit(&d.cells[i], max_products);
+        // (a node the front end built flat on purpose, a carry of spec F9.15, keeps its sum
+        // as long as a cascade chain holds it)
+        let limit =
+            if d.kept_wide.contains(&d.cells[i].name) { crate::capacity::MAX_CHAIN_PTS } else { data_limit(&d.cells[i], max_products) };
         let c = &d.cells[i];
         if cost(&c.data) > limit {
             // work in the cheaper polarity (a complement too large to compute is not cheaper)
@@ -105,7 +108,31 @@ pub fn factor_wide(d: &mut Design) -> usize {
     use std::collections::BTreeMap;
     let mut made = 0;
     for _ in 0..64 {
-        let wide: Vec<usize> = (0..d.cells.len()).filter(|&i| d.cells[i].data.support() > MAX_SUPPORT).collect();
+        let hinted = |c: &Cell| -> usize {
+            // signals with the foldback hints read replaced by what those read
+            let mut s: std::collections::BTreeSet<Signal> = Default::default();
+            for sig in c.data.signals() {
+                match &sig {
+                    Signal::Fb(n, false) if d.fold_hints.contains(n) => s.extend(d.cell(n).map(|h| h.data.signals()).unwrap_or_default()),
+                    _ => {
+                        s.insert(sig);
+                    }
+                }
+            }
+            s.len()
+        };
+        // (for a node the front end built flat on purpose: its foldback hints will be
+        // foldbacks, which take no UIM input of their own, only those of what they read)
+        let wide: Vec<usize> = (0..d.cells.len())
+            .filter(|&i| {
+                let c = &d.cells[i];
+                if d.kept_wide.contains(&c.name) {
+                    hinted(c) > MAX_SUPPORT
+                } else {
+                    c.data.support() > MAX_SUPPORT
+                }
+            })
+            .collect();
         if wide.is_empty() {
             break;
         }
@@ -1164,6 +1191,50 @@ mod tests {
 
     fn lit(n: &str, reg: bool, pos: bool) -> (Signal, bool) {
         (Signal::Fb(n.into(), reg), pos)
+    }
+
+    /// A node the front end built flat on purpose (spec F9.15: a group carry over 12 bits,
+    /// `Σ a_m·b_m·p_(m+1)…p_11`, its propagate nodes hinted as foldbacks): the passes leave it
+    /// as it is. Without the mark its sum is split at the product limit and, reading 36
+    /// signals with the hinted nodes counted, it is factored into a chain of nodes.
+    #[test]
+    fn kept_wide_nodes_stay_flat() {
+        let pad = |n: String, pos: bool| (Signal::Pad(n), pos);
+        let build = |kept: bool| {
+            let mut d = Design::default();
+            for l in 0..12 {
+                let mut p = Cell::new(&format!("p{l}"));
+                p.node = Some(0);
+                p.data = Sop(vec![vec![pad(format!("a{l}"), true)], vec![pad(format!("b{l}"), true)]]);
+                d.fold_hints.push(p.name.clone());
+                d.cells.push(p);
+            }
+            let mut c = Cell::new("carry");
+            c.node = Some(0);
+            c.data = Sop((0..12)
+                .map(|m| {
+                    let mut q = vec![pad(format!("a{m}"), true), pad(format!("b{m}"), true)];
+                    q.extend((m + 1..12).map(|l| lit(&format!("p{l}"), false, true)));
+                    q
+                })
+                .collect());
+            d.cells.push(c);
+            let mut y = Cell::new("y");
+            y.is_output = true;
+            y.data = Sop(vec![vec![lit("carry", false, true)]]);
+            d.cells.push(y);
+            if kept {
+                d.kept_wide.push("carry".into());
+            }
+            d
+        };
+        let mut d = build(true);
+        assert_eq!((factor_wide(&mut d), split_large(&mut d, 10)), (0, 0));
+        assert_eq!(d.cell("carry").unwrap().data.0.len(), 12);
+        let mut d = build(false);
+        assert!(factor_wide(&mut d) > 0);
+        let mut d = build(false);
+        assert!(split_large(&mut d, 10) > 0);
     }
 
     #[test]

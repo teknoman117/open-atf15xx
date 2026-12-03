@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-02 (open issues)** — The fit time is a limit (120 s) that a full scan stays under,
+so a build no longer depends on the machine's load; all 163 RTL tests pass under every goal;
+the setup time is reported; a third adder form over foldbacks is faster than the lookahead
+with propagate nodes at 16 bits (`acc16` 46 macrocells at 43.5 MHz for 48 at 38.5). Journal
+2026-12-02.
+
 **2026-12-02 (adders over foldbacks)** — A third word-level form for adders (spec F9.15,
 forms `FOLD4` and `FOLD8`): the propagate terms as foldbacks, a sum bit one macrocell with
 `fold·fold` on the XOR term and the carry in the sum. 162 RTL runs against the same fitter
@@ -221,6 +227,50 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **The
+  fit time is a limit; setup time reported; a faster adder over foldbacks** (spec F10.2,
+  F8.7, F9.15).
+  * *Builds that used up the fit time were not reproducible.* Two runs of the RTL tests with
+    no fitter change between them: `alu8_pinned` 62, then 65 macrocells under density. A
+    trace of full scans (26 of the largest designs, two builds at a time) showed why the 25 s
+    budget was the wrong tool: a scan of every strategy takes at most 27 s; it was the test
+    suite's eight builds at once that pushed the largest ones past 25 s, at a different
+    strategy each time. The fit time is now a limit of 120 s (`search::DEFAULT_FIT_TIME`) that
+    a scan stays well under (at most 54 s with eight at once), and a build that reaches it
+    says its result may differ on another machine. A budget in work units instead of seconds
+    was considered and not built: with the scan complete there is nothing left to budget.
+    RTL tests with the limit: no build reaches it; density 4 runs better than under the 25 s
+    budget (`alu8_pinned` 62, `acc32` 83 macrocells at 6.0 → 14.1 MHz, `stepper` on both
+    parts), none worse; and the first runs in which all 163 tests pass under every goal.
+  * *Failed fits* cost less (log 02); with it the suite's build seconds are back to what they
+    were under the budget (area 893 → 911 s with the third adder form, density 1340 → 1371,
+    speed 1217 → 1257).
+  * *Setup time* is in the summary line (`fmax 100.0 MHz at -10, input setup 7.0 ns`) and in
+    the trade-off list where its points differ: `cmp16` under speed, 41 macrocells / 23.0 ns
+    (setup 3.0 ns), 42 macrocells / 10.0 ns (setup 7.0 ns). Not ranked without a `tsu` target.
+  * *`FOLD12`: the group carry flat over three groups.* The two forms over foldbacks were
+    denser and slower than the lookahead with propagate nodes. A carry flat from the
+    operands (13 products at bit 12, a chain of three macrocells) makes every sum bit of a
+    16-bit adder two levels and a foldback behind the registers; tried before, it came out
+    no faster, because two netlist passes took it apart again: the split at the product
+    limit, and the factoring of cells that read more than 32 signals, which counted the 12
+    foldback hints as inputs. With the carries marked (`Design::kept_wide`, log 02) and
+    offered as a third form: under speed `acc16` 48 macrocells at 38.5 MHz → 46 at 43.5 on
+    both parts (better in both), `add16` on the ATF1504AS 57 at 32.3 → 58 at 43.5, `acc24`
+    70 at 29.4 → 73 at 32.3, `acc32` 104 at 23.8 → 118 at 25.6; under area three trades for
+    speed (`acc16` on the ATF1504AS 38 at 25.6 → 46 at 43.5); under density nothing changes
+    (the rippled form stays). No run worse under any goal. The form over two groups stays:
+    it is the kept fit in 4 builds under area and 3 under density.
+  * *The gate caught the new fits, and was wrong about them.* Five fits with the flat
+    carries failed the RTL tests for "a foldback host with the XOR term that receives a
+    cascade". The macrocell below was a foldback-only host with the idle pattern (`CasMux`
+    = 1, an empty sum): nothing arrives, and the vendor's fits have 84 such neighbours. The
+    listing now tells that from a cascade (log 06).
+  ```
+  ATF15XX_FORMS=ripple,lookahead,fold12 target/release/atf15xx-tool build tests/rtl/acc16.v \
+      --top acc16 -d ATF1508AS-TQFP100 --optimize speed -o out/
+  ```
 
 * **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
   **Adders over foldback propagate terms, at the third attempt** (spec F9.15, F10.2).
@@ -1027,20 +1077,13 @@ is green.
   outputs of its best fit so far for the later strategies. Not built: the refits from the best
   fit's pinout (log 02, 2026-12-02) took the quality side of this; the time side is open.
 
-* **Slow failures in the scan** (2026-12-02): failed fits are 59 % of the fitting time of a
-  full scan; routing failures cost 0.66 s each (the UIM repairs), and the `rnd*` designs spend
-  their 19–28 s on strategies that all end in the first fit's result or fail. An early stop
-  costs other designs their best fit (journal 2026-12-02). To try: stop a design's scan when
-  the first N strategies all gave the same fuses or failed for routing; or a cheaper routing
-  failure (fewer repairs once a fit exists).
-
-* **Builds that use up the fit time are not reproducible** (2026-12-02): every goal now scans
-  within `--fit-time` (25 s), so on the largest designs the strategies reached depend on the
-  machine and its load. Seen in the plugin check of the day (the plugin built against Yosys 0.71
-  in the dev image, `tools/yosys-plugin/check_corpus.sh` on the area runs): 140 of 141 fits
-  fuse-identical to the command line's, `alu8` on the ATF1508AS differs, one of the 6 runs that
-  used up the budget. To consider: a budget in strategies instead of seconds, or the
-  refinements before the shuffled orders.
+* **Slow failures in the scan** (2026-12-02): failed fits were 54 % of the fitting time of a
+  full scan. Failures for lack of a macrocell or of a foldback host no longer repeat attempts
+  that cannot differ (log 02: failed fits −28 %). Left: a routing failure costs 0.9 s on the
+  largest designs (the UIM repairs, up to 96 per fit); a failure for a chain too long still
+  0.27 s, although no placement can change it (where the time goes is not traced); the
+  `rnd*` designs spend their scan on strategies that all end in the first fit's result or
+  fail.
 
 Gaps for production use:
 1. **Placement/UIM routing** is the limit on dense or wide-fan-in designs.

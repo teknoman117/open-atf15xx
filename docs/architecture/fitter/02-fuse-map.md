@@ -423,8 +423,8 @@ the vendor's fits and the images the bench experiments passed with.
   (`tools/fuzzers/fuse-coverage/covered.tsv`), or be accepted there with a reason
   (`accepted.tsv`). The RTL tests fail a fit that has any other, however well it is proven.
   A new combination gets its bench experiment before the fitter may use it.
-* **State** (2026-12-02; 480 fits of the 162 RTL runs, 2435 vendor fits, 39 bench images):
-  85 combinations in our fits; 22 of them in no vendor fit, all of those on the bench but one,
+* **State** (2026-12-02; 483 fits of the 163 RTL runs, 2435 vendor fits, 39 bench images):
+  81 combinations in our fits; 22 of them in no vendor fit, all of those on the bench but one,
   which is accepted (an XOR cell whose sum is the cascade alone). Five kinds had neither when
   the audit first ran and got experiments: F2.9, the rows of 2026-12-02.
 * **Limits** (*inferred*, to confirm by experiments that vary two groups at once): the groups

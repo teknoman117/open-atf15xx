@@ -60,9 +60,9 @@ pub struct Common {
     /// Product terms per cell (its macrocell and cascade helpers, at most 30) when inlining or splitting logic
     #[arg(long, default_value_t = 10)]
     max_products: usize,
-    /// Seconds after which no further fitting strategy is started once there is a fit (default
-    /// 25: the full scan gave the same result on every test design; without a fit the search goes
-    /// on for up to 60 s)
+    /// Seconds after which no further fitting strategy is started (default 120: a limit that a
+    /// scan of every strategy stays well under, so that the result does not depend on the
+    /// machine's load; a build that reaches it says so)
     #[arg(long)]
     fit_time: Option<u64>,
     /// Required register-to-register frequency in MHz: strategies are tried until one meets it;
@@ -133,7 +133,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
         fit_options,
         max_products: c.max_products,
         max_products_given: c.max_products != 10,
-        fit_time: c.fit_time.unwrap_or(25),
+        fit_time: c.fit_time.unwrap_or(atf15xx_fit::search::DEFAULT_FIT_TIME),
         toggles: !c.no_toggles,
         emit_tt2: c.emit_tt2,
         svf: !c.no_svf,

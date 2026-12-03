@@ -39,7 +39,7 @@ pub struct Cell {
 }
 
 impl Cell {
-    fn new(name: &str) -> Cell {
+    pub(crate) fn new(name: &str) -> Cell {
         Cell {
             name: name.to_string(),
             is_output: false,
@@ -99,6 +99,10 @@ pub struct Design {
     /// product. The strategies with foldback signals turn them into foldbacks
     /// ([`Design::node_to_foldback`]); elsewhere they are macrocell nodes.
     pub fold_hints: Vec<String>,
+    /// Nodes the front end built flat on purpose (the group carries of spec F9.15): kept as
+    /// nodes, their sums not split below what a cascade chain holds, and their foldback hints
+    /// not counted as inputs.
+    pub kept_wide: Vec<String>,
 }
 
 /// A cell's data function as `g ⊕ p`, with `p` one product (the macrocell's PT2 in XOR mode,

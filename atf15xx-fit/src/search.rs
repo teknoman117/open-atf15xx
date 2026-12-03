@@ -52,7 +52,7 @@ pub struct SearchOptions {
     pub max_products: usize,
     /// `max_products` was given explicitly (fewer strategies are tried).
     pub max_products_given: bool,
-    /// Seconds after which no further fitting strategy is started.
+    /// Seconds after which no further fitting strategy is started ([`DEFAULT_FIT_TIME`]).
     pub fit_time: u64,
     /// Toggle (T flip-flop) recovery.
     pub toggles: bool,
@@ -83,14 +83,20 @@ pub struct Found {
     pub macrocells: usize,
     pub fmax_mhz: Option<f64>,
     /// The trade-offs the search saw (spec F8.7): the fits no other fit beats in both
-    /// macrocells and delay, as (macrocells, delay in ns), fewest macrocells first.
-    pub front: Vec<(usize, f64)>,
+    /// macrocells and delay, as [`Point`]s, fewest macrocells first.
+    pub front: Vec<Point>,
 }
 
-/// The fits of `points` (macrocells, delay) that no other beats in both, fewest macrocells first.
-pub fn pareto(mut points: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
-    points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let mut out: Vec<(usize, f64)> = vec![];
+/// A fit in the trade-off list: (macrocells, delay in ns, longest input setup in ns or 0). The
+/// setup time is reported, not ranked (unless a `tsu` target is given): retiming in front of
+/// input registers buys fmax with it.
+pub type Point = (usize, f64, f64);
+
+/// The fits of `points` that no other beats in both macrocells and delay, fewest macrocells
+/// first (of equal ones the shorter setup).
+pub fn pareto(mut points: Vec<Point>) -> Vec<Point> {
+    points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+    let mut out: Vec<Point> = vec![];
     for p in points {
         if out.last().map_or(true, |l| p.1 < l.1) {
             out.push(p);
@@ -118,6 +124,8 @@ pub struct Measure {
     pub macrocells: usize,
     pub fmax_mhz: Option<f64>,
     pub delay_ns: f64,
+    /// The longest input setup time (ns), 0 without a registered input path.
+    pub tsu_ns: f64,
 }
 
 /// [`Measure`] of a fit.
@@ -127,7 +135,14 @@ pub fn measure(r: &FitResult, so: &SearchOptions) -> Result<Measure, String> {
     let delay = delay_ns(&rep);
     let (met, short) =
         if so.targets.any() { judge_report(&rep, r, &so.targets, &so.clocks).map(|(ok, _, _, s)| (ok, s))? } else { (true, 0.0) };
-    Ok(Measure { rank: fit_key(so.targets.goal, met, short, macrocells, delay), macrocells, fmax_mhz: rep.fmax_mhz, delay_ns: delay })
+    let tsu_ns = rep.tsu.first().map_or(0.0, |p| p.ns);
+    Ok(Measure {
+        rank: fit_key(so.targets.goal, met, short, macrocells, delay),
+        macrocells,
+        fmax_mhz: rep.fmax_mhz,
+        delay_ns: delay,
+        tsu_ns,
+    })
 }
 
 /// The delay a fit is ranked by (spec F8.7): the longer of its register-to-register period and
@@ -374,7 +389,7 @@ pub fn search_sharing(dev: &'static Device, mut d: Design, opts: &Options, so: &
     let t0 = std::time::Instant::now();
     let mut best: Option<Found> = None;
     let mut first_err = None;
-    let mut front: Vec<(usize, f64)> = vec![];
+    let mut front: Vec<Point> = vec![];
     static SEARCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let shared = Shared {
         id: SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -460,6 +475,16 @@ fn hash_of<T: std::hash::Hash + ?Sized>(x: &T) -> u64 {
     x.hash(&mut h);
     h.finish()
 }
+
+/// The default fit time, in seconds: a limit, not a budget. A scan of every strategy takes at
+/// most 27 s on the 26 largest designs of the RTL tests built one or two at a time, and at
+/// most 54 s with eight builds at once (2026-12-02), so with 120 s a build's result does not
+/// depend on what else the machine is doing. With the 25 s
+/// of before, the largest builds were cut short whenever the machine was busy (the test suite
+/// runs eight at once) and came out different from run to run (`alu8_pinned` 62 or 65
+/// macrocells). A build that does reach the limit says so; its result then depends on the
+/// machine.
+pub const DEFAULT_FIT_TIME: u64 = 120;
 
 /// One cell order's search (`order`, [`Strategy::order`]): the strategies of spec F7.4/F9.9, the
 /// best kept (spec F8.7); `t0` starts the fit time.
@@ -628,7 +653,7 @@ fn search_in_order(
     }
     let mut refined = false;
     let mut capacity_queued = false;
-    let mut points: Vec<(usize, f64)> = vec![];
+    let mut points: Vec<Point> = vec![];
     let mut best_st: Option<Strategy> = None;
     let mut tried: Vec<Strategy> = vec![];
     let mut best: Option<(usize, FitResult, Option<String>, String)> = None;
@@ -869,7 +894,10 @@ fn search_in_order(
         }
         if (out_of_time || settled) && !refining.contains(&st) {
             if out_of_time {
-                warnings.push(format!("fit time budget of {} s used up after {si} strategies (--fit-time)", so.fit_time));
+                warnings.push(format!(
+                    "fit time of {} s used up after {si} strategies: the result may differ on another machine or run (--fit-time)",
+                    so.fit_time
+                ));
             }
             // (the best strategy's refinements still run: put them first and go on)
             if !refined {
@@ -938,7 +966,7 @@ fn search_in_order(
                     tm.elapsed().as_secs_f64(),
                     hash_of(&r.fuses.bits)
                 ));
-                points.push((m.macrocells, m.delay_ns));
+                points.push((m.macrocells, m.delay_ns, m.tsu_ns));
                 if same_fuses > 0 && fits_seen < same_fuses {
                     fits_seen += 1;
                     first_fuses.insert(hash_of(&r.fuses.bits));
@@ -957,7 +985,10 @@ fn search_in_order(
                 if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
                     eprintln!("strategy {si}: {e} ({n_cells} cells)");
                 }
-                trace_line(format!("fail {:?}", e.kind()));
+                // (the kind, and the reason's name behind it: `fail Capacity_ChainTooLong`)
+                let reason = format!("{:?}", e.reason);
+                let reason: String = reason.chars().take_while(|c| c.is_alphanumeric()).collect();
+                trace_line(format!("fail {:?}_{reason}", e.kind()));
                 since_better += usize::from(best.is_some());
                 if e.rescuable() && !st.rescue {
                     capacity_failed.push((e.rescuable_by_order(), st));
@@ -1022,7 +1053,7 @@ fn search_in_order(
                     hash_of(&r2.fuses.bits)
                 );
             }
-            points.push((m.macrocells, m.delay_ns));
+            points.push((m.macrocells, m.delay_ns, m.tsu_ns));
             if best_key.map_or(true, |k| m.rank > k) {
                 best_key = Some(m.rank);
                 let desc = format!(
@@ -1200,6 +1231,9 @@ mod ranking_tests {
 
     #[test]
     fn pareto_front() {
-        assert_eq!(pareto(vec![(41, 47.0), (40, 78.7), (44, 47.0), (52, 30.0), (45, 50.0)]), vec![(40, 78.7), (41, 47.0), (52, 30.0)]);
+        assert_eq!(
+            pareto(vec![(41, 47.0, 9.0), (40, 78.7, 0.0), (44, 47.0, 1.0), (52, 30.0, 12.0), (45, 50.0, 0.0), (41, 47.0, 7.5)]),
+            vec![(40, 78.7, 0.0), (41, 47.0, 7.5), (52, 30.0, 12.0)]
+        );
     }
 }

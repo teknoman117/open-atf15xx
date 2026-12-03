@@ -126,7 +126,7 @@ impl Default for FlowOptions {
             fit_options: vec![],
             max_products: 10,
             max_products_given: false,
-            fit_time: 25,
+            fit_time: atf15xx_fit::search::DEFAULT_FIT_TIME,
             toggles: true,
             emit_tt2: false,
             svf: true,
@@ -375,14 +375,17 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
         if wordmap::has_coarse(n) && wordmap::has_direct_adder(n) {
             forms.push(Some(wordmap::FOLD4));
             forms.push(Some(wordmap::FOLD8));
+            forms.push(Some(wordmap::FOLD12));
         }
-        // test hook: only the forms named (ATF15XX_FORMS=ripple,lookahead,fold4,fold8)
+        // test hook: only the forms named (ATF15XX_FORMS=ripple,lookahead,fold4,fold8,fold12)
         if let Ok(only) = std::env::var("ATF15XX_FORMS") {
             let name = |f: &wordmap::ChunkForm| {
                 if f.fold == 4 {
                     "fold4"
-                } else if f.fold > 0 {
+                } else if f.fold == 8 {
                     "fold8"
+                } else if f.fold > 0 {
+                    "fold12"
                 } else if f.lookahead {
                     "lookahead"
                 } else {
@@ -476,7 +479,21 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
     let mut outputs = render(p, f, o, cmdline).map_err(|e| Unfitted { notes: notes.clone(), errors: vec![e] })?;
     if front.len() > 1 {
         // (the delay is the longer of the register-to-register period and tPD, spec F8.7)
-        let list: Vec<String> = front.iter().map(|&(m, d)| format!("{m} macrocells / {d:.1} ns")).collect();
+        // (the input setup time next to it where it differs between the points: retiming buys
+        // fmax with it, and it is not ranked unless a tsu target is given)
+        let setups = front.iter().any(|p| (p.2 - front[0].2).abs() > 0.05);
+        let list: Vec<String> = front
+            .iter()
+            .map(
+                |&(m, d, s)| {
+                    if setups {
+                        format!("{m} macrocells / {d:.1} ns (setup {s:.1} ns)")
+                    } else {
+                        format!("{m} macrocells / {d:.1} ns")
+                    }
+                },
+            )
+            .collect();
         outputs.warnings.push(format!(
             "trade-offs seen (macrocells / longest delay; kept: {} macrocells): {}; --optimize density | area | speed chooses among them, --fmax asks for a speed",
             -kept_point as usize,
@@ -491,7 +508,8 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
             f.bits,
             match (f.lookahead, f.fold) {
                 (_, 4) => "carry lookahead over foldback propagate terms (group carries rippled)",
-                (_, 1..) => "carry lookahead over foldback propagate terms",
+                (_, 8) => "carry lookahead over foldback propagate terms (group carries over two groups)",
+                (_, 1..) => "carry lookahead over foldback propagate terms (group carries flat)",
                 (true, _) => "carry lookahead",
                 _ => "ripple",
             },
@@ -712,7 +730,11 @@ fn render(p: Prepared, found: atf15xx_fit::search::Found, o: &FlowOptions, cmdli
         part.device.package,
         used,
         total,
-        tr.fmax_mhz.map_or("no register-to-register path".to_string(), |f| format!("fmax {f:.1} MHz at {}", o.grade)),
+        format!(
+            "{}{}",
+            tr.fmax_mhz.map_or("no register-to-register path".to_string(), |f| format!("fmax {f:.1} MHz at {}", o.grade)),
+            tr.tsu.first().map_or(String::new(), |p| format!(", input setup {:.1} ns", p.ns))
+        ),
         strategy,
         imp.cell_stats.iter().map(|(k, v)| format!("{k}×{v}")).collect::<Vec<_>>().join(" ")
     );
