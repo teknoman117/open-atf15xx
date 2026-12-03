@@ -47,6 +47,7 @@ pub fn map_points(
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
     o.cuts = env("ATF15XX_MAP_CUTS").unwrap_or(o.cuts);
     o.max_inputs = max_inputs.or(env("ATF15XX_MAP_INPUTS")).unwrap_or(o.max_inputs);
+    o.wide_xor = std::env::var_os("ATF15XX_MAP_WIDE_XOR").is_some();
     // the structural choices (spec F11.3a): wide ANDs as ANDs of block-sized groups
     if std::env::var("ATF15XX_MAP_OFF").map_or(true, |v| !v.contains("groups")) {
         let n = crate::map::choices::add_groups(&mut d, arch.block_cells, arch.block_cells);

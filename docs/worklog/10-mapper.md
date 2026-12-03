@@ -368,7 +368,8 @@ Each with what else was on the table.
 * **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
 * **The Yosys mappings as choices**: the mappings' cells have other names, so they are not
   merged (F11.10); the lowerings of one mapping are, behind `ATF15XX_CHOICES` (they lost).
-* **Wide cuts**: the XOR-term mode; a minimiser that does not cost the fast points.
+* **Wide cuts**: the XOR-term mode is built and off (spec F11.10: 4 runs better, 6 worse on
+  the RTL tests); a minimiser that does not cost the fast points.
 * **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now. Traced
   2026-12-03 (area goal, every RTL build): 2425 of 46,360 strategy runs fail routing, 172 of
   734 s of fitting time, spread over the adders, compares and `pwm3`. The mapper's delays

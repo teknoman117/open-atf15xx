@@ -54,6 +54,9 @@ pub struct MapOptions {
     pub keep: Vec<String>,
     /// Nodes behind registers may become registers in front of them (spec F11.5).
     pub retime: bool,
+    /// The XOR term also on cuts of more leaves than a truth table has (spec F11.4). Off by
+    /// default: measured on the RTL tests (2026-12-03) 4 runs better, 6 worse.
+    pub wide_xor: bool,
 }
 
 impl MapOptions {
@@ -65,6 +68,7 @@ impl MapOptions {
             toggles: a.t_flip_flop,
             keep: vec![],
             retime: true,
+            wide_xor: false,
         }
     }
 }
@@ -1155,6 +1159,23 @@ impl<'a> Mapper<'a> {
                     for (c, low) in [(given(p), false), (given(ng), true)] {
                         if (!low || self.arch.invert) && enable.as_ref().is_none_or(|b| c.len() + 1 < b.0) {
                             enable = Some((c.len() + 1, Enable { ce, toggle: false, cover: Arc::new(c), low }));
+                        }
+                    }
+                }
+            }
+            // the XOR term, as for the narrow cuts, where the plain cover needs expansion:
+            // `g = f ⊕ x` for a leaf x, its covers from the function's (`f·!x + !f·x` and
+            // `f·x + !f·!x`), cubes that differ in x alone merged (`cover::tidy`)
+            if let (true, Some(p), Some(ng)) = (node.xor_ok && self.opts.wide_xor, &pos, &neg) {
+                if p.len().min(ng.len()) + node.special > self.arch.cell_terms {
+                    for i in 0..n {
+                        let bit = 1u64 << i;
+                        let with = |c: &Cover, val: u64| -> Cover { c.iter().filter_map(|x| x.and(Cube { care: bit, val })).collect() };
+                        let g = cover::tidy(with(p, 0).into_iter().chain(with(ng, bit)).collect());
+                        let gbar = cover::tidy(with(p, bit).into_iter().chain(with(ng, 0)).collect());
+                        let m = g.len().min(gbar.len());
+                        if xor.as_ref().is_none_or(|b| m + 1 < b.0) && m <= cap {
+                            xor = Some((m + 1, i as u8, Arc::new((Some(g), Some(gbar)))));
                         }
                     }
                 }

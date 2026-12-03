@@ -456,6 +456,32 @@ fn a_node_behind_registers_is_retimed() {
     assert_eq!((r.cells, r.retimed, r.dropped), (6, 0, 0));
 }
 
+/// The XOR term on a wide cut (more leaves than a truth table has): `o = a ⊕ (b0·…·b12)`
+/// is 14 products flat, two cells; with `a` on the XOR term it is the AND alone, one cell
+/// of two product terms.
+#[test]
+fn a_wide_cut_takes_the_xor_term() {
+    let bs: Vec<String> = (0..13).map(|i| format!("b{i}")).collect();
+    let and: Vec<(Signal, bool)> = bs.iter().map(|b| (pad(b), true)).collect();
+    let cells =
+        vec![comb("n", sop(&[&and])), out("o", sop(&[&[(pad("a"), true), (node("n"), false)], &[(pad("a"), false), (node("n"), true)]]))];
+    let mut inputs: Vec<&str> = bs.iter().map(|s| s.as_str()).collect();
+    inputs.push("a");
+    let d = design(&inputs, cells);
+    let arch = atf();
+    let o = MapOptions { wide_xor: true, ..MapOptions::for_arch(&arch) };
+    let r = Mapper::new(&d, &arch, &o).map(0.0, &Prices::PLAIN);
+    assert_same(&d, &r.design, 400, "wide XOR");
+    assert_eq!((r.cells, r.helpers), (1, 0));
+    let (_, x) = r.design.xor_given.get("o").expect("o split for the XOR term");
+    assert_eq!((x.p.len(), x.g.0.len().min(x.gbar.0.len())), (1, 1));
+    // without the XOR term: the flat cover and its helpers
+    let arch = PlaArch { xor_term: false, ..atf() };
+    let r = Mapper::new(&d, &arch, &o).map(0.0, &Prices::PLAIN);
+    assert_same(&d, &r.design, 400, "wide, no XOR");
+    assert!(r.helpers > 0 || r.cells > 1);
+}
+
 /// A latch built of gates (a combinatorial loop) is mapped around: the node that closes the
 /// loop stays a cell.
 #[test]

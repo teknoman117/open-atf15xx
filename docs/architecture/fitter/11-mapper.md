@@ -329,7 +329,11 @@ Test hooks:
   `foldback.per_block` is not checked. Both are the fit's to refuse, and the search answers a
   refusal with narrower cuts or another price (F11.9); a mapper that knew the blocks would
   not need the refusal.
-* **Wide cuts** (over 12 leaves) have no XOR-term mode, and their covers are minimised only
+* **Wide cuts** (over 12 leaves): the XOR-term mode exists (`MapOptions::wide_xor`, the test
+  hook `ATF15XX_MAP_WIDE_XOR`: `f ⊕ x` from the composed covers, cubes that differ in `x`
+  alone merged) but is off: on the RTL tests (2026-12-03, area goal) 4 runs better (`acc24`
+  on the ATF1508AS 73 macrocells at 32.3 MHz → 95 at 55.6), 6 worse (`acc32` 38.5 → 23.8
+  MHz: the late retiming no longer finds what it found). Their covers are minimised only
   where F11.3 says.
 * **The late refinements** (F4.2b retiming over feedback, F4.2c flattening) still win on six
   runs of the RTL tests (`crc16`, the wide accumulators): what they do is not yet a style.
