@@ -199,6 +199,20 @@ equivalent to their `.tt2`.
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) — **False
+  paths through pins** (spec F8.5 item 3a). `tribus` (an 8-bit bus: registers driven onto it
+  on `rd & !wr`, loaded from it on `wr`) was reported at 43.5 MHz against the mapper's 10 ns:
+  every register's worst path went register → pin → pad → register, which needs the pin
+  driven and the register loading in the same cycle, never the case. The analysis now asks,
+  per register and per enabled output pin it reads, whether any assignment makes the
+  output's enable 1, the register's clock enable 1, and its next value depend on the pin
+  (decision diagrams over the UIM signals, combinatorial feedbacks two levels deep, anything
+  else free); if none does, that path is not timed and the report lists it. `tribus` on the
+  ATF1508AS 43.5 → 100 MHz; the vendor's `voecnt` image (log 06), which does read its own
+  register through the pin while driving it, keeps its 15 ns. The RTL tests' fuse maps are
+  unchanged (165 of 165, host). Tests `atf15xx-sim/tests/false_paths.rs`, built in the
+  configuration text form.
+
 * **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **Two
   open issues of the equivalence check closed** (sim spec 02 V3).
   * *`latchsr`: the formal check ended in a Yosys ERROR* (open since 2026-12-01). Traced by

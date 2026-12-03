@@ -209,6 +209,26 @@ An open timing analyser for fitted designs shall (implemented: `atf15xx-sim timi
    as an outside input only: such paths were listed under input setup and missing from fmax
    (a 64-bit counter was reported at 100 MHz; its carry path through pads is 23 ns, 43.5 MHz).
    Test `atf15xx-fit/tests/feedback.rs`.
+
+   3a. **False paths through pins.** A register `r` that reads the pin of an output `o` whose
+   enable is not always on gets `o`'s own value that way only while `o` drives the pin. That
+   path is not timed (not for `r`'s data input, register to register or from pins) when no
+   assignment makes `o`'s enable 1, `r`'s clock enable 1 (PT4 as clock enable; else 1), and
+   `r`'s next value (its D: the XOR output as F2.8 rows 6/6a compute it, ⊕ Q for a T
+   flip-flop; PT2 on the fast path) depend on the pin. Decided by decision diagrams
+   (`biodivine-lib-bdd`) over the signals at the UIM: pads, pins, register outputs, and
+   combinatorial feedbacks expanded two levels deep (deeper ones, and any diagram over 200,000
+   nodes, count as free signals or keep the path: free signals only add assignments, so an
+   excluded path is never sensitized whatever they carry). The register's cascade and
+   foldbacks are part of its function; the exclusion covers only the register's own terms
+   (a combinatorial node that reads the pin is timed as before). The usual case is a bus: a
+   register driven onto it on reads and loaded from it on writes (`tests/rtl/tribus.v`: 43.5
+   → 100 MHz, the mapper's own 10 ns). Under the functional model a pin whose output is off is
+   an outside input (F2.8 rule 12), so a value held there by the bus keeper is not the
+   design's; the timing agrees with that model. The report lists the excluded paths ("never
+   sensitized"). *Inferred* (a logical property of the fuse map; the timing of the remaining
+   paths is unchanged). Test `atf15xx-sim/tests/false_paths.rs` (a bus with an exclusive
+   enable: excluded; with an enable that can overlap a load: timed, two UIM passes).
 4. report each pin-to-pin path as max(composed, the datasheet's pin-to-pin value of its class)
    (F8.2.1), and the register-to-register period from tRD + tUIM + tLAD (+ cascades/foldbacks) + tSU;
 5. say which grade and VCCIO it assumed.

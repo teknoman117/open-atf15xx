@@ -132,6 +132,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "atf15xx-arch",
+ "biodivine-lib-bdd",
  "clap",
  "rand 0.9.5",
  "serde_json",

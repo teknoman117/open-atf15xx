@@ -13,8 +13,9 @@
 //!
 //! Approximations (documented in F8.5): all global clock networks are taken to arrive together
 //! (no skew); a register clocked by a PT is timed against its own clock arrival; async
-//! reset/preset paths and latches are not timed; a pin whose macrocell drives it is read as an
-//! external input.
+//! reset/preset paths and latches are not timed. A pin whose macrocell drives it carries that
+//! macrocell's output (through the output and input buffers), except into a register that can
+//! never load while the pin is driven (a false path, F8.5 item 3a, [`Report::false_pads`]).
 
 use crate::model::{Clock, Lit, Model, Oe, Sig};
 use atf15xx_arch::decode::{DSource, PtUse, Storage};
@@ -113,6 +114,9 @@ pub struct Report {
     pub tsu: Vec<RegPath>,
     /// Combinatorial loops met (macrocells), not timed through.
     pub loops: Vec<u16>,
+    /// `(register, output)`: paths from the output's own value through its pin into the
+    /// register that are never sensitized (F8.5 item 3a), not timed.
+    pub false_pads: Vec<(u16, u16)>,
     /// The register-to-register floor applied (tCNT of the grade).
     pub tcnt: f64,
 }
@@ -133,6 +137,11 @@ struct Ctx<'a> {
     memo_x: BTreeMap<u16, Option<Arrival>>,
     busy: std::collections::BTreeSet<u16>,
     loops: std::collections::BTreeSet<u16>,
+    /// Per register, the outputs whose own value never reaches it through their pins.
+    false_pads: BTreeMap<u16, std::collections::BTreeSet<u16>>,
+    /// While a register's own terms are timed: those outputs (their pads only as inputs from
+    /// outside).
+    excluded: std::collections::BTreeSet<u16>,
 }
 
 impl Ctx<'_> {
@@ -174,8 +183,8 @@ impl Ctx<'_> {
                     from: From::Pad(mc),
                 });
                 // the macrocell's own output read back at the pin (spec F8.5): through the
-                // output buffer and the pad's input buffer
-                let own = if c.oe == Oe::Never || c.pin.is_none() {
+                // output buffer and the pad's input buffer (not where that is a false path)
+                let own = if c.oe == Oe::Never || c.pin.is_none() || self.excluded.contains(&mc) {
                     None
                 } else {
                     let registered = c.active && c.storage != Storage::Latch;
@@ -246,6 +255,16 @@ impl Ctx<'_> {
             self.loops.insert(mc);
             return None;
         }
+        // (another macrocell's terms are timed as they are: the exclusions are a register's own)
+        let excluded = std::mem::take(&mut self.excluded);
+        let a = self.x_terms(mc);
+        self.excluded = excluded;
+        self.busy.remove(&mc);
+        self.memo_x.insert(mc, a);
+        a
+    }
+    /// The arrival of `x` from the macrocell's own terms, not memoized.
+    fn x_terms(&mut self, mc: u16) -> Option<Arrival> {
         let c = self.mc(mc).clone();
         let lad = self.p.get("tLAD") + self.rpa(mc);
         let pt2 = if c.xor_pt2 { self.pt(mc, 1).map(|a| a.plus(lad, 0)) } else { None };
@@ -259,8 +278,6 @@ impl Ctx<'_> {
         } else {
             Arrival::later(self.sum(mc), pt2)
         };
-        self.busy.remove(&mc);
-        self.memo_x.insert(mc, a);
         a
     }
     /// Arrival of the register's D input and its setup time.
@@ -268,14 +285,30 @@ impl Ctx<'_> {
         let c = self.mc(mc).clone();
         match c.d_source {
             DSource::Logic => {
-                let mut a = self.x(mc);
+                let ex = self.false_pads.get(&mc).cloned().unwrap_or_default();
+                let mut a = if ex.is_empty() {
+                    self.x(mc)
+                } else {
+                    // the register's own terms without its false paths through pins
+                    self.excluded = ex;
+                    self.busy.insert(mc);
+                    let a = self.x_terms(mc);
+                    self.busy.remove(&mc);
+                    self.excluded.clear();
+                    a
+                };
                 if c.storage == Storage::TFlipFlop && self.mode == Mode::Reg {
                     // D = x ^ Q: the register's own Q enters only the XOR (no UIM pass)
                     a = Arrival::later(a, Some(Arrival { ns: self.p.get("tRD"), passes: 0, from: From::Reg(mc) }));
                 }
                 (a, self.p.get("tSU"))
             }
-            DSource::Pt2 => (self.pt(mc, 1).map(|a| a.plus(self.p.get("tLAD") + self.rpa(mc), 0)), self.p.get("tSU")),
+            DSource::Pt2 => {
+                self.excluded = self.false_pads.get(&mc).cloned().unwrap_or_default();
+                let a = self.pt(mc, 1).map(|a| a.plus(self.p.get("tLAD") + self.rpa(mc), 0));
+                self.excluded.clear();
+                (a, self.p.get("tSU"))
+            }
             DSource::Pad => {
                 ((self.mode == Mode::Pin).then(|| Arrival { ns: self.p.get("tFIN"), passes: 0, from: From::Pad(mc) }), self.p.get("tFSU"))
             }
@@ -317,8 +350,23 @@ pub fn analyse(model: &Model, p: &Params, vccio: Vccio) -> Report {
     let mut loops = std::collections::BTreeSet::new();
     let regs: Vec<u16> = model.mcs.iter().filter(|c| c.active && c.storage != Storage::Latch).map(|c| c.mc).collect();
     let registered = |mc: u16| model.mcs[mc as usize - 1].active && model.mcs[mc as usize - 1].storage != Storage::Latch;
+    // paths through pins that are never sensitized (F8.5 item 3a)
+    let logic = Sensitize::new(model);
+    let false_pads: BTreeMap<u16, std::collections::BTreeSet<u16>> =
+        regs.iter().map(|&r| (r, logic.false_pads(r))).filter(|(_, s)| !s.is_empty()).collect();
+    let new_ctx = |mode: Mode| Ctx {
+        m: model,
+        p,
+        mode,
+        vccio,
+        memo_x: BTreeMap::new(),
+        busy: Default::default(),
+        loops: Default::default(),
+        false_pads: false_pads.clone(),
+        excluded: Default::default(),
+    };
     // register to register
-    let mut ctx = Ctx { m: model, p, mode: Mode::Reg, vccio, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
+    let mut ctx = new_ctx(Mode::Reg);
     let mut reg_to_reg = vec![];
     for &mc in &regs {
         let skew = ctx.clock_arrival(mc) - (p.get("tIN") + p.get("tGLOB"));
@@ -340,7 +388,7 @@ pub fn analyse(model: &Model, p: &Params, vccio: Vccio) -> Report {
     reg_to_reg.sort_by(|a, b| b.ns.total_cmp(&a.ns));
     let period = reg_to_reg.first().map(|r| r.ns.max(p.get("tCNT")));
     // pin paths
-    let mut ctx = Ctx { m: model, p, mode: Mode::Pin, vccio, memo_x: BTreeMap::new(), busy: Default::default(), loops: Default::default() };
+    let mut ctx = new_ctx(Mode::Pin);
     let mut tpd = vec![];
     let mut tco = vec![];
     let mut tsu = vec![];
@@ -394,6 +442,7 @@ pub fn analyse(model: &Model, p: &Params, vccio: Vccio) -> Report {
         tsu,
         loops: loops.into_iter().collect(),
         tcnt: p.get("tCNT"),
+        false_pads: false_pads.iter().flat_map(|(&r, os)| os.iter().map(move |&o| (r, o))).collect(),
     }
 }
 
@@ -451,6 +500,15 @@ impl Report {
         if !self.loops.is_empty() {
             writeln!(o, "\ncombinatorial loops (not timed through): MC {:?}", self.loops).unwrap();
         }
+        if !self.false_pads.is_empty() {
+            writeln!(o, "\nnever sensitized, not timed (an output's own value through its pin, F8.5 item 3a):").unwrap();
+            for (r, out) in self.false_pads.iter().take(limit) {
+                writeln!(o, "  {} -> pin -> {}", name(*out), name(*r)).unwrap();
+            }
+            if self.false_pads.len() > limit {
+                writeln!(o, "  ({} more)", self.false_pads.len() - limit).unwrap();
+            }
+        }
         o
     }
 }
@@ -469,4 +527,197 @@ pub fn names_from_map(path: Option<&std::path::Path>) -> crate::Result<BTreeMap<
         }
     }
     Ok(out)
+}
+
+/// False paths through pins (spec F8.5 item 3a): a register `r` reads the pin of an output `o`
+/// whose enable is not always on; `o`'s own value reaches `r` that way only while `o` drives
+/// the pin. If no assignment makes `o`'s enable 1, `r`'s clock enable 1, and `r`'s next value
+/// depend on the pin, that path is never sensitized (a bus that a register drives on reads and
+/// loads on writes). Decided by decision diagrams over the block-level signals: pins, pads,
+/// feedbacks, register outputs; a combinatorial feedback is expanded two levels deep and is
+/// otherwise a free signal, as is anything the diagrams cannot hold (free signals only add
+/// assignments, so what is excluded stays excluded under every value they could take).
+struct Sensitize<'a> {
+    m: &'a Model,
+    set: biodivine_lib_bdd::BddVariableSet,
+    vars: Vec<biodivine_lib_bdd::BddVariable>,
+}
+
+/// Nodes a diagram may have before the check gives up (and keeps the path).
+const SENSITIZE_NODES: usize = 200_000;
+/// Levels of combinatorial feedback expanded.
+const SENSITIZE_DEPTH: u32 = 2;
+
+impl<'a> Sensitize<'a> {
+    fn new(m: &'a Model) -> Self {
+        // pads, combinatorial feedbacks, register outputs per macrocell, then pins by number
+        let n = m.mcs.len() + m.mcs.len() + m.mcs.len() + 256;
+        let set = biodivine_lib_bdd::BddVariableSet::new_anonymous(n as u16);
+        let vars = set.variables();
+        Sensitize { m, set, vars }
+    }
+    fn var(&self, k: usize) -> biodivine_lib_bdd::Bdd {
+        self.set.mk_var(self.vars[k])
+    }
+    fn op(
+        a: &biodivine_lib_bdd::Bdd,
+        b: &biodivine_lib_bdd::Bdd,
+        f: fn(Option<bool>, Option<bool>) -> Option<bool>,
+    ) -> Option<biodivine_lib_bdd::Bdd> {
+        biodivine_lib_bdd::Bdd::binary_op_with_limit(SENSITIZE_NODES, a, b, f)
+    }
+    fn and(a: &biodivine_lib_bdd::Bdd, b: &biodivine_lib_bdd::Bdd) -> Option<biodivine_lib_bdd::Bdd> {
+        Self::op(a, b, biodivine_lib_bdd::op_function::and)
+    }
+    fn or(a: &biodivine_lib_bdd::Bdd, b: &biodivine_lib_bdd::Bdd) -> Option<biodivine_lib_bdd::Bdd> {
+        Self::op(a, b, biodivine_lib_bdd::op_function::or)
+    }
+    fn xor(a: &biodivine_lib_bdd::Bdd, b: &biodivine_lib_bdd::Bdd) -> Option<biodivine_lib_bdd::Bdd> {
+        Self::op(a, b, biodivine_lib_bdd::op_function::xor)
+    }
+    fn konst(&self, v: bool) -> biodivine_lib_bdd::Bdd {
+        if v {
+            self.set.mk_true()
+        } else {
+            self.set.mk_false()
+        }
+    }
+    fn mc(&self, mc: u16) -> &crate::model::Mc {
+        &self.m.mcs[mc as usize - 1]
+    }
+    fn sig(&self, s: Sig, depth: u32) -> Option<biodivine_lib_bdd::Bdd> {
+        let n = self.m.mcs.len();
+        Some(match s {
+            Sig::Const(v) => self.konst(v),
+            Sig::Pad(mc) => self.var(mc as usize - 1),
+            Sig::Pin(p) => self.var(3 * n + (p as usize).min(255)),
+            Sig::Fb(mc) if self.mc(mc).fb_comb && depth > 0 => self.x(mc, depth - 1)?,
+            Sig::Fb(mc) if self.mc(mc).fb_comb => self.var(n + mc as usize - 1),
+            Sig::Fb(mc) => self.var(2 * n + mc as usize - 1),
+        })
+    }
+    fn pt(&self, mc: u16, k: usize, depth: u32) -> Option<biodivine_lib_bdd::Bdd> {
+        let Some(lits) = &self.mc(mc).pts[k] else { return Some(self.konst(false)) };
+        let mut t = self.konst(true);
+        for l in lits {
+            let b = match *l {
+                Lit::Sig(s, positive) => {
+                    let v = self.sig(s, depth)?;
+                    if positive {
+                        v
+                    } else {
+                        v.not()
+                    }
+                }
+                Lit::Fold(host) if self.mc(host).pt_use[0] == PtUse::Foldback => self.pt(host, 0, depth)?.not(),
+                Lit::Fold(_) => self.konst(true),
+            };
+            t = Self::and(&t, &b)?;
+        }
+        Some(t)
+    }
+    fn sum(&self, mc: u16, depth: u32) -> Option<biodivine_lib_bdd::Bdd> {
+        let mut s = self.konst(false);
+        for k in 0..5 {
+            if self.mc(mc).pt_use[k] == PtUse::Sum {
+                s = Self::or(&s, &self.pt(mc, k, depth)?)?;
+            }
+        }
+        if self.mc(mc).cascade_in && mc > 1 {
+            s = Self::or(&s, &self.sum(mc - 1, depth)?)?;
+        }
+        Some(s)
+    }
+    /// The XOR output (as the simulator computes it, F2.8 rows 6 and 6a).
+    fn x(&self, mc: u16, depth: u32) -> Option<biodivine_lib_bdd::Bdd> {
+        let c = self.mc(mc);
+        let p = if c.xor_pt2 { self.pt(mc, 1, depth)? } else { self.konst(true) };
+        Some(if c.const_one {
+            self.konst(true)
+        } else if c.a_is_one {
+            Self::xor(&p, &self.konst(c.invert))?
+        } else if c.storage == Storage::TFlipFlop {
+            Self::xor(&self.sum(mc, depth)?, &self.konst(c.invert))?
+        } else {
+            Self::xor(&self.sum(mc, depth)?, &Self::and(&self.konst(c.invert), &p)?)?
+        })
+    }
+    /// The register's next value (its D input).
+    fn d(&self, mc: u16) -> Option<biodivine_lib_bdd::Bdd> {
+        let c = self.mc(mc);
+        let n = self.m.mcs.len();
+        match c.d_source {
+            DSource::Logic if c.storage == Storage::TFlipFlop => {
+                Self::xor(&self.x(mc, SENSITIZE_DEPTH)?, &self.var(2 * n + mc as usize - 1))
+            }
+            DSource::Logic => self.x(mc, SENSITIZE_DEPTH),
+            DSource::Pt2 => self.pt(mc, 1, SENSITIZE_DEPTH),
+            DSource::Pad => Some(self.var(mc as usize - 1)),
+        }
+    }
+    fn oe(&self, mc: u16) -> Option<biodivine_lib_bdd::Bdd> {
+        match self.mc(mc).oe {
+            Oe::Never => Some(self.konst(false)),
+            Oe::Always => Some(self.konst(true)),
+            Oe::Pt5 => self.pt(mc, 4, SENSITIZE_DEPTH),
+            Oe::Global(g) => {
+                let (s, inv) = self.m.goe[g as usize - 1];
+                Self::xor(&self.sig(s, SENSITIZE_DEPTH)?, &self.konst(inv))
+            }
+        }
+    }
+    /// The pads of driving outputs that register `r`'s own product terms read (its cascade
+    /// and foldbacks included).
+    fn pads_read(&self, r: u16) -> std::collections::BTreeSet<u16> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut todo = vec![r];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(mc) = todo.pop() {
+            if !seen.insert(mc) {
+                continue;
+            }
+            let c = self.mc(mc);
+            for lits in c.pts.iter().flatten() {
+                for l in lits {
+                    match *l {
+                        Lit::Sig(Sig::Pad(o), _) => {
+                            let oc = self.mc(o);
+                            if oc.pin.is_some() && matches!(oc.oe, Oe::Pt5 | Oe::Global(_)) {
+                                out.insert(o);
+                            }
+                        }
+                        Lit::Fold(host) => todo.push(host),
+                        _ => {}
+                    }
+                }
+            }
+            if c.cascade_in && mc > 1 {
+                todo.push(mc - 1);
+            }
+        }
+        out
+    }
+    /// The outputs whose own value never reaches register `r` through their pins.
+    fn false_pads(&self, r: u16) -> std::collections::BTreeSet<u16> {
+        let mut out = std::collections::BTreeSet::new();
+        let pads = self.pads_read(r);
+        if pads.is_empty() {
+            return out;
+        }
+        let (Some(d), Some(ce)) = (self.d(r), if self.mc(r).ce_pt4 { self.pt(r, 3, SENSITIZE_DEPTH) } else { Some(self.konst(true)) })
+        else {
+            return out;
+        };
+        for o in pads {
+            let v = self.vars[o as usize - 1];
+            let Some(dep) = Self::xor(&d.var_restrict(v, false), &d.var_restrict(v, true)) else { continue };
+            let Some(e) = self.oe(o) else { continue };
+            if let Some(both) = Self::and(&dep, &ce).and_then(|x| Self::and(&x, &e)) {
+                if both.is_false() {
+                    out.insert(o);
+                }
+            }
+        }
+        out
+    }
 }

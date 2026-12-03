@@ -17,6 +17,7 @@ path = "src/main.rs"
 atf15xx-arch = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
+biodivine-lib-bdd = { workspace = true }
 clap = { workspace = true }
 rand = { workspace = true }
 serde_json = { workspace = true }
