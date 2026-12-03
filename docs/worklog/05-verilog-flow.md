@@ -1192,7 +1192,10 @@ Gaps for production use:
    fewer); single builds up to 2.5× slower (`acc32` 1508 area 8.9 → 22.6 s: the structural
    placement order alone takes 21.8 s; `mux24` 1502 0.6 → 1.5 s: the structural entry order hands
    the netlist passes netlists that fail slower). The netlist passes are greedy in cell order:
-   any canonical order is a different draw.
+   any canonical order is a different draw. Measured again 2026-12-03 with the mapper (host,
+   one build at a time): the slowest RTL builds take 5.6–8.3 s (`acc32` 1508 5.6 s under
+   each goal, `acc24` 1504 7.4 s, `counter64` 1508-TQFP100 7.2 s, `add20` 1504 failing in
+   8.3 s); no build is near the 30 s mark.
 
 ## Artifacts
 

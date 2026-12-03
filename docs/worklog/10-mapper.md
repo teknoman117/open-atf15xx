@@ -387,6 +387,11 @@ Each with what else was on the table.
 * **Forms as choices** (F11.3a) lose to separate candidates: a merged netlist would need the
   foldback adders' structure priced as a whole.
 * **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
+  Traced 2026-12-03: every fit at 26 ns is the mapper's 48-cell netlist with 4 cascade
+  helpers (49 macrocells, or 50 and 52 with other placements); no strategy reaches 26 ns
+  with fewer. The 35-cell foldback-adder netlist fails for want of foldback hosts in 60 of
+  675 strategy runs with the pinout, but where it fits it runs at 39 ns: hosting it would
+  not make the speed goal's fit smaller.
 * **The Yosys mappings as choices**: the mappings' cells have other names, so they are not
   merged (F11.10); the lowerings of one mapping are, behind `ATF15XX_CHOICES` (they lost).
 * **Wide cuts**: the XOR-term mode is built and off (spec F11.10: 4 runs better, 6 worse on
