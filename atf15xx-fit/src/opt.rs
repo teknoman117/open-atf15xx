@@ -233,13 +233,7 @@ fn readers_of(d: &Design, name: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Inline buried combinatorial nodes into their readers when every reader's data function stays
-/// within [`data_limit`] products after minimisation and the macrocell count does not grow
-/// (`ties`: also when a saved node only becomes a cascade neighbour of its reader) (and special functions stay single
-/// products). Nodes that cannot be inlined are kept (marked with node number 0 so that the fitter
-/// does not collapse them either). Unlike `Design::collapse_comb_nodes` (the vendor's
-/// unconditional collapse) this cannot blow up XOR-heavy logic exponentially.
-/// [`collapse_limited`] does not minimise a substitution of more than this many products per
+/// [`flatten_critical`] does not minimise a substitution of more than this many products per
 /// product of the reader's limit (spec F9.13).
 const RAW_EXPANSION: usize = 64;
 

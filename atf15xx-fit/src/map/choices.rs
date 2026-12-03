@@ -5,8 +5,8 @@
 //! block-sized groups of register outputs, shared by every wide AND that contains them whole.
 //! A group reads registers only, so it can be retimed (F11.5a): the wide AND is then one
 //! level behind registers, and the cells that read it read a few groups in place of dozens of
-//! signals (a block's 40 inputs). The scan's strategy with `opt::factor_groups` (spec F9.8a)
-//! made these groups a fixed pass; as choices the mapper takes them where they pay.
+//! signals (a block's 40 inputs). The strategy scan made these groups a fixed pass (until
+//! 2026-12-03, spec F9.8a); as choices the mapper takes them where they pay.
 
 use crate::logic::Signal;
 use crate::logic::Sop;

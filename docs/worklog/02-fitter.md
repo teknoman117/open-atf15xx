@@ -1137,10 +1137,8 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   foldback hosting on cascade helpers, foldbacks in the block assignment); C compares likewise;
   D collapse along the critical path only; E cascade helpers on idle register macrocells.
 
-* **Architecture leftovers** (spec F10.7): the `.tt2` path's preparation (F10.5) and the
-  vendor-style collapse of pass 8 overlap (collapse, absorb, legalise) but keep different nodes;
-  the strategy queue is data plus about 300 lines of loop in `search::search_in_order`, which
-  could become a table of strategy groups and the goals' stopping rules.
+* ~~**Architecture leftovers** (spec F10.7)~~: the vendor-style collapse and the strategy
+  queue went with the scan (2026-12-03, log 10); the `.tt2` path keeps its own preparation.
 
 * ~~`motioncontroller` does not fit~~: fits since 2026-11-24 (De Morgan foldback factoring).
 * **Vendor fitter defects** (our fitter avoids all four; how each is known, 2026-12-01):
@@ -1174,11 +1172,8 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 * ~~**Timing analyser**~~: done (F8.5, `--fmax`, timing targets F8.7). Left: the tPEXP branch of
   the vendor SDF writer never observed (no OR wider than 5 inputs in the corpus); 1502 row names
   for tZX1–3 inferred (no ATF1502AS datasheet at hand).
-* **The cut mapper (E5, F4.2a), left** (from the former HANDOFF item 2): the 12-way mux and
-  compares wider than 20 bits on the ATF1504 not re-measured; E1's integer-program lower bound
-  (`fit-partition-bound`) as a check of how far covers are from optimal; a cut's cost does not
-  count its UIM inputs; re-mapping on a `Routing` failure has no target (every such failure seen
-  was solved by placement, the pin search).
+* ~~**The cut mapper (E5, F4.2a), left**~~: replaced by the mapper (2026-12-03, spec F11,
+  log 10).
 * ~~**Lender cells as a preference** under `--optimize density`~~: done 2026-12-02 as lender
   compaction (`Options::lend`, spec F4.3: under `Options::density` the fit is made again with
   one-product cells in the helpers' macrocells and the smaller one kept).

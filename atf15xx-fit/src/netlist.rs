@@ -562,9 +562,9 @@ impl Design {
     /// Toggle flip-flops read off the cover (spec F7.4, 2026-12-02): a D flip-flop whose data is
     /// `Q ⊕ T` as it stands (every product has `Q` or `!Q`, and the two halves are each other's
     /// complement), with `T` in fewer products than the data, becomes a T flip-flop with data
-    /// `T`. Unlike the flow's toggle recovery (`opt::toggle_analysis`), which prices `T` on the
-    /// flattened next-state function, this keeps the nodes `T` reads: `D = Q ⊕ n` with `n` a
-    /// node the mapper kept (a carry) becomes `T = n`, one product. Returns the number converted.
+    /// `T`. Unlike the mapper's toggle mode (spec F11.4), which prices `T` on a cut's function,
+    /// this keeps the nodes `T` reads: `D = Q ⊕ n` with `n` a node the late passes left (a
+    /// carry) becomes `T = n`, one product. Returns the number converted.
     pub fn toggles_from_covers(&mut self) -> usize {
         const COMPLEMENT_CUBES: usize = 4096;
         let mut n = 0;

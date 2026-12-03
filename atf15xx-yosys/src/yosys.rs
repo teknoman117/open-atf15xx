@@ -20,8 +20,8 @@
 //!   storage Q is `Fb(cell, true)`; reading the internal value of a comb output is the macrocell
 //!   feedback `Fb(cell, false)`, never the pad, so tri-stated outputs read their own logic
 //!   correctly;
-//! * every other `$sop` output becomes a buried combinatorial node, later inlined by
-//!   [`atf15xx_fit::opt::collapse_limited`] where that keeps the product-term count reasonable.
+//! * every other `$sop` output becomes a buried combinatorial node, which the mapper absorbs
+//!   into its readers or keeps as a cell (`atf15xx_fit::map`, spec F11).
 
 pub use crate::ynet::Bit;
 use crate::ynet::{self, Const, Netlist};

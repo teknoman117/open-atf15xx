@@ -1151,40 +1151,21 @@ is green.
 
 ## Open issues
 
-* **Binding output pins during the scan** (2026-12-02): with the outputs bound a scan takes
-  16 % less time and 135 of 140 results were the same (1 worse); the search could bind the
-  outputs of its best fit so far for the later strategies. Not built: the refits from the best
-  fit's pinout (log 02, 2026-12-02) took the quality side of this; the time side is open.
-
-* **Slow failures in the scan** (2026-12-02): failed fits were 54 % of the fitting time of a
-  full scan. Failures for lack of a macrocell or of a foldback host no longer repeat attempts
-  that cannot differ (log 02: failed fits −28 %). Left: a routing failure costs 0.9 s on the
-  largest designs (the UIM repairs, up to 96 per fit); a failure for a chain too long still
-  0.27 s, although no placement can change it. Traced 2026-12-02: the time is not placement
-  but the costing of the over-long cells themselves, the complement and the XOR split search
-  of covers of a hundred and more products (most of them the vendor-style collapse's, tried
-  first on dense designs); checking those cells before all others changed nothing (0.70 →
-  0.65 s on the worst), so it was not kept. A cheap lower bound on what a cover needs in
-  either polarity would be the fix; the
-  `rnd*` designs spend their scan on strategies that all end in the first fit's result or
-  fail.
+* ~~**Binding output pins during the scan**~~ and ~~**slow failures in the scan**~~: the scan
+  is gone (2026-12-03, log 10); the mapper's search has its own costs (log 10).
 
 Gaps for production use:
 1. **Placement/UIM routing** is the limit on dense or wide-fan-in designs.
    * The fitter fills blocks in order, and its UIM repair moves one floating cell per retry.
-   * The flow compensates with strategy retries: output-pin spreading, shuffled orders, and no
-     cascade.
-   * Failing strategies cost seconds; `--fit-time` (default 120 s) bounds the total.
+   * The search compensates (since 2026-12-03, spec F11.9): other placements of a fit slower
+     than mapped, a price for wide cuts and narrower cuts after a routing failure; without a
+     fit, other cell orders and the rescue.
    * Needed: a real placer (fan-in-aware, UIM-checked, e.g. annealing over the
      `node`/`pin` constraints the fitter already honours).
-2. **Cascade from one neighbour only.** Wider covers are split into buried OR nodes (one extra
-   pass of delay).
-3. **Logic optimisation** is greedy:
-   * no common-subexpression extraction;
-   * no XOR-aware decomposition beyond what the gates give;
-   * counter16 takes 20 MCs with gates vs 16 with `abc -sop` (Yosys ≤ 0.68), and mux16 18 vs 10;
-   * blink takes 32 MCs vs the vendor's 28, because the inverted LED outputs are not merged into
-     their registers.
+2. **Cascade from one neighbour only** (the device's; spec F2): a cover over 30 terms is split
+   into buried OR nodes (one extra pass of delay).
+3. ~~**Logic optimisation** is greedy~~: the mapper (2026-12-03, log 10) chooses covers by cost
+   and delay, with XOR terms, T flip-flops, clock enables, foldbacks and retiming.
 4. **Power-up value** unknown on silicon (`--init` is explicit; worklog 04).
 5. ~~**Timing**: none~~: static timing, `--fmax` and timing targets since 2026-11-25 (F8.5–F8.7).
 6. **Not supported**:

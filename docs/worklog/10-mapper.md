@@ -349,8 +349,6 @@ Each with what else was on the table.
 
 ## Open issues
 
-* **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
-  levels).
 * **The late refinements** (`retime.rs`, `flatten_critical`) stay until what they do is a
   style of the mapper: retiming over more than one register stage, flattening. Two runs
   still gain from them.
@@ -361,10 +359,8 @@ Each with what else was on the table.
 * **Forms as choices** (F11.3a) lose to separate candidates: a merged netlist would need the
   foldback adders' structure priced as a whole.
 * **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
-* **Against the earlier mapper of the same day** 15 runs are a macrocell or two larger
-  (`cmp8` 10 → 11, `add12` 43 → 46) and 5 smaller: the heuristics' noise, not looked into.
-* **Choices**: the adder and compare forms and the Yosys mappings as choice nodes of one
-  netlist (F11.10).
+* **The Yosys mappings as choices**: the mappings' cells have other names, so they are not
+  merged (F11.10); the lowerings of one mapping are, behind `ATF15XX_CHOICES` (they lost).
 * **Wide cuts**: the XOR-term mode; a minimiser that does not cost the fast points.
 * **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now.
 
