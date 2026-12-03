@@ -149,8 +149,9 @@ Each with what else was on the table.
     without a product term, whose macrocell then lends its terms to a cascade: 8 runs. The
     mapper no longer makes a T flip-flop of a constant toggle function (`D = !Q` is one term).
     (2) A lender cell in the middle of a chain with its own product inverted into a register,
-    or uninverted to a combinatorial output: 4 runs (`timer16`, `alu8`). These need bench
-    images (Open issues).
+    or uninverted to a combinatorial output: 4 runs (`timer16`, `alu8`). Both run on the
+    chip the same day, 61/61 checks each (log 06, `bench/exp_chain.py chain inv|comb`), and
+    are in the audit's list as bench images.
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -160,9 +161,6 @@ Each with what else was on the table.
 
 * **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
   levels).
-* **Bench images for two lender settings** the mapper's fits have and the scan's never had
-  (`cas: lends own_pts=1 Pt2Mux=1 XorB=0 x_to=D Invert=1 cas_in=1` and `… x_to=comb Invert=0
-  cas_in=1`): a lender in the middle of a chain. Until then the RTL tests fail those fits.
 * **The 11 runs worse than the scan** (area goal): `vcnt40` (100 → 55.6 MHz: the scan retimes
   group carries; needs retiming as a style and covers of wide cuts that only come out small
   minimised), `cnt16` on the ATF1504AS (pad feedback: a placement variant), `fifo_ctl` (the

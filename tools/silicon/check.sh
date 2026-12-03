@@ -86,6 +86,10 @@ run "foldbacks hosted on input registers" python3 $B/exp_vaccr.py
 k=$(has $S/chain/chain.jed 'lends .* fast_in=1 .* cas_in=1'); l=$(has $S/chain/chain.jed 'lends own_pts=1 Pt2Mux=1 .* cas_in=1')
 [ "$k" -ge 1 ] && [ "$l" -ge 1 ]; note $? "chain: an input register ($k) and a lender ($l) in the middle of a cascade chain"
 run "cascade chain through an input register and a lender" python3 $B/exp_chain.py chain
+# the lender in the middle of the chain with two more settings (its macrocell patched): its
+# product inverted into the register, and its product on the combinatorial feedback
+run "lender in a chain, product inverted into its register" python3 $B/exp_chain.py chain inv
+run "lender in a chain, product on the combinatorial feedback" python3 $B/exp_chain.py chain comb
 k=$(has $S/chainx/chain.jed 'receives XorB=0 Pt2Mux=1')
 [ "$k" -ge 1 ]; note $? "chainx: an XOR cell that receives a cascade ($k)"
 run "XOR cell receiving a cascade" python3 $B/exp_chain.py chainx

@@ -112,6 +112,26 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the mapper's first proofs, worklog 10) — **A lender in
+  the middle of a chain, two more settings.** Four fits of the mapper (`timer16`, `alu8`) were
+  proven but stopped by the audit of macrocell settings (F2.9a): a lender cell with cascade in
+  and out whose product goes inverted into its register (`Invert` = 1), or to its
+  combinatorial feedback. The scan's fits never had them. `bench/exp_chain.py` now takes
+  `inv` or `comb`: it patches the lender's macrocell of the `chain` image, checks that the
+  image has the setting (`atf15xx-sim combos`), programs it and runs the same 60 steps: 61/61
+  each.
+  ```
+  python3 tools/silicon/bench/exp_chain.py chain inv
+  python3 tools/silicon/bench/exp_chain.py chain comb
+  ```
+  * Two wrong starts. Variants of the design (`s` declared active low; `s` combinational)
+    did not give the settings: the `.tt2` path fitted the first without `Invert` and
+    collapsed the second into Y. Patching the image does.
+  * The first `inv` run failed its first check, and the cause was the experiment: the
+    boundary-scan sample of `s` is the macrocell's XOR output (its product), which equals the
+    register only after a clock with unchanged inputs. With `Invert` it reads 1 before the
+    first clock while the register is 0. The register is compared from the first clock on.
+
 * **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) — **The
   output enable from PT5 with PT5 in the sum: never enabled, on silicon** (spec F2.8 rule 13,
   F2.3.2; inferred since 2026-11-24). `designs/oept5.tt2`: Y on P4 = b, enabled by PT5 = e·d.
