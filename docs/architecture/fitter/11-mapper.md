@@ -278,7 +278,10 @@ of strategy are queued by what the fits say:
   device's macrocells, or nothing fits: both `helper` prices with foldbacks at 0.10.
 * **A fit slower than mapped** (below), at most three times per cell order.
 * **A block that cannot be routed**, or a cell that reads more than a block gets: the same
-  mapping with a price for wide cuts (`Prices::input`: 0.02 and 0.05 cells per leaf beyond
+  netlist with its output pins chosen by their inputs (`search::cluster_pins`: outputs that
+  read the same signals into one block, greedy then swaps, against the inputs over 40 and the
+  largest block; the fitter's own placement puts outputs on pins in order and moves only
+  buried cells between blocks); the same mapping with a price for wide cuts (`Prices::input`: 0.02 and 0.05 cells per leaf beyond
   half a block's inputs, so that cells sharing structure, such as the groups of F11.3a,
   become cheaper than cells that each read everything), and with cuts of at most 30, then
   24, then 16 leaves. A block reads 40 signals for its 16 cells; cells of up to 36 leaves need not
@@ -300,7 +303,7 @@ between the two; the scan is gone.)
 **A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
 If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
 far, the same netlist is fitted with other placements: outputs spread over the blocks, another
-cell order, both. (What makes such a fit slow is placement's: a register read through its pad
+cell order, both, outputs chosen by their inputs. (What makes such a fit slow is placement's: a register read through its pad
 where the block's interconnect has no route for its feedback, F8.5.)
 
 Test hooks:

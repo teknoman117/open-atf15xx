@@ -1,4 +1,4 @@
-# run, macrocells, fmax (MHz; - for none): the RTL tests under --optimize density, dev image (Yosys 0.71), commit 3b12382 (2026-12-03)
+# run, macrocells, fmax (MHz; - for none): the RTL tests under --optimize density, dev image (Yosys 0.71), 2026-12-03 (the commit that saved this file)
 acc16-ATF1504AS-TQFP100	37	32.3
 acc16-ATF1508AS-TQFP100	35	25.6
 acc16_pinned-ATF1508AS-TQFP100	35	25.6

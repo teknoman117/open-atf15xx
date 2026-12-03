@@ -1,4 +1,4 @@
-# run, macrocells, fmax (MHz; - for none): the RTL tests under --optimize area, dev image (Yosys 0.71), commit 3b12382 (2026-12-03)
+# run, macrocells, fmax (MHz; - for none): the RTL tests under --optimize area, dev image (Yosys 0.71), 2026-12-03 (the commit that saved this file)
 acc16-ATF1504AS-TQFP100	37	32.3
 acc16-ATF1508AS-TQFP100	35	25.6
 acc16_pinned-ATF1508AS-TQFP100	35	25.6
@@ -136,7 +136,7 @@ spi-ATF1504AS-PLCC44	29	52.6
 stepper-ATF1504AS-TQFP100	50	38.5
 stepper-ATF1508AS-TQFP100	50	38.5
 stepper_pinned-ATF1504AS-TQFP100	50	38.5
-timer16-ATF1504AS-TQFP100	50	55.6
+timer16-ATF1504AS-TQFP100	49	55.6
 timer16-ATF1508AS-TQFP100	49	55.6
 timer16_pinned-ATF1504AS-TQFP100	48	50.0
 tribus-ATF1502AS-PLCC44	32	41.7

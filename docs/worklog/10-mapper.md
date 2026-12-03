@@ -342,6 +342,13 @@ Each with what else was on the table.
     kept by number, so the mapper maps their registers only (150 cells, 150 cuts for
     `acc32`'s `FOLD` forms). The mapper's own foldback adders would be the forms as choices
     of F11.3a, which lost.
+  * **Open issues, the next round** (the user: push, then the still open issues):
+    regression baselines committed (`tests/rtl/baseline`, `rtl_compare.py --goal`); output
+    pins chosen by their inputs (`cluster_pins`) as a routing remedy and a placement
+    variant: one run a macrocell smaller, the rest the same. **Measured, not built**: the
+    foldback adder forms offered for every adder, through load and up/down multiplexers too
+    (log 02's open issue): no run changed under area or density, 15 % more time. With the
+    mapper the plain forms already reach what the foldback forms did there.
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -362,7 +369,13 @@ Each with what else was on the table.
 * **The Yosys mappings as choices**: the mappings' cells have other names, so they are not
   merged (F11.10); the lowerings of one mapping are, behind `ATF15XX_CHOICES` (they lost).
 * **Wide cuts**: the XOR-term mode; a minimiser that does not cost the fast points.
-* **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now.
+* **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now. Traced
+  2026-12-03 (area goal, every RTL build): 2425 of 46,360 strategy runs fail routing, 172 of
+  734 s of fitting time, spread over the adders, compares and `pwm3`. The mapper's delays
+  are exact for 100 of 128 fits it chose and short of the fit's in 9 (`tribus`: its bus is
+  read back through the pins; `cnt24` on the ATF1504AS: a feedback through a pad). Output
+  pins chosen by their inputs (F11.9) gave one run a macrocell (`timer16` on the ATF1504AS).
+  What is left is placement's: which feedback the interconnect can route, a pad otherwise.
 
 ## Artifacts
 

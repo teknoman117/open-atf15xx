@@ -1121,8 +1121,9 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 * **Foldback adders: where they are offered, and their hosts** (2026-12-02; spec F9.15).
   (1) They are offered only where the sum goes straight into registers or pins
   (`wordmap::has_direct_adder`); through a load or up/down multiplexer the sum bit is inlined
-  and the form is a third larger. To try: the multiplexer's select in the sum bit's own
-  products. (2) Rule 8 of F4.5 counts hosts by a bound (five own product terms = no host);
+  and the form is a third larger. Measured 2026-12-03 with the mapper (log 10): offering the
+  forms for every adder changes no RTL run under area or density, so a multiplexer-aware form
+  would have to beat what the mapper makes of the plain forms; not pursued. (2) Rule 8 of F4.5 counts hosts by a bound (five own product terms = no host);
   the planner could instead leave PT1 free where a block is short of hosts. (3) Beyond 16
   bits `FOLD12` chains its group carries again (a 24-bit accumulator 32.3 MHz); group
   generate and propagate nodes would keep three levels at any width.

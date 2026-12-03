@@ -356,6 +356,9 @@ struct Strategy {
     flat: u8,
     /// Spread output pins over the blocks.
     spread: bool,
+    /// Output pins chosen by the blocks' inputs: outputs that read the same signals together
+    /// ([`cluster_pins`]).
+    cluster: bool,
     /// Shuffle the cell order (0 = the order's own).
     seed: u64,
     /// Input registers packed into their pins' macrocells (`Options::pack_input_registers`):
@@ -527,6 +530,7 @@ fn search_in_order(
         retime: false,
         flat: 0,
         spread: false,
+        cluster: false,
         seed: 0,
         pack_inputs: opts.pack_input_registers,
         rescue: false,
@@ -570,7 +574,7 @@ fn search_in_order(
         .chain(smallest(0))
         .flat_map(|b| {
             let chains = [15, 10].into_iter().filter(|_| !so.max_products_given).map(move |m| Strategy { mp: m, ..b });
-            let orders = (1..=3).map(move |seed| Strategy { seed, spread: seed % 2 == 1, ..b });
+            let orders = (1..=3).map(move |seed| Strategy { seed, spread: seed % 2 == 1, ..b }).chain([Strategy { cluster: true, ..b }]);
             chains.chain(orders).chain([Strategy { rescue: true, ..b }])
         })
         .collect();
@@ -615,7 +619,23 @@ fn search_in_order(
     // for the refits below)
     let run = |st: Strategy, si: usize, pins: Option<&std::collections::BTreeMap<String, u16>>| -> Result<Outcome, String> {
         let t_pass = std::time::Instant::now();
-        let Strategy { mp, spread, seed, pack_inputs, rescue, cut_lambda, share, order, retime, flat, map, fold_price, max_in, input } = st;
+        let Strategy {
+            mp,
+            spread,
+            cluster,
+            seed,
+            pack_inputs,
+            rescue,
+            cut_lambda,
+            share,
+            order,
+            retime,
+            flat,
+            map,
+            fold_price,
+            max_in,
+            input,
+        } = st;
         let special_foldback = fold_price > 0;
         // the mapper's netlists for these prices and limits, every delay bound at once: computed
         // once per key and shared by the strategies that need them (spec F9.11)
@@ -650,7 +670,9 @@ fn search_in_order(
         if seed > 0 {
             shuffle(&mut d.cells, seed);
         }
-        if spread {
+        if cluster {
+            cluster_pins(&mut d, dev, opts);
+        } else if spread {
             spread_pins(&mut d, dev, opts);
         }
         if let Some(pins) = pins {
@@ -834,7 +856,7 @@ fn search_in_order(
                     eprintln!("strategy {si}: fits, {used} macrocells, fmax {f:.1} MHz ({st:?})");
                 }
                 let desc = format!(
-                    "strategy {si} ({}, {}{}{}{}{}{}): {}",
+                    "strategy {si} ({}, {}{}{}{}{}{}{}): {}",
                     if st.cut_lambda < 10 { "helpers cheap" } else { "helpers at cost" },
                     if st.fold_price > 0 {
                         format!("foldbacks at {:.2}", st.fold_price as f64 / 100.0)
@@ -843,6 +865,7 @@ fn search_in_order(
                     },
                     if st.max_in > 0 { format!(", cuts of {}", st.max_in) } else { String::new() },
                     if spread { ", outputs spread" } else { "" },
+                    if st.cluster { ", outputs by their inputs" } else { "" },
                     if seed > 0 { format!(", cell order {seed}") } else { String::new() },
                     ["", ", names' order", ", reversed order"][order as usize],
                     if st.pack_inputs || !packable { "" } else { ", input registers unpacked" },
@@ -874,7 +897,12 @@ fn search_in_order(
                     // more: 315 of a routing-stress design's 884 strategy runs, 2026-12-03)
                     if hoped > m.rank && best_key.is_none_or(|b| hoped > b) && placement_retries < PLACEMENT_RETRIES {
                         placement_retries += 1;
-                        for v in [Strategy { spread: true, seed: 1, ..st }, Strategy { seed: 1, ..st }, Strategy { spread: true, ..st }] {
+                        for v in [
+                            Strategy { spread: true, seed: 1, ..st },
+                            Strategy { seed: 1, ..st },
+                            Strategy { spread: true, ..st },
+                            Strategy { cluster: true, ..st },
+                        ] {
                             if !tried.contains(&v) && !queue.contains(&v) {
                                 queue.push_front(v);
                             }
@@ -903,7 +931,7 @@ fn search_in_order(
                 // variant is a mapping and up to three fits more, and a routing-stress design
                 // fails routing in most of its strategies: 1461 strategy runs for one build when
                 // every failure queued them, 2026-12-03)
-                let first = st.map == 1 && st.seed == 0 && !st.spread && !st.rescue && !st.retime && st.flat == 0;
+                let first = st.map == 1 && st.seed == 0 && !st.spread && !st.cluster && !st.rescue && !st.retime && st.flat == 0;
                 if first && matches!(e.kind(), crate::fit::FitErrorKind::Routing | crate::fit::FitErrorKind::Netlist) {
                     // first a price for wide cuts (cells that share structure, such as the
                     // block-sized groups of the choices, become cheaper than cells that each
@@ -911,7 +939,9 @@ fn search_in_order(
                     let priced =
                         INPUT_PRICES.iter().rev().filter(|_| st.input == 0 && st.max_in == 0).map(|&p| Strategy { input: p, ..st });
                     let narrower = NARROWER.iter().find(|&&n| st.max_in == 0 || n < st.max_in).map(|&n| Strategy { max_in: n, ..st });
-                    for v in narrower.into_iter().chain(priced) {
+                    // (first the same mapping with its outputs placed by their inputs)
+                    let clustered = (!st.cluster && !st.spread).then_some(Strategy { cluster: true, ..st });
+                    for v in narrower.into_iter().chain(priced).chain(clustered) {
                         if !tried.contains(&v) && !queue.contains(&v) {
                             queue.push_front(v);
                         }
@@ -1043,6 +1073,134 @@ fn order_cells(d: &mut Design, variant: u8) {
 fn shuffle<T>(v: &mut [T], seed: u64) {
     use rand::{seq::SliceRandom, SeedableRng};
     v.shuffle(&mut rand_chacha::ChaCha8Rng::seed_from_u64(seed));
+}
+
+/// Pre-assign pins to unconstrained outputs by the signals they read (spec F11.9): outputs
+/// that read the same signals go into the same block, so that no block reads more than its
+/// 40 inputs where that can be avoided. Greedy (the widest output first, into the block whose
+/// inputs grow least, of equals the one with fewer), then swaps of two outputs between blocks
+/// while they lower the inputs over 40 summed over the blocks, then the largest block's. The
+/// fitter's own placement puts outputs on pins in order and its partitioner moves only buried
+/// cells: a design that is all outputs (a counter) ended with one block reading 60 signals.
+fn cluster_pins(d: &mut Design, dev: &atf15xx_arch::Device, opts: &Options) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut taken: BTreeSet<u16> = d.inputs.values().flatten().copied().collect();
+    taken.extend(d.cells.iter().filter_map(|c| c.pin));
+    if opts.jtag {
+        taken.extend([dev.jtag.tdi, dev.jtag.tms, dev.jtag.tck, dev.jtag.tdo]);
+    }
+    if opts.pd1 {
+        taken.insert(dev.pd1);
+    }
+    if opts.pd2 {
+        taken.insert(dev.pd2);
+    }
+    let nblk = dev.family.macrocells() / 16;
+    let block_of = |p: u16| dev.io_pins().find(|&(q, _)| q == p).map(|(_, m)| (m as usize - 1) / 16);
+    let mut free: Vec<Vec<u16>> = vec![vec![]; nblk];
+    for (p, m) in dev.io_pins() {
+        if !taken.contains(&p) {
+            free[(m as usize - 1) / 16].push(p);
+        }
+    }
+    // signal ids, and each cell's UIM inputs (foldbacks are the block's own)
+    let mut ids: BTreeMap<crate::logic::Signal, usize> = BTreeMap::new();
+    let ins: Vec<Vec<usize>> = d
+        .cells
+        .iter()
+        .map(|c| {
+            c.inputs()
+                .into_iter()
+                .filter(|s| !matches!(s, crate::logic::Signal::Fold(_)))
+                .map(|s| {
+                    let n = ids.len();
+                    *ids.entry(s).or_insert(n)
+                })
+                .collect()
+        })
+        .collect();
+    // per block: how many of its cells read each signal
+    let mut count: Vec<Vec<u32>> = vec![vec![0; ids.len()]; nblk];
+    let mut size: Vec<usize> = vec![0; nblk];
+    let add = |b: usize, i: usize, count: &mut Vec<Vec<u32>>, size: &mut Vec<usize>, sign: i32| {
+        for &s in &ins[i] {
+            let c = &mut count[b][s];
+            if sign > 0 {
+                *c += 1;
+                if *c == 1 {
+                    size[b] += 1;
+                }
+            } else {
+                *c -= 1;
+                if *c == 0 {
+                    size[b] -= 1;
+                }
+            }
+        }
+    };
+    for (i, c) in d.cells.iter().enumerate() {
+        if let Some(b) = c.pin.and_then(block_of) {
+            add(b, i, &mut count, &mut size, 1);
+        }
+    }
+    let mut order: Vec<usize> = (0..d.cells.len()).filter(|&i| d.cells[i].is_output && d.cells[i].pin.is_none()).collect();
+    order.sort_by(|&a, &b| ins[b].len().cmp(&ins[a].len()).then(d.cells[a].name.cmp(&d.cells[b].name)));
+    let mut at: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut left: Vec<usize> = free.iter().map(|f| f.len()).collect();
+    for &i in &order {
+        let grow = |b: usize| ins[i].iter().filter(|&&s| count[b][s] == 0).count();
+        let best = (0..nblk).filter(|&b| left[b] > 0).min_by_key(|&b| {
+            let after = size[b] + grow(b);
+            (after > crate::fit::UIM_INPUTS_PER_BLOCK, grow(b), after, b)
+        });
+        let Some(b) = best else { return };
+        left[b] -= 1;
+        add(b, i, &mut count, &mut size, 1);
+        at.insert(i, b);
+    }
+    // swaps of two outputs between blocks while the cost falls
+    let cost = |size: &[usize]| -> (usize, usize, usize) {
+        let over: usize = size.iter().map(|&s| s.saturating_sub(crate::fit::UIM_INPUTS_PER_BLOCK)).sum();
+        (over, size.iter().copied().max().unwrap_or(0), size.iter().sum())
+    };
+    let outs: Vec<usize> = order.clone();
+    for _ in 0..4 {
+        let mut improved = false;
+        for x in 0..outs.len() {
+            for y in x + 1..outs.len() {
+                let (i, j) = (outs[x], outs[y]);
+                let (bi, bj) = (at[&i], at[&j]);
+                if bi == bj {
+                    continue;
+                }
+                let before = cost(&size);
+                add(bi, i, &mut count, &mut size, -1);
+                add(bj, j, &mut count, &mut size, -1);
+                add(bj, i, &mut count, &mut size, 1);
+                add(bi, j, &mut count, &mut size, 1);
+                if cost(&size) < before {
+                    at.insert(i, bj);
+                    at.insert(j, bi);
+                    improved = true;
+                } else {
+                    add(bj, i, &mut count, &mut size, -1);
+                    add(bi, j, &mut count, &mut size, -1);
+                    add(bi, i, &mut count, &mut size, 1);
+                    add(bj, j, &mut count, &mut size, 1);
+                }
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+    // pins: per block in order, the outputs in their own order
+    let mut next = vec![0usize; nblk];
+    for &i in &order {
+        let b = at[&i];
+        d.cells[i].pin = Some(free[b][next[b]]);
+        next[b] += 1;
+    }
 }
 
 /// Pre-assign pins to unconstrained outputs, spreading them over the blocks by fan-in (largest
