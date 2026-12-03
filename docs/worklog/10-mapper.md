@@ -377,6 +377,10 @@ Each with what else was on the table.
   read back through the pins; `cnt24` on the ATF1504AS: a feedback through a pad). Output
   pins chosen by their inputs (F11.9) gave one run a macrocell (`timer16` on the ATF1504AS).
   What is left is placement's: which feedback the interconnect can route, a pad otherwise.
+  Not the router's: an assignment with the most feedbacks (`pathfinding::kuhn_munkres` where
+  the feedbacks do not all fit a block's multiplexers) changed 8 fuse maps and no result
+  (2026-12-03); `cnt24` on the ATF1504AS keeps its critical paths through pads (and the
+  vendor does not fit that run).
 
 ## Artifacts
 
