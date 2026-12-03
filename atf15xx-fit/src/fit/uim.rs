@@ -241,3 +241,200 @@ pub fn route_block(f: Family, need: &[Source]) -> Option<Vec<usize>> {
     }
     Some(out)
 }
+
+/// One UIM input of a block, as [`routable_pins`] sees it: a source that stays, or the feedback
+/// or pin of a floating output (which moves with it).
+#[derive(Clone, Debug)]
+enum RepinNeed {
+    Fixed(Source),
+    /// The output's register or combinatorial feedback; `pad_too`: an always-enabled output,
+    /// whose pin carries the same value
+    Fb {
+        out: usize,
+        pad_too: bool,
+    },
+    /// The output's pin read as an input (an output with an enable)
+    Pad {
+        out: usize,
+    },
+}
+
+/// Pins for a fit's floating outputs (and its floating inputs where they are) under which the
+/// blocks' multiplexers take more of the outputs' feedbacks (spec F11.9, a placement of a fit
+/// slower than mapped). The fit `r` says what each block reads (its UIM routing) and where
+/// each cell is; a floating output (no pin in `d`) may move to another pin of its block, to a
+/// free one or swapping with another floating output, so every block reads the same signals,
+/// from other macrocells. The cost of a block: the feedbacks of always-enabled outputs that
+/// the block can only route through their pins (a maximum matching after every other input:
+/// pins add tOD + tIN to the path, F8.5), and, far above, inputs it cannot route at all.
+/// Greedy moves, each output in name order to its best macrocell, until a pass changes
+/// nothing. `None` when no move lowers the cost.
+pub fn routable_pins(d: &Design, r: &FitResult, taken: &BTreeSet<u16>) -> Option<BTreeMap<String, u16>> {
+    let dev = r.device;
+    let f = dev.family;
+    let mcs = f.macrocells();
+    let nblk = mcs / 16;
+    let place_of: BTreeMap<&str, &Place> = r.placement.iter().map(|(n, p)| (n.as_str(), p)).collect();
+    // the floating outputs (in name order) and the macrocell each has now
+    let mut outs: Vec<(&str, bool)> = d
+        .cells
+        .iter()
+        .filter(|c| c.is_output && c.pin.is_none())
+        .map(|c| (c.name.as_str(), c.oe.is_none() && !(c.registered() && c.storage == Storage::Latch)))
+        .collect();
+    outs.sort();
+    let mut at: Vec<u16> = vec![];
+    for (n, _) in &outs {
+        match place_of.get(n) {
+            Some(Place::Pin { mc, .. }) => at.push(*mc),
+            _ => return None,
+        }
+    }
+    let mut out_on: Vec<Option<usize>> = vec![None; mcs + 1];
+    for (i, &m) in at.iter().enumerate() {
+        out_on[m as usize] = Some(i);
+    }
+    // what each block reads, the floating outputs' sources by output
+    let needs: Vec<Vec<RepinNeed>> = (0..nblk)
+        .map(|b| {
+            r.routing
+                .get(&b)
+                .into_iter()
+                .flatten()
+                .map(|(_, _, vref)| match Source::parse(vref) {
+                    Some(Source::Fb(m)) if out_on[m as usize].is_some() => {
+                        let o = out_on[m as usize].unwrap();
+                        RepinNeed::Fb { out: o, pad_too: outs[o].1 }
+                    }
+                    Some(Source::Pad(m)) if out_on[m as usize].is_some() => {
+                        let o = out_on[m as usize].unwrap();
+                        if outs[o].1 {
+                            RepinNeed::Fb { out: o, pad_too: true }
+                        } else {
+                            RepinNeed::Pad { out: o }
+                        }
+                    }
+                    Some(s) => RepinNeed::Fixed(s),
+                    None => RepinNeed::Fixed(Source::None),
+                })
+                .collect()
+        })
+        .collect();
+    // the macrocells a floating output may take: pins of its block not given to anything else
+    let fixed_pins: BTreeSet<u16> = taken
+        .iter()
+        .copied()
+        .chain(r.placement.iter().filter(|(n, _)| d.inputs.contains_key(n)).filter_map(|(_, p)| match p {
+            Place::Pin { pin, .. } => Some(*pin),
+            _ => None,
+        }))
+        .collect();
+    let mut slots: Vec<Vec<u16>> = vec![vec![]; nblk];
+    for (p, m) in dev.io_pins() {
+        if !fixed_pins.contains(&p) {
+            slots[(m as usize - 1) / 16].push(m);
+        }
+    }
+    for s in slots.iter_mut() {
+        s.sort();
+    }
+    // the cost of a block: 1 per output feedback through a pin, 1000 per input it cannot route
+    let block_cost = |b: usize, at: &[u16]| -> u64 {
+        let ns = &needs[b];
+        let cands = |srcs: &[Source]| -> Vec<usize> { (0..40).filter(|&m| srcs.iter().any(|s| f.uim_choices(m).contains(s))).collect() };
+        let mut owner: [Option<usize>; 40] = [None; 40];
+        let mut lists: Vec<Vec<usize>> = Vec::with_capacity(ns.len() * 2);
+        fn augment(i: usize, lists: &[Vec<usize>], owner: &mut [Option<usize>; 40], seen: &mut [bool; 40]) -> bool {
+            for &m in &lists[i] {
+                if !seen[m] {
+                    seen[m] = true;
+                    if owner[m].is_none_or(|j| augment(j, lists, owner, seen)) {
+                        owner[m] = Some(i);
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        let mut cost = 0u64;
+        // every input that has no choice first, then the feedbacks, then the pins of the rest
+        for n in ns {
+            let l = match *n {
+                RepinNeed::Fixed(s) => cands(&[s]),
+                RepinNeed::Pad { out } => cands(&[Source::Pad(at[out])]),
+                RepinNeed::Fb { .. } => continue,
+            };
+            lists.push(l);
+            if !augment(lists.len() - 1, &lists, &mut owner, &mut [false; 40]) {
+                cost += 1000;
+            }
+        }
+        let mut through_pins = vec![];
+        for n in ns {
+            if let RepinNeed::Fb { out, pad_too } = *n {
+                lists.push(cands(&[Source::Fb(at[out])]));
+                if !augment(lists.len() - 1, &lists, &mut owner, &mut [false; 40]) {
+                    through_pins.push((out, pad_too));
+                }
+            }
+        }
+        for (out, pad_too) in through_pins {
+            cost += 1;
+            if !pad_too {
+                cost += 1000;
+                continue;
+            }
+            lists.push(cands(&[Source::Pad(at[out])]));
+            if !augment(lists.len() - 1, &lists, &mut owner, &mut [false; 40]) {
+                cost += 1000;
+            }
+        }
+        cost
+    };
+    let total = |at: &[u16]| -> u64 { (0..nblk).map(|b| block_cost(b, at)).sum() };
+    let start = total(&at);
+    let mut cost = start;
+    for _pass in 0..8 {
+        let mut moved = false;
+        for o in 0..outs.len() {
+            let b = (at[o] as usize - 1) / 16;
+            let mut best: Option<(u64, Vec<u16>)> = None;
+            for &m in &slots[b] {
+                if m == at[o] {
+                    continue;
+                }
+                let mut trial = at.clone();
+                if let Some(other) = trial.iter().position(|&x| x == m) {
+                    trial[other] = at[o];
+                }
+                trial[o] = m;
+                let c = total(&trial);
+                if c < best.as_ref().map_or(cost, |x| x.0) {
+                    best = Some((c, trial));
+                }
+            }
+            if let Some((c, trial)) = best {
+                cost = c;
+                at = trial;
+                moved = true;
+            }
+        }
+        if !moved || cost == 0 {
+            break;
+        }
+    }
+    if cost >= start {
+        return None;
+    }
+    let mut pins: BTreeMap<String, u16> = BTreeMap::new();
+    for (i, (n, _)) in outs.iter().enumerate() {
+        pins.insert(n.to_string(), dev.mc_pin(at[i]).expect("a pin macrocell"));
+    }
+    // the floating inputs where the fit put them (the blocks' sources above assume them there)
+    for (n, p) in &r.placement {
+        if let (Some(None), Place::Pin { pin, .. }) = (d.inputs.get(n), p) {
+            pins.insert(n.clone(), *pin);
+        }
+    }
+    Some(pins)
+}

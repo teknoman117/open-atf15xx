@@ -2,6 +2,13 @@
 
 ## Status
 
+**2026-12-03 (outputs where their feedbacks route)** — A slow fit's floating outputs moved
+within their blocks to macrocells whose feedbacks the multiplexers take (spec F11.9). Dev
+image, 165 runs under each goal, every fit proven, against the baselines: `counter64` on the
+ATF1508AS-TQFP100 better under every goal (area and speed 69 → 65 macrocells at 100 MHz,
+density 65 at 66.7 → 100 MHz), no run worse. Against the scan only `acc16_pinned` under the
+speed goal is still worse (one macrocell). Journal 2026-12-03.
+
 **2026-12-03 (the scan removed)** — The mapper (`atf15xx-fit/src/map/`, spec F11) is the
 Verilog flow's search; the strategy scan and its netlist passes are gone. Dev image, 164 runs
 under each goal, every fit proven: against the scan, by each goal's own cost 79, 73 and 79
@@ -200,6 +207,21 @@ Each with what else was on the table.
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) —
+  **Outputs where their feedbacks route.** `counter64` on the ATF1508AS-TQFP100 was the one
+  area run worse than the scan (69 macrocells at 100 MHz for 67). The trace: its 65-cell
+  netlist (one carry node) is mapped for 10 ns and fits at 15 ns, 14–16 register feedbacks
+  through pins; on the PLCC84 the same netlist fits at 10 ns with none. Pinned by hand to the
+  PLCC84 fit's macrocells, the TQFP100 fits 65 at 100 MHz: which macrocells hold the outputs
+  decides it. Not a few bad macrocells (every feedback has 5 of the 40 multiplexers on the
+  ATF1508AS, 3 on the ATF1504AS), but how a block's set of feedbacks collides on them. So
+  `fit::routable_pins` (spec F11.9) moves the slow fit's floating outputs within their blocks
+  to lower the feedbacks a maximum matching leaves to pins, and the search refits with those
+  pins, first among a slow fit's placements. Host, area goal, against the tree before: 1 run
+  better (`counter64`-TQFP100 69 → 65 at 100 MHz), 0 worse, same time (61 s). Test
+  `atf15xx-fit/tests/repin.rs` (the 65-cell netlist through the `.tt2` path: 7 feedbacks
+  through pins before, 2 after).
+
 * **2026-12-03** (branch `fitter-next`; the user: build the mapper) —
   * **First version** (cuts with covers, polarity and T flip-flops, two delay classes,
     area flow and exact area under required times, four delay bounds per enumeration): all
@@ -359,10 +381,9 @@ Each with what else was on the table.
 * **The late refinements** (`retime.rs`, `flatten_critical`) stay until what they do is a
   style of the mapper: retiming over more than one register stage, flattening. Two runs
   still gain from them.
-* **`counter64`** (the RTL test, built with `jtag off`): 69 macrocells at 100 MHz for the
-  scan's 67. At a price of 0.02 for wide cuts the mapper takes three groups and 67 macrocells
-  route without `jtag off`; with it only the cover of 0.05 (five groups) routes. Both prices
-  are queued after a routing failure.
+* ~~**`counter64`** (the RTL test, built with `jtag off`): 69 macrocells at 100 MHz for the
+  scan's 67~~: 65 at 100 MHz on the ATF1508AS-TQFP100 since 2026-12-03 (outputs where their
+  feedbacks route, F11.9; journal).
 * **Forms as choices** (F11.3a) lose to separate candidates: a merged netlist would need the
   foldback adders' structure priced as a whole.
 * **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
@@ -377,6 +398,9 @@ Each with what else was on the table.
   read back through the pins; `cnt24` on the ATF1504AS: a feedback through a pad). Output
   pins chosen by their inputs (F11.9) gave one run a macrocell (`timer16` on the ATF1504AS).
   What is left is placement's: which feedback the interconnect can route, a pad otherwise.
+  2026-12-03: the slow fit's outputs moved where their feedbacks route (F11.9) gave
+  `counter64` on the ATF1508AS-TQFP100 65 macrocells at 100 MHz (was 69); `cnt24` on the
+  ATF1504AS stays at 66.7 MHz (its blocks read more than three-of-forty can route).
   Not the router's: an assignment with the most feedbacks (`pathfinding::kuhn_munkres` where
   the feedbacks do not all fit a block's multiplexers) changed 8 fuse maps and no result
   (2026-12-03); `cnt24` on the ATF1504AS keeps its critical paths through pads (and the

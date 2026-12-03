@@ -359,6 +359,9 @@ struct Strategy {
     /// Output pins chosen by the blocks' inputs: outputs that read the same signals together
     /// ([`cluster_pins`]).
     cluster: bool,
+    /// The pins of a fit slower than mapped, its outputs moved to macrocells whose feedbacks
+    /// the blocks route (`fit::routable_pins`; the pins are kept beside the queue).
+    repin: bool,
     /// Shuffle the cell order (0 = the order's own).
     seed: u64,
     /// Input registers packed into their pins' macrocells (`Options::pack_input_registers`):
@@ -531,6 +534,7 @@ fn search_in_order(
         flat: 0,
         spread: false,
         cluster: false,
+        repin: false,
         seed: 0,
         pack_inputs: opts.pack_input_registers,
         rescue: false,
@@ -592,6 +596,9 @@ fn search_in_order(
     let mut points: Vec<Point> = vec![];
     let mut best_st: Option<Strategy> = None;
     let mut tried: Vec<Strategy> = vec![];
+    // the pins of the `repin` strategies, by the strategy without its refinements
+    let mut repin_pins: Vec<(Strategy, std::collections::BTreeMap<String, u16>)> = vec![];
+    let repin_key = |s: Strategy| Strategy { retime: false, flat: 0, ..s };
     let mut best: Option<(usize, FitResult, Option<String>, String)> = None;
     let mut first_err = None;
     let mut tt2 = None;
@@ -623,6 +630,7 @@ fn search_in_order(
             mp,
             spread,
             cluster,
+            repin: _,
             seed,
             pack_inputs,
             rescue,
@@ -828,7 +836,11 @@ fn search_in_order(
         }
         // strategies run one after the other: fitting them side by side was measured to win
         // nothing (each thread starts with cold memos; 29-design benchmark, 2026-11-27)
-        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect } = run(st, si, None)?;
+        let pins = st.repin.then(|| repin_pins.iter().find(|(k, _)| *k == repin_key(st)).map(|x| &x.1)).flatten();
+        if st.repin && pins.is_none() {
+            continue;
+        }
+        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect } = run(st, si, pins)?;
         let trace_line = |result: String| {
             if tracing() {
                 let ([prep, tt2, late, key, fit], hit, net) = trace;
@@ -856,7 +868,7 @@ fn search_in_order(
                     eprintln!("strategy {si}: fits, {used} macrocells, fmax {f:.1} MHz ({st:?})");
                 }
                 let desc = format!(
-                    "strategy {si} ({}, {}{}{}{}{}{}{}): {}",
+                    "strategy {si} ({}, {}{}{}{}{}{}{}{}): {}",
                     if st.cut_lambda < 10 { "helpers cheap" } else { "helpers at cost" },
                     if st.fold_price > 0 {
                         format!("foldbacks at {:.2}", st.fold_price as f64 / 100.0)
@@ -866,6 +878,7 @@ fn search_in_order(
                     if st.max_in > 0 { format!(", cuts of {}", st.max_in) } else { String::new() },
                     if spread { ", outputs spread" } else { "" },
                     if st.cluster { ", outputs by their inputs" } else { "" },
+                    if st.repin { ", outputs where their feedbacks route" } else { "" },
                     if seed > 0 { format!(", cell order {seed}") } else { String::new() },
                     ["", ", names' order", ", reversed order"][order as usize],
                     if st.pack_inputs || !packable { "" } else { ", input registers unpacked" },
@@ -890,13 +903,24 @@ fn search_in_order(
                 // through its pad where the block has no route for its feedback, F8.5).
                 // Other placements of the same netlist, if at the mapped delay it would be
                 // the best fit: outputs spread, another cell order, both
-                if let Some(e) = expect.filter(|e| m.delay_ns > e + 0.5 && !st.spread && st.seed == 0 && !st.retime && st.flat == 0) {
+                if let Some(e) =
+                    expect.filter(|e| m.delay_ns > e + 0.5 && !st.spread && st.seed == 0 && !st.retime && st.flat == 0 && !st.repin)
+                {
                     let hoped = fit_key(so.targets.goal, m.rank.0, -m.rank.1, m.macrocells, e);
                     // (at most `PLACEMENT_RETRIES` times per order: on random logic the mapper's
                     // delays are often short of the fit's, and every such fit asked for three
                     // more: 315 of a routing-stress design's 884 strategy runs, 2026-12-03)
                     if hoped > m.rank && best_key.is_none_or(|b| hoped > b) && placement_retries < PLACEMENT_RETRIES {
                         placement_retries += 1;
+                        // first the same pins with the outputs moved within their blocks to
+                        // macrocells whose feedbacks the blocks' multiplexers take
+                        let v = Strategy { repin: true, ..st };
+                        if !tried.contains(&v) && !queue.contains(&v) {
+                            if let Some(p) = crate::fit::routable_pins(d, &r, &taken_pins(d, dev, opts)) {
+                                repin_pins.push((repin_key(v), p));
+                                queue.push_front(v);
+                            }
+                        }
                         for v in [
                             Strategy { spread: true, seed: 1, ..st },
                             Strategy { seed: 1, ..st },
@@ -931,7 +955,8 @@ fn search_in_order(
                 // variant is a mapping and up to three fits more, and a routing-stress design
                 // fails routing in most of its strategies: 1461 strategy runs for one build when
                 // every failure queued them, 2026-12-03)
-                let first = st.map == 1 && st.seed == 0 && !st.spread && !st.cluster && !st.rescue && !st.retime && st.flat == 0;
+                let first =
+                    st.map == 1 && st.seed == 0 && !st.spread && !st.cluster && !st.repin && !st.rescue && !st.retime && st.flat == 0;
                 if first && matches!(e.kind(), crate::fit::FitErrorKind::Routing | crate::fit::FitErrorKind::Netlist) {
                     // first a price for wide cuts (cells that share structure, such as the
                     // block-sized groups of the choices, become cheaper than cells that each
@@ -1082,9 +1107,10 @@ fn shuffle<T>(v: &mut [T], seed: u64) {
 /// while they lower the inputs over 40 summed over the blocks, then the largest block's. The
 /// fitter's own placement puts outputs on pins in order and its partitioner moves only buried
 /// cells: a design that is all outputs (a counter) ended with one block reading 60 signals.
-fn cluster_pins(d: &mut Design, dev: &atf15xx_arch::Device, opts: &Options) {
-    use std::collections::{BTreeMap, BTreeSet};
-    let mut taken: BTreeSet<u16> = d.inputs.values().flatten().copied().collect();
+/// The pins the design or the options give away: the user's pins, the JTAG pins (JTAG on),
+/// the power-down pins in use.
+fn taken_pins(d: &Design, dev: &atf15xx_arch::Device, opts: &Options) -> std::collections::BTreeSet<u16> {
+    let mut taken: std::collections::BTreeSet<u16> = d.inputs.values().flatten().copied().collect();
     taken.extend(d.cells.iter().filter_map(|c| c.pin));
     if opts.jtag {
         taken.extend([dev.jtag.tdi, dev.jtag.tms, dev.jtag.tck, dev.jtag.tdo]);
@@ -1095,6 +1121,12 @@ fn cluster_pins(d: &mut Design, dev: &atf15xx_arch::Device, opts: &Options) {
     if opts.pd2 {
         taken.insert(dev.pd2);
     }
+    taken
+}
+
+fn cluster_pins(d: &mut Design, dev: &atf15xx_arch::Device, opts: &Options) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let taken: BTreeSet<u16> = taken_pins(d, dev, opts);
     let nblk = dev.family.macrocells() / 16;
     let block_of = |p: u16| dev.io_pins().find(|&(q, _)| q == p).map(|(_, m)| (m as usize - 1) / 16);
     let mut free: Vec<Vec<u16>> = vec![vec![]; nblk];

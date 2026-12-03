@@ -302,9 +302,26 @@ between the two; the scan is gone.)
 
 **A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
 If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
-far, the same netlist is fitted with other placements: outputs spread over the blocks, another
-cell order, both, outputs chosen by their inputs. (What makes such a fit slow is placement's: a register read through its pad
-where the block's interconnect has no route for its feedback, F8.5.)
+far, the same netlist is fitted with other placements: first the slow fit's own pins with its
+floating outputs moved where their feedbacks route (below), then outputs spread over the
+blocks, another cell order, both, outputs chosen by their inputs. (What makes such a fit slow
+is placement's: a register read through its pad where the block's interconnect has no route
+for its feedback, F8.5.)
+
+**Outputs where their feedbacks route** (`fit::routable_pins`). Every block's 40
+multiplexers reach each macrocell's feedback through a few of them (5 of 40 on the ATF1508AS,
+3 on the ATF1504AS, the same for every macrocell), so whether a block's inputs all route as
+feedbacks depends on which macrocells hold the signals it reads, taken together. From the slow
+fit: what each block reads (its UIM routing) and where each cell is. A floating output (no
+pin from the user) may move to another pin of its own block, a free one or swapping with
+another floating output, so every block reads the same signals from other macrocells. The
+cost of a block: 1 for each feedback of an always-enabled output that a maximum matching
+(after every input without a choice) leaves to its pin, 1000 for each input that cannot be
+routed at all. Each output in name order moves to the macrocell of its block that lowers the
+sum over the blocks most (the lowest macrocell of equal ones), until a pass moves nothing
+(at most 8 passes). If the sum fell, the netlist is fitted with every floating output on its
+new pin and every floating input on the pin the slow fit gave it; the strategy is named
+"outputs where their feedbacks route", and the best strategy's refinements keep those pins.
 
 Test hooks:
 

@@ -35,7 +35,7 @@ mod pts;
 mod uim;
 pub use self::bound::{block_problem, BlockItem, BlockProblem};
 pub(crate) use self::pts::factor_with_foldback;
-pub use self::uim::{route_block, route_block_alt};
+pub use self::uim::{routable_pins, route_block, route_block_alt};
 use self::{encode::*, fold::*, nets::*, partition::*, place::*, positions::*, pts::*, uim::*};
 
 /// A per-signal option: off, on for everything, or on for the listed names.

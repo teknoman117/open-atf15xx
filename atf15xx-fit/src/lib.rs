@@ -24,4 +24,4 @@ pub mod retime;
 pub mod search;
 pub mod tt2out;
 
-pub use fit::{fit, fit_design, FitError, FitResult, Options, Place, Preassign, Select};
+pub use fit::{fit, fit_design, routable_pins, FitError, FitResult, Options, Place, Preassign, Select};
