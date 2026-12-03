@@ -14,7 +14,7 @@ S=.scratch/silicon; mkdir -p $S
 cargo build --release -q || exit 2          # fit, svf, jtag-guard (program.sh), atf15xx-sim
 cargo build -q -p atf15xx-tool || exit 2    # the bench scripts' sample / seq (target/debug)
 # Verilog designs through the Yosys flow (vblink timing-driven: it runs from the 66.6 MHz GCLK1)
-for n in vblink vcount vcnt40 vxor voe1 vacc8; do
+for n in vblink vcount vcnt40 vxor voe1 vacc8 vce3; do
   extra=(); [ $n = vblink ] && extra=(--fmax 66.6)
   target/release/atf15xx-tool build tests/rtl/$n.v --top $n \
     -d ATF1508AS-PLCC84 "${extra[@]}" -o $S/$n --timestamp X > $S/$n.log 2>&1 \
@@ -48,7 +48,7 @@ done
 pass=0; fail=0
 note() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 # every image proven against its source before it is programmed
-for n in vblink vcount vcnt40 vxor voe1 vacc8 vacc8x vaccr inreg_cascade fold3 fold4 txor oept5 chain chainx; do
+for n in vblink vcount vcnt40 vxor voe1 vacc8 vce3 vacc8x vaccr inreg_cascade fold3 fold4 txor oept5 chain chainx; do
   f=$n; [ $n = vacc8x ] && f=vacc8; [ $n = chainx ] && f=chain
   case $n in inreg_cascade|fold3|fold4|txor|oept5|chain|chainx) src=(--tt2 tools/silicon/designs/$f.tt2);;
                                                          *) src=(--verilog tests/rtl/$f.v --top $f);; esac
@@ -93,6 +93,7 @@ run "lender in a chain, product on the combinatorial feedback" python3 $B/exp_ch
 k=$(has $S/chainx/chain.jed 'receives XorB=0 Pt2Mux=1')
 [ "$k" -ge 1 ]; note $? "chainx: an XOR cell that receives a cascade ($k)"
 run "XOR cell receiving a cascade" python3 $B/exp_chain.py chainx
+run "clock enable on the third global clock" python3 $B/exp_vce3.py
 run "OE1 global output enable" python3 $B/exp_oe1.py
 run "output enable from PT5 (4 fuse settings)" python3 $B/exp_oept5.py
 run "input register + cascade helper" python3 $B/exp_inreg_cascade.py

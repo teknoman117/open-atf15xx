@@ -58,6 +58,7 @@ clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=0 pt4=0	bench	vcount/vcount.jed
 clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=0	bench	vblink/vblink.jed
 clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=1	vendor	3530 macrocells
 clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=1	vendor	228 macrocells
+clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=1 Gclk0=0 pt4=1	bench	vce3/vce3.jed
 clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=1	vendor	2202 macrocells
 clk	Storage=1 Pt4Mux=1 Pt4Func=1 Gclk1=0 Gclk0=0 pt4=1	vendor	135 macrocells
 arap	Storage=0 reset_pt3=0 reset_gclr=0 preset_pt5=0	vendor	255 macrocells

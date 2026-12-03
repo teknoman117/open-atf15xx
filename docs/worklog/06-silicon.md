@@ -112,6 +112,19 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-03** (branch `fitter-next`; the mapper's proofs in the dev image, worklog 10) —
+  **A clock enable on the third global clock.** One more fit stopped by the audit:
+  `vblink_slow` with a register enabled through its clock-enable product term and clocked
+  from GCLK3 (P81). The vendor corpus has that enable with the other two clock codes only.
+  New bench design `tests/rtl/vce3.v` (q loads d·g when e1·e2; the enable is the cheapest
+  mode by construction), proven, programmed, 300 random steps: 68 loads, 232 holds, none
+  wrong. The register only loads or holds, so the bench clock line's double edges cannot
+  disturb the check.
+  ```
+  target/release/atf15xx-tool build tests/rtl/vce3.v --top vce3 -d ATF1508AS-PLCC84 -o .scratch/silicon/vce3
+  python3 tools/silicon/bench/exp_vce3.py
+  ```
+
 * **2026-12-03** (branch `fitter-next`; the mapper's first proofs, worklog 10) — **A lender in
   the middle of a chain, two more settings.** Four fits of the mapper (`timer16`, `alu8`) were
   proven but stopped by the audit of macrocell settings (F2.9a): a lender cell with cascade in
