@@ -1401,3 +1401,32 @@ and six worse. And an assignment of the multiplexers that routes the most regist
 (a textbook weighted matching) changed eight fuse maps and no result: the run it was aimed at
 has its critical paths through pads whatever the assignment, and the vendor cannot fit that run
 at all. Each is now a paragraph in a log instead of a question.
+
+**Three more, the same afternoon.** The last run still worse than the old scan was a 64-bit
+counter on the 100-pin package: 69 macrocells where the scan had found 67. Its trace showed a
+65-cell netlist that the mapper expected at 10 ns and the fitter delivered at 15: a dozen
+register feedbacks came in through their pins because the blocks' multiplexers had no room for
+them. The same netlist on the 84-pin package fitted at 10 ns, and pinned by hand to the
+macrocells it had used there, so did the 100-pin one. Nothing is special about those
+macrocells (each feedback reaches a block through five of its forty multiplexers, whichever it
+is); what matters is how one block's set of feedbacks collides. So a slow fit now gets a second
+placement: its floating outputs moved inside their blocks, by a matching, to wherever the most
+feedbacks route. 65 macrocells at 100 MHz, below the scan, and nothing else moved.
+
+A bus design was being reported at 43.5 MHz for a mapping of 10 ns. Its worst path ran from a
+register out onto the bus and back into the same register, which would need the register to
+drive the bus and load from it in the same cycle. The design never does that, and a decision
+diagram can say so. The timing analysis now asks that question for every register that reads
+a driven pin, and leaves out only what it can prove never happens: 100 MHz. The vendor's
+counter from the morning, which really does read its own pin while driving it, keeps its
+15 ns.
+
+Then the delay the analysis adds for reading a pin back: two ring oscillators on the chip, one
+looping through a macrocell's feedback and one through its own pin, each divided by 8192 so
+the Arduino can count it. The first calibration said the bench's 66.6 MHz oscillator ran at
+69.3. It doesn't: the Arduino's one-second window is a busy loop that its own counting
+interrupts stretch, about 9 µs per edge, which every earlier count at a few kHz had also
+carried, unnoticed, since a blink at 33 Hz barely feels it. Two taps of one divider give the
+stretch and the oscillator together. Corrected, the pin costs nothing on an unloaded pin
+(−0.03 ns at slow slew, −0.6 ns at fast), where the model adds the datasheet's 5 and 1 ns for
+a loaded one. The model keeps its bound; the bench knows its own error now.
