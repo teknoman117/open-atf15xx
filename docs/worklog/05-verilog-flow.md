@@ -1081,7 +1081,12 @@ is green.
   full scan. Failures for lack of a macrocell or of a foldback host no longer repeat attempts
   that cannot differ (log 02: failed fits −28 %). Left: a routing failure costs 0.9 s on the
   largest designs (the UIM repairs, up to 96 per fit); a failure for a chain too long still
-  0.27 s, although no placement can change it (where the time goes is not traced); the
+  0.27 s, although no placement can change it. Traced 2026-12-02: the time is not placement
+  but the costing of the over-long cells themselves, the complement and the XOR split search
+  of covers of a hundred and more products (most of them the vendor-style collapse's, tried
+  first on dense designs); checking those cells before all others changed nothing (0.70 →
+  0.65 s on the worst), so it was not kept. A cheap lower bound on what a cover needs in
+  either polarity would be the fix; the
   `rnd*` designs spend their scan on strategies that all end in the first fit's result or
   fail.
 
