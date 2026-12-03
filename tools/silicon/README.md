@@ -35,7 +35,7 @@ XOR, spec F2.8 row 6a; a lender's register), an accumulator as the fitter builds
 lookahead adder over foldbacks (`exp_vacc8.py` on two builds of `vacc8`, spec F9.15),
 foldbacks hosted on fast input registers (`exp_vaccr.py`), a cascade chain through an input
 register and a lender and into an XOR cell (`exp_chain.py` on two fits of `chain.tt2`, and
-with the lender patched to two more settings), the
+with the lender patched to three more settings), the
 output enable from PT5 under its four fuse settings (`exp_oept5.py`), OE1 as
 a global output
 enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),

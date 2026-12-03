@@ -22,7 +22,7 @@ xor	XorB=0 Pt2Mux=1 CasMux=0 Invert=1 sum=1 pt2=1 x_to=comb	bench	chainx/chain.j
 xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=0 sum=1 pt2=1 x_to=D	bench	chain/chain.jed
 xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=0 sum=1 pt2=1 x_to=comb	bench	chain/chain_comb.jed
 xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=D	bench	chain/chain_inv.jed
-xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=comb	bench	lender/lender.jed
+xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=comb	bench	chain/chain_ncomb.jed
 xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=D	bench	vblink/vblink.jed
 xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=Dcomb	vendor	530 macrocells
 xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/txor.jed
@@ -110,6 +110,7 @@ cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=D Invert=1 fold=0 cas_in=1	be
 cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=0	bench	lender/lender.jed
 cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=1	bench	chain/chain_comb.jed
 cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=1 fold=0 cas_in=0	bench	lender/lender.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=1 fold=0 cas_in=1	bench	chain/chain_ncomb.jed
 cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	bench	txor/v110.jed
 cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v111.jed
 casin	beside a foldback host with CasMux = 1 and an empty sum; own_sum=0	vendor	40 macrocells

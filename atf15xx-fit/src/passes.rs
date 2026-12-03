@@ -147,6 +147,7 @@ pub fn map_points(
     arch: &crate::map::arch::PlaArch,
     enables: bool,
     toggles: bool,
+    retime: bool,
     mp: usize,
     lambda: u8,
     folds: bool,
@@ -167,6 +168,7 @@ pub fn map_points(
     let mut o = crate::map::MapOptions::for_arch(arch);
     o.max_terms = mp;
     o.toggles = toggles;
+    o.retime = retime;
     o.keep = keep.to_vec();
     // (test hooks: the cuts kept per node, the leaves a cut may have)
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
@@ -189,10 +191,38 @@ pub fn map_points(
         .map(|k| {
             let r = m.map(fastest + k as f64 * m.level(), &prices);
             let delay = r.delay;
+            // (a test hook: the mapped netlist against the mapper's input by simulation, as it
+            // comes and with its hinted nodes made foldbacks)
+            if std::env::var_os("ATF15XX_MAP_CHECK").is_some() {
+                let mut folded = r.design.clone();
+                for n in r.design.fold_hints.clone() {
+                    folded.node_to_foldback(&n);
+                }
+                for (what, x) in [("mapped", &r.design), ("mapped, foldbacks made", &folded)] {
+                    if let Some(diff) = crate::map::check::first_difference(&d, x, 400, 5) {
+                        eprintln!("MAP CHECK (helper {lambda}, foldbacks {folds}, point {k}, {what}): {diff}");
+                        // the output's cell in both netlists, and the nodes it reads
+                        if let Some(name) = diff.split("output ").nth(1).and_then(|s| s.split(' ').next()) {
+                            for (side, n) in [("in", &d), ("out", x)] {
+                                let Some(c) = n.cell(name) else { continue };
+                                eprintln!("  {side}: {name} {:?} low {} = {}", c.storage, c.active_low, c.data);
+                                for s in c.data.signals() {
+                                    if let Some(r) = n.cell(s.name()).filter(|r| r.storage == crate::netlist::Storage::Comb) {
+                                        eprintln!("  {side}:   {} low {} = {}", r.name, r.active_low, r.data);
+                                    }
+                                    if let crate::logic::Signal::Fold(key) = &s {
+                                        eprintln!("  {side}:   fold {key} = !({:?})", n.folds.get(key));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             let mut log = log.clone();
             log.push(format!(
-                "mapped for {:.0} ns: {} cells, {} helpers, {} foldbacks, {} factored sums, {} T flip-flops, {} clock enables, {} nodes absorbed",
-                r.delay, r.cells, r.helpers, r.folds, r.factored, r.toggles, r.enables, r.absorbed
+                "mapped for {:.0} ns: {} cells, {} helpers, {} foldbacks, {} factored sums, {} T flip-flops, {} clock enables, {} nodes retimed, {} registers dropped, {} nodes absorbed",
+                r.delay, r.cells, r.helpers, r.folds, r.factored, r.toggles, r.enables, r.retimed, r.dropped, r.absorbed
             ));
             let mut d = r.design;
             opt::recover_latch_resets(&mut d);

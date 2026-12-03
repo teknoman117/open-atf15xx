@@ -25,7 +25,14 @@ fn comb(name: &str, data: Sop) -> Cell {
     c.data = data;
     c
 }
+/// A registered output.
 fn reg(name: &str, data: Sop) -> Cell {
+    let mut c = buried(name, data);
+    c.is_output = true;
+    c
+}
+/// A register that no pin shows.
+fn buried(name: &str, data: Sop) -> Cell {
     let mut c = comb(name, data);
     c.storage = Storage::Dff;
     c.clk = Some(sop(&[&[(pad("clk"), true)]]));
@@ -45,51 +52,23 @@ fn design(inputs: &[&str], cells: Vec<Cell>) -> Design {
     d
 }
 
-/// The value of every cell of `d` (a register's: its next state) under an assignment of the
-/// pads and the registers' outputs.
-fn evaluate(d: &Design, env: &BTreeMap<Signal, bool>) -> BTreeMap<String, bool> {
-    fn lit(d: &Design, s: &Signal, env: &BTreeMap<Signal, bool>, memo: &mut BTreeMap<String, bool>) -> bool {
-        match s {
-            Signal::Fb(n, false) if d.cell(n).is_some_and(|c| c.storage == Storage::Comb) => value(d, n, env, memo),
-            // a foldback: the complement of its product
-            Signal::Fold(k) => !d.folds[k].iter().all(|(s, val)| lit(d, s, env, memo) == *val),
-            s => *env.get(s).unwrap_or_else(|| panic!("no value for {s}")),
-        }
+use super::check::evaluate;
+
+/// `mapped` behaves as `d`: from all registers at 0, under `n` random inputs in a row, every
+/// output of the two is the same in every cycle (registers may differ: a mapping retimes).
+fn assert_same_sequence(d: &Design, mapped: &Design, n: usize, what: &str) {
+    if let Some(diff) = super::check::first_difference(d, mapped, n, 13) {
+        panic!("{what}: {diff}");
     }
-    fn sum_of(d: &Design, f: &Sop, env: &BTreeMap<Signal, bool>, memo: &mut BTreeMap<String, bool>) -> bool {
-        let mut sum = false;
-        for p in &f.0 {
-            let mut all = true;
-            for (s, val) in p {
-                all &= lit(d, s, env, memo) == *val;
-            }
-            sum |= all;
-        }
-        sum
-    }
-    fn value(d: &Design, name: &str, env: &BTreeMap<Signal, bool>, memo: &mut BTreeMap<String, bool>) -> bool {
-        if let Some(v) = memo.get(name) {
-            return *v;
-        }
-        let c = d.cell(name).unwrap_or_else(|| panic!("cell {name} is read but not in the netlist"));
-        let mut v = sum_of(d, &c.data, env, memo) ^ c.active_low;
-        if c.storage == Storage::Tff {
-            v ^= env[&Signal::Fb(name.to_string(), true)];
-        }
-        if let Some(ce) = &c.ce {
-            if !sum_of(d, ce, env, memo) {
-                v = env[&Signal::Fb(name.to_string(), true)];
-            }
-        }
-        memo.insert(name.to_string(), v);
-        v
-    }
-    let mut memo = BTreeMap::new();
-    d.cells.iter().map(|c| (c.name.clone(), value(d, &c.name, env, &mut memo))).collect()
 }
 
-/// `mapped` computes what `d` does, in every cell the two share, under `n` random assignments.
+/// `mapped` computes what `d` does, in every cell the two share, under `n` random assignments
+/// (a mapping without retimed nodes), and behaves as `d` over a sequence of inputs.
 fn assert_same(d: &Design, mapped: &Design, n: usize, what: &str) {
+    assert_same_sequence(d, mapped, n, what);
+    if mapped.cells.iter().any(|c| c.storage != Storage::Comb && d.cell(&c.name).is_some_and(|o| o.storage == Storage::Comb)) {
+        return;
+    }
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
     let mut sigs: Vec<Signal> = d.inputs.keys().map(|n| pad(n)).collect();
     sigs.extend(d.cells.iter().filter(|c| c.storage != Storage::Comb).map(|c| q(&c.name)));
@@ -101,7 +80,7 @@ fn assert_same(d: &Design, mapped: &Design, n: usize, what: &str) {
             assert!(a[name] == *v || mapped.fold_hints.contains(name), "{what}: cell {name} differs in round {round}");
         }
     }
-    for c in d.cells.iter().filter(|c| c.is_output || c.storage != Storage::Comb) {
+    for c in d.cells.iter().filter(|c| c.is_output) {
         assert!(mapped.cell(&c.name).is_some(), "{what}: {} is gone", c.name);
     }
 }
@@ -182,8 +161,9 @@ fn counter_bits_become_toggles() {
     let r = Mapper::new(&d, &arch, &o).map(0.0, &Prices::PLAIN);
     assert_same(&d, &r.design, 200, "counter with clock enables");
     assert_eq!((r.cells, r.helpers, r.enables), (n, 0, n - 2));
+    // (and no retiming: carries as registers of their own next value are as fast as flat)
     let arch = PlaArch { xor_term: false, t_flip_flop: false, clock_enable: false, ..atf() };
-    let m = Mapper::new(&d, &arch, &MapOptions::for_arch(&arch));
+    let m = Mapper::new(&d, &arch, &MapOptions { retime: false, ..MapOptions::for_arch(&arch) });
     let fast = m.map(0.0, &Prices::PLAIN);
     assert_same(&d, &fast.design, 200, "counter of D flip-flops");
     assert_eq!(fast.toggles, 0);
@@ -277,7 +257,8 @@ fn a_delay_bound_trades_cells() {
         }
     }
     let arch = atf();
-    let m = Mapper::new(&d, &arch, &MapOptions::for_arch(&arch));
+    // (without retiming: n as a register of its own would be as fast as the flat cells)
+    let m = Mapper::new(&d, &arch, &MapOptions { retime: false, ..MapOptions::for_arch(&arch) });
     let fast = m.map(0.0, &Prices::PLAIN);
     let small = m.map(m.fastest_delay(&Prices::PLAIN) + m.level(), &Prices::PLAIN);
     assert_same(&d, &fast.design, 300, "fast");
@@ -425,6 +406,54 @@ fn an_inverted_product_is_a_foldback() {
     }
     assert!(made.cells.iter().all(|c| c.data.0.len() <= arch.cell_terms));
     assert_same_outputs(&d, &made, 300, "as foldbacks");
+}
+
+/// A node behind buried registers becomes a register in front of them where that is the
+/// smaller cover, and the registers nothing reads any more are left out: `n = ra0 & ra1 & ra2`,
+/// read by two registered outputs, is a register of the pins `a0 & a1 & a2`. Where the node is
+/// 1 with all registers at 0 (`m = !ra0 & !ra1 & !ra2`), the new register stores its
+/// complement.
+#[test]
+fn a_node_behind_registers_is_retimed() {
+    let mut cells = vec![];
+    for n in ["a0", "a1", "a2", "b0", "b1"] {
+        cells.push(buried(&format!("r{n}"), sop(&[&[(pad(n), true)]])));
+    }
+    cells.push(comb("n", sop(&[&[(q("ra0"), true), (q("ra1"), true), (q("ra2"), true)]])));
+    cells.push(comb("m", sop(&[&[(q("ra0"), false), (q("ra1"), false), (q("ra2"), false)]])));
+    cells.push(reg("o1", sop(&[&[(node("n"), true), (q("rb0"), true)], &[(node("m"), true), (q("rb1"), true)]])));
+    cells.push(reg("o2", sop(&[&[(node("n"), true), (q("rb1"), false)], &[(node("m"), true), (q("rb0"), false)]])));
+    let d = design(&["a0", "a1", "a2", "b0", "b1"], cells);
+    let arch = atf();
+    let m = Mapper::new(&d, &arch, &MapOptions::for_arch(&arch));
+    let r = m.map(0.0, &Prices::PLAIN);
+    assert_same_sequence(&d, &r.design, 500, "retimed");
+    // o1, o2, rb0, rb1, and n and m as registers; ra0, ra1 and ra2 gone
+    assert_eq!((r.cells, r.retimed, r.dropped), (6, 2, 3));
+    let n = r.design.cell("n").unwrap();
+    assert_eq!((n.storage, n.data.0.len(), n.active_low), (Storage::Dff, 1, false));
+    assert_eq!(n.data.signals(), vec![pad("a0"), pad("a1"), pad("a2")]);
+    // m is 1 at reset: its register stores !m, and the readers read it inverted
+    assert_eq!(r.design.cell("m").unwrap().storage, Storage::Dff);
+    assert!(r.design.cell("o1").unwrap().data.0.iter().any(|p| p.contains(&(q("m"), false))));
+    assert!(r.design.cell("ra0").is_none() && r.design.cell("rb0").is_some());
+    // without retiming everything stays: seven cells
+    let o = MapOptions { retime: false, ..MapOptions::for_arch(&arch) };
+    let r = Mapper::new(&d, &arch, &o).map(0.0, &Prices::PLAIN);
+    assert_same(&d, &r.design, 300, "not retimed");
+    assert_eq!((r.cells, r.retimed, r.dropped), (7, 0, 0));
+    // and where retiming saves nothing it is not done: with two registers behind n and m,
+    // six cells either way, the design's registers stay
+    let mut same = d.clone();
+    same.cells.retain(|c| c.name != "ra2");
+    for c in same.cells.iter_mut() {
+        c.data.0.iter_mut().for_each(|p| p.retain(|(s, _)| *s != q("ra2")));
+    }
+    same.inputs.remove("a2");
+    same.input_order.retain(|n| n != "a2");
+    let r = Mapper::new(&same, &arch, &MapOptions::for_arch(&arch)).map(0.0, &Prices::PLAIN);
+    assert_same(&same, &r.design, 300, "no gain");
+    assert_eq!((r.cells, r.retimed, r.dropped), (6, 0, 0));
 }
 
 /// A latch built of gates (a combinatorial loop) is mapped around: the node that closes the

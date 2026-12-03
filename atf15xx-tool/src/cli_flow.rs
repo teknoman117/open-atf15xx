@@ -80,6 +80,10 @@ pub struct Common {
     /// Do not convert counters to toggle flip-flops
     #[arg(long)]
     no_toggles: bool,
+    /// Do not retime: no logic moved in front of registers, every register of the design kept
+    /// (retiming saves macrocells and logic levels, and lengthens the input setup time)
+    #[arg(long)]
+    no_retime: bool,
     /// Also write a .tt2 (for the vendor fitter / our fit150x binaries, as an oracle)
     #[arg(long)]
     emit_tt2: bool,
@@ -138,6 +142,7 @@ fn options(c: &Common) -> Result<FlowOptions, String> {
         max_products_given: c.max_products != 10,
         fit_time: c.fit_time,
         toggles: !c.no_toggles,
+        retime: !c.no_retime,
         emit_tt2: c.emit_tt2,
         svf: !c.no_svf,
         svf_rev_c: c.svf_rev_c,

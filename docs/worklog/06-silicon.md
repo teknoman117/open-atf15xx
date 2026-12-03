@@ -137,6 +137,8 @@ signals ≤ ~20 kHz (user note).
   python3 tools/silicon/bench/exp_chain.py chain inv
   python3 tools/silicon/bench/exp_chain.py chain comb
   ```
+  * A third setting the same day, from the next run of the mapper's proofs (`timer16` on the
+    ATF1504AS): the product inverted on the combinatorial feedback (`chain ncomb`), 61/61.
   * Two wrong starts. Variants of the design (`s` declared active low; `s` combinational)
     did not give the settings: the `.tt2` path fitted the first without `Invert` and
     collapsed the second into Y. Patching the image does.

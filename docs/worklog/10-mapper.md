@@ -63,7 +63,12 @@ Every one of the 483 fits is proven against its Verilog. The suite's only failur
 audit of macrocell settings (4, 1 and 3 runs): three settings the scan's fits never had, all
 three since run on the chip (log 06).
 
-Unit tests (`cargo test --release -p atf15xx-fit --lib map`, 13): truth tables and covers
+With retiming (F11.5a), host tools, area goal, against the scan: 161 = 161 fits, macrocells
+4545 → 3799, fmax geo-mean 70.2 → 77.4 MHz; by the area cost 77 runs better, 84 the same, 2
+worse; cost ratio 0.739. The mapper's self-check (`ATF15XX_MAP_CHECK=1`) over all 164 runs
+under the three goals: no difference.
+
+Unit tests (`cargo test --release -p atf15xx-fit --lib map`, 14): truth tables and covers
 against each other; a counter of gates becomes T flip-flops of one term (and, per
 architecture, D flip-flops with the XOR term or with a clock enable); a delay bound trades
 cells; a hold becomes a clock enable; foldbacks take the place of helpers and convert
@@ -179,6 +184,27 @@ Each with what else was on the table.
   * **Tried, no effect**: helpers nearly free (price 0.1) where input registers can host
     them: the compares do not change. **Tried, mixed**: 16 cuts a node instead of 10: `cmp24`
     3 macrocells smaller, six small compares one larger, 9 s more; left at 10.
+  * **Retiming as a way to build a node** (spec F11.5a), and buried registers that nothing
+    reads left out. The first measurement was a surprise in size: host, area goal, 4545 →
+    3826 macrocells over the 163 runs, fmax geo-mean 70.2 → 78.1 MHz. The test designs with
+    registered inputs (`cmp*`, `mux*`, `par*`) lose those registers: `cmp16` 42 → 18
+    macrocells, `mux32` 41 → 9, `par32` 41 → 11, all at their old fmax or better, each proven
+    against its Verilog. What it costs is the input setup time (the pins are sampled a logic
+    level later), so there is `--no-retime`, which keeps every register.
+  * **Retiming only where it pays.** Ten runs came out a macrocell larger: a node as a
+    register of its own is the fastest way, and the area recovery did not always undo it where
+    the registers it reads stay anyway. `Mapper::map` now also covers without retimed nodes
+    and keeps that cover if it meets the same bound with no more area.
+  * **A wrong netlist, found by the proofs** (dev image, density goal: `nco12` on both parts,
+    FAIL with a 6-step counterexample). Found in three steps: a hook that switches modes and
+    styles off (`ATF15XX_MAP_OFF`): the failure needs foldback nodes of the turned kind and
+    factored sums together; a self-check that simulates the mapped netlist against the
+    mapper's input (`ATF15XX_MAP_CHECK`, `map/check.rs`): the mapper's own output is wrong,
+    first in register `phase7`; its cell printed side by side: a foldback of its factored
+    sum reads a turned node with the wrong polarity. Cause: the pass that rewrites the
+    netlist's foldbacks for turned nodes also rewrote the foldbacks the factored sums had
+    just brought, whose literals were already turned. One line moved. The bug was in the
+    commit before (behind the test hook: no default build had it).
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -188,15 +214,11 @@ Each with what else was on the table.
 
 * **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
   levels).
-* **The runs worse than the scan** (host, area goal: 5): `vcnt40` (100 → 55.6 MHz: the scan
-  retimes group carries; needs retiming as a style and covers of wide cuts that only come out
-  small minimised), `cmp16`, `cmp16_pinned`, `cmp22`, `cmp24` (one to three macrocells: one
-  node more that the retiming pass then makes a register). Under density also `cmpreg` and
-  `pwm3` by one macrocell (dev image, the earlier version).
+* **The runs worse than the scan** (host, area goal: 2): `vcnt40` (100 MHz now, with 48
+  macrocells for the scan's 42: eight retimed carries where the scan's two group nodes do)
+  and `alu8` on the ATF1504AS (64 for 59).
 * **Choices**: the adder and compare forms and the Yosys mappings as choice nodes of one
   netlist (F11.10).
-* **Retiming as a style** of a node (a register computing the node's next value), in place
-  of the late pass.
 * **Prices raised by failures**, and a placement variant when a fit is slower than mapped.
 * **Wide cuts**: a minimiser, or BDDs for their functions; the XOR-term mode.
 * **The scan's removal**: strategies, `cuts.rs`, the passes the mapper supersedes

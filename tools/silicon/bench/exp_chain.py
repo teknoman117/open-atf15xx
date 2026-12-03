@@ -7,16 +7,17 @@ registers (boundary-scan SAMPLE through `atf15xx-tool sample --map`), 60 random 
     target/release/atf15xx-tool fit tools/silicon/designs/chain.tt2 -d P1508C84 \\
         --set input_registers=on --set density=on -o .scratch/silicon/chain/chain
     target/release/atf15xx-tool svf -d ATF1508AS:pv:.scratch/silicon/chain/chain.jed -o .scratch/silicon/chain/chain.svf
-    python3 tools/silicon/bench/exp_chain.py [DIR [inv|comb]]
+    python3 tools/silicon/bench/exp_chain.py [DIR [inv|comb|ncomb]]
 DIR (default chain): the directory under .scratch/silicon with the image. tools/silicon/check.sh
 also fits the design with `--set xor_split=on` into chainx: Y then has a product term on its
 XOR and takes the rest of its sum from the lender's cascade (an XOR cell that receives a
 cascade).
-With `inv` or `comb` the lender's macrocell is patched first (two settings of a lender in the
-middle of a chain that the fitter's own fits of this design do not have; spec F2.9a):
+With `inv`, `comb` or `ncomb` the lender's macrocell is patched first (settings of a lender in
+the middle of a chain that the fitter's own fits of this design do not have; spec F2.9a):
 `inv` sets its Invert, so that the register takes the complement of its product
 (s <= !(a & d)); `comb` sets its feedback and output to the XOR's output, so that Y reads
-s = a & d combinationally. The patched image must have the setting (`atf15xx-sim combos`)."""
+s = a & d combinationally; `ncomb` both, so that Y reads !(a & d). The patched image must have
+the setting (`atf15xx-sim combos`)."""
 import json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bench import Bench
@@ -29,7 +30,8 @@ variant = sys.argv[2] if len(sys.argv) > 2 else ''
 image = o
 if variant:
     mc = next(c['mc'] for c in json.load(open(o + '.map.json'))['cells'] if c['name'] == 's')
-    sets, want = {'inv': (['Invert=1'], 'x_to=D Invert=1'), 'comb': (['FbMux=1', 'OMux=1'], 'x_to=comb Invert=0')}[variant]
+    sets, want = {'inv': (['Invert=1'], 'x_to=D Invert=1'), 'comb': (['FbMux=1', 'OMux=1'], 'x_to=comb Invert=0'),
+                  'ncomb': (['FbMux=1', 'OMux=1', 'Invert=1'], 'x_to=comb Invert=1')}[variant]
     image = o + '_' + variant
     cmd = [os.path.join(REL, 'atf15xx-sim'), 'mc', o + '.jed', '-d', 'P1508C84', '-o', image + '.jed']
     for x in sets: cmd += ['--set', 'MC%d.%s' % (mc, x)]
@@ -57,18 +59,18 @@ rr, ss = regs()                     # 0 after programming
 # (the sample of s is its macrocell's XOR output, the lender's product: equal to the register
 # after a clock with the inputs unchanged. With `inv` it is !(a & d) = 1 with the inputs low,
 # while the register is still 0: only r is compared before the first clock)
-if variant == 'inv': ss = 0
+if variant in ('inv', 'ncomb'): ss = 0
 n += 1; bad += (rr, ss) != (0, 0)
 for step in range(60):
     p_, d_, b_, a_ = (rnd.randint(0, 1) for _ in range(4))
     for line, v in ((P, p_), (D, d_), (B, b_), (A, a_)): b.mode(line, str(v))
-    # (comb: Y reads s = a & d as it is, whatever the register holds)
-    seen = lambda: a_ & d_ if variant == 'comb' else ss
+    # (comb, ncomb: Y reads s = a & d or its complement as it is, whatever the register holds)
+    seen = lambda: a_ & d_ if variant == 'comb' else 1 - (a_ & d_) if variant == 'ncomb' else ss
     y0 = b.read()[Y]; want0 = (a_ + b_ + d_ + rr + seen()) & 1
-    b.burst(1); rr, ss = p_, (1 - (a_ & d_)) if variant == 'inv' else a_ & d_
+    b.burst(1); rr, ss = p_, (1 - (a_ & d_)) if variant in ('inv', 'ncomb') else a_ & d_
     y1 = b.read()[Y]; want1 = (a_ + b_ + d_ + rr + seen()) & 1
     got = regs()
-    if variant == 'comb': got = (got[0], ss)
+    if variant in ('comb', 'ncomb'): got = (got[0], ss)
     ok = y0 == want0 and y1 == want1 and got == (rr, ss)
     n += 1; bad += not ok
     if not ok or step < 3:

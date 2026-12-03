@@ -63,6 +63,10 @@ pub struct SearchOptions {
     pub fit_time: Option<u64>,
     /// Toggle (T flip-flop) recovery.
     pub toggles: bool,
+    /// Retiming (spec F4.2b, F11.5): logic behind registers may be computed in front of them,
+    /// and registers nothing reads any more are left out. It lengthens the input setup time of
+    /// the pins those registers sampled.
+    pub retime: bool,
     /// Also render the netlist as `.tt2` (the first strategy's, or the chosen one's).
     pub emit_tt2: bool,
     /// Directory for the pre-fit `.tt2` and the vendor command line (with `emit_tt2`), written
@@ -653,8 +657,11 @@ fn search_in_order(
     // that large designs reach them within the fit time: state-only nodes retimed; with
     // block-sized groups for wide cells; and the longest paths flattened by one level and as
     // far as they go. The best strategy gets the same at the end (`refine`).
-    let refinements = |b: Strategy| {
-        [
+    let refinements = |b: Strategy| -> Vec<Strategy> {
+        if !so.retime {
+            return vec![];
+        }
+        vec![
             Strategy { retime: true, ..b },
             Strategy { retime: true, groups: true, ..b },
             Strategy { retime: true, flat: 1, ..b },
@@ -760,6 +767,7 @@ fn search_in_order(
                     &arch,
                     enables,
                     toggles,
+                    so.retime,
                     mp,
                     cut_lambda,
                     special_foldback,

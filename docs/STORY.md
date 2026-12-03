@@ -1269,3 +1269,75 @@ fitter has changed. A limit that is never reached on this machine is still a clo
 decision. So the clock went out altogether: the strategy queue is finite, it is fitted to its
 end, and a time limit exists only for someone who asks for one and accepts the warning. The
 whole suite, built twice, gave the same fuse map 489 times out of 489.
+
+## Chapter 35: Seven hundred fits for twenty-seven answers (2026-12-03)
+
+With the clock gone, every build ran its whole strategy queue, so for the first time the queue
+could be measured as it is. A trace of all 163 test builds: **759 strategy runs per build for
+27 distinct results**, and 60 % of the fitting time spent on fits that fail. One strategy gave
+more than half the builds their best fit. Three parts of the queue changed no build under any
+goal when left out, and went. That was the easy 15 %.
+
+The user's question about the rest was "are there better algorithms for representing this
+problem versus whatever the hell we're doing right now?" There are. What the queue did was
+sample a curve, macrocells against delay, by turning sixty knobs, because nothing in the
+pipeline had a model of delay and only one late pass had a model of the cell. The textbook
+form of the problem is technology mapping: choose which functions become cells, for a bound on
+the delay, with the cell's real cost. So: a mapper.
+
+**A cell that is not a look-up table.** Cut-based mappers bound a cut by its inputs. A
+macrocell reads forty signals and does not care; what it has little of is product terms, five,
+or thirty with five neighbours emptied into it. So a cut carries its function as two covers,
+the function's and its complement's, and costs what the cheaper one has in terms. Up to twelve
+inputs the cover comes from a truth table; beyond, from composing the covers below. Then the
+register: the same next-state function can be a D flip-flop's data, a T flip-flop's toggle
+function, the data behind a clock enable, or a sum with one input on the macrocell's XOR, and
+each has its own cover. The old pipeline had a pass per trick, each with its own heuristics,
+each a knob of the queue. In the mapper they are four numbers per cut, and the smallest wins.
+
+The first version passed its nine tests on the first run, which is suspicious, and one of the
+tests was wrong in an instructive way: it expected a counter of D flip-flops to need helper
+macrocells, and the mapper built every bit from two product terms, the bit's own output on the
+XOR and the carry on the sum. With the XOR switched off in the test it did it again, with a
+clock enable: `D = !Q`, enabled by the carry. The cell is better than its user's idea of it.
+
+**Parameters.** The user asked that the design not be an ATF15xx mapper: other families have
+no foldbacks, the XC9500XL takes single terms from both neighbours, with 18 macrocells and 54
+inputs a block. So the mapper reads a description (terms per cell, cells and inputs per block,
+how a cell gets more terms and from where, foldbacks or none, XOR, T, enable, delays), and its
+tests map random netlists for three of them, two of which nothing here can program.
+
+**What the fits said.** Sixteen strategies in place of hundreds, the same 161 designs fitted,
+and by the goal's own cost a third better and a tenth worse. The worse ones were the lessons:
+
+* The planner factored every sum that did not fit its cell with a foldback, which is 5 ns
+  where the mapper had counted a cascade's 0. The mapper now says which cells stay flat, and
+  factoring became a third way to build a cell, with its own price and its own delay.
+* A register that always toggles came out as a T flip-flop with no product term at all, whose
+  empty macrocell then lent its terms to a neighbour: correct by the model, proven by the
+  checker, and a macrocell setting that no vendor fit and no bench image had ever shown. The
+  audit of the last chapter stopped it. Three more such settings came up in the mapper's
+  fits, all lender cells in the middle of a cascade chain or an enable on the third clock
+  pin; each went onto the chip the same day, as a patched image or a twelve-line design, and
+  passed.
+* A compare of two registered words kept one node more than the old flow, which the late
+  retiming pass then turned into a register. So retiming moved into the mapper as a fourth
+  way to build a node: a register that computes the node's value a clock earlier.
+
+That last one changed the totals more than everything before it. A node retimed over a
+design's input registers reads the pins, and then nothing reads those registers. The mapper
+had been told that registers are sacred; told instead that a buried register exists only
+while something reads it, it took the 163 builds **from 4545 macrocells to 3800**, and the
+16-bit compare from 42 macrocells to 18, the 32-input multiplexer from 41 to 9, each proven
+against its Verilog from reset. It costs input setup time, which the build reports, and
+`--no-retime` keeps every register where the design put it.
+
+**And a wrong netlist.** One design in one goal failed its proof: a six-step counterexample
+on a 12-bit oscillator. The mapper has too many moving parts to find that by reading, so it
+got two instruments: a switch that turns single modes off (the failure needed two of them
+together: foldbacks of an inverted product, and factored sums) and a self-check that
+simulates the mapped netlist against the mapper's own input (the first wrong register:
+`phase7`). Printed side by side, one foldback read one node in the wrong polarity. A rewrite
+pass for inverted nodes ran over foldbacks that had just been written already inverted. One
+line. The proofs caught it before any default build could have it, which is what they are
+for; the instruments stay.

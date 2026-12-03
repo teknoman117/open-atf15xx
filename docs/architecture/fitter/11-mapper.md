@@ -105,13 +105,15 @@ of the cheapest mode count (the special functions' terms added):
 Combinatorial nodes have the data and XOR-term modes. The fitter finds a cell's XOR split
 itself (F4.6b); the mapper hands over the one it costed (`Design::xor_given`).
 
-## F11.5 Three ways to build a node, and what they cost
+## F11.5 Four ways to build a node, and what they cost
 
 | Style | What it is | Area | Delay through it |
 |---|---|---|---|
 | cell | the sum as it is; terms beyond `cell_terms` by expansion | `area(terms, helper)` | `route + array + expand_delay(terms)` |
 | factored cell | the sum factored by foldbacks down to the cell's terms, by the product-term planner's own factoring (F4.6a, `fit::factored`); also a sum of more terms than any cell has (up to the cap of F11.3), if factored it fits | `area(terms left, helper) + foldbacks × fold` | the cell's, plus `foldback` |
 | foldback | the node itself, where its value or its complement is one product (F4.6a: the vendor's `FOLD` nodes) | `fold` | `foldback` (its readers add `route + array`) |
+
+| retimed (F11.5a) | a register that computes the node's value a clock earlier | `area(terms, helper)` of its data | none behind it (a register's output); its data's arrival is an endpoint |
 
 `area(terms, w)`: 1 for the cell, plus `w` per cell that expansion takes (`Cells`) or `w/5` per
 term (`Terms`). `helper` and `fold` are **prices** (`map::Prices`): what a mapping pays, in
@@ -131,6 +133,37 @@ that the planner factors every sum that does not fit its cell, and a path the ma
 at a cascade's delay (`tPEXP`, 0 ns at −10) has a foldback's (`tSEXP`, 5 ns). A factored cell
 comes out of the mapper factored: its sum reads foldback signals, and their products are
 foldbacks of the netlist (`Design::folds`), so the planner finds a sum that fits.
+
+## F11.5a Retiming
+
+A combinatorial node `n = f(R)` that reads only registers `R` of one clock and one
+asynchronous reset can be a register itself: `n' <= f(D(R))`, with `D` the registers' data.
+After every clock `n' = f(R)`, so the readers of `n` read `n'` and lose a level
+(*the argument of F4.2b, whose pass this replaces for the mapper's netlists*). In the
+mapper it is a style like the others, chosen where it is the fastest or the smallest way:
+
+* **Retimed cuts** of a node (`Mapper::retimed_cuts`): for each of its cuts whose leaves are
+  all outputs of registers that can be retimed over (D flip-flops without clock enable or
+  preset, the same clock and reset), and for one cut of each of those registers' data, the
+  function `f ∘ D` over the data cuts' leaves, by the composition of F11.3. The data cuts'
+  leaves must be pins, registers or nodes that come before `n` in the order (no path from `n`
+  to its own retimed data). The four with the fewest terms are kept.
+* **Reset.** The device's registers power up at 0 and an asynchronous reset clears them. If
+  `f(0…0) = 1` the new register stores the complement, and every reader's literal turns
+  (the new register gets the clock and reset of the registers it reads the data of).
+* **Timing.** The register's output arrives like any register's; its data's arrival plus the
+  setup is an endpoint of its own (paths from registers; a data cut that reads pins makes a
+  setup path, as any register's does).
+* **Registers nothing reads.** With retiming on, a buried register (no pin, not kept, not read
+  by a special function) is in the cover only while a cell of the cover reads it. Logic
+  retimed over the input registers of a design leaves those registers unread, and they are
+  left out: the pins are then sampled by the retimed registers, one logic level later, and
+  the **input setup time grows** by that level. The build reports the setup time; a `tsu`
+  target bounds it (F8.7), and `--no-retime` (`SearchOptions::retime` off) keeps every
+  register of the design where it is.
+
+*Oracle-verified* as every netlist pass is: each fit is proven against its Verilog from reset
+(`tools/sim/equiv.py`; the RTL tests, worklog 10).
 
 ## F11.6 Delay
 
@@ -194,16 +227,26 @@ far, the same netlist is fitted with other placements: outputs spread over the b
 cell order, both. (What makes such a fit slow is placement's: a register read through its pad
 where the block's interconnect has no route for its feedback, F8.5.)
 
-Test hooks: `ATF15XX_MAP_TRACE=CELL[,CELL]` prints the cuts of nodes
-(`Mapper::describe`), `ATF15XX_MAP_CUTS` and `ATF15XX_MAP_INPUTS` set the cuts kept per node
-and the leaves a cut may have.
+Test hooks:
+
+* `ATF15XX_MAP_TRACE=CELL[,CELL]`: the cuts of nodes (`Mapper::describe`);
+* `ATF15XX_MAP_CUTS`, `ATF15XX_MAP_INPUTS`: the cuts kept per node, the leaves a cut may have;
+* `ATF15XX_MAP_OFF=toggle,enable,xor,fold,turned,nand,factored,retime`: modes and styles
+  taken out (which of them a result comes from);
+* `ATF15XX_MAP_CHECK=1`: every mapped netlist simulated against the mapper's input
+  (`map::check`: both from reset, the same random inputs, 400 cycles; the registers the two
+  share and every output compared in every cycle), as it comes and with its hinted nodes
+  made foldbacks; a difference is printed with the cell in both netlists. Not a proof: an
+  answer to "which pass broke it" in seconds.
 
 ## F11.10 Not yet
 
 * **Choices.** The front end's alternatives (ripple, lookahead, the foldback adders, F9.15;
   the Yosys mappings, F9.9) are separate candidate netlists, each mapped on its own. As choice
   nodes of one netlist the mapper would pick per word, or per bit.
-* **Retiming** is a late pass on the best strategy (F4.2b), not a way to build a node.
+* **Retiming over several register stages** in one step, and of nodes whose registers have
+  a clock enable or different resets, is not done (the late pass of F4.2b still runs on the
+  best strategy).
 * **Block-coupled limits.** `block_inputs` bounds a cut, not a block's cells together;
   `foldback.per_block` is not checked. Both are the fit's to refuse; the prices are fixed
   per strategy, not raised by the failure.
