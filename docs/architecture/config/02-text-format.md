@@ -55,7 +55,7 @@ inverted = <bool>
 [uim.<B>]                                                   (A, B, …)
 <m> = "<selector>"                                          (m ascending)
 
-[mc.<n>]  # block <B>, local <l>, pin <p> | buried          (n ascending)
+[mc.<n>]  # block <B>, local <l>, pin <p> | buried: <summary>  (n ascending)
 pt<k> = "<pt>"  # <the literals as routed signals>          (when every mux of the PT is used)
 <key> = <value>                                             (C1.3 order)
 
@@ -66,7 +66,16 @@ reserved = 0b<bits>
 
 Blank line before each section; one line per key. Comments are informational: the pin of a
 macrocell needs `device`; a PT comment resolves each `uim<m>` through the block's `[uim]`
-selection (`MC12.fb & !MC5.pad`) and each `fold<l>` to `fold(MC<n>)`. `text::write_all` writes
+selection (`MC12.fb & !MC5.pad`) and each `fold<l>` to `fold(MC<n>)`. The summary after a
+macrocell's pin is what its fuses make of it, as decoded (`decode::MacrocellConfig::summary`,
+rules of F2.8): `no logic` (no product term, no driven pin, no pad register); otherwise
+`combinatorial`, or the register used by the pin or the feedback (`D flip-flop`, `T
+flip-flop`, `latch`) with its clock (`GCLK<n>`, `PT4 clock`, `clock tied high`) and a D
+other than the XOR output (`D from PT2`, `D from its pin`); for a macrocell with a pin, `pin
+<tap> <oe>` with tap `Q` (register) or `x` (XOR output) and oe `on`, `off`, `OE PT5` or `OE
+GOE<n>` (the effective enable, F2.8 rule 13); `feedback <tap>`; then the special uses of its
+product terms that carry logic (`hosts a foldback`, `XOR term`, `clock enable`, `reset`,
+`preset`, `PT2 to D`), `cascade out`, `open drain`. `text::write_all` writes
 every key of every section, defaults included (for listings and comparisons).
 
 Round trip: `parse(write(c)) == c` and `parse(write_all(c)) == c` for every configuration
@@ -95,8 +104,11 @@ differences), 2 (error).
 
 MC8 of an ATF1504AS-PLCC44 (pin 7) as a D flip-flop on global clock 1 whose D input is the
 complement of MC2's pad (routed by UIM mux 5 of block A); its pin shows the register, always
-enabled (`oe_mux` = `pt5` with `pt5_func` at its default `preset`, C1.3). `atf15xx-tool config
-build` turns this into a JED; `config show` of that JED gives it back, with the comments:
+enabled (`oe_mux` = `pt5` with `pt5_func` at its default `preset`, C1.3). The register is
+clocked by the global clock only with `pt4_func` = `ce`: at its default `clock`, with PT4 in
+the sum, the clock is tied high and the flip-flop never clocks (F2.8 rule 10). `atf15xx-tool
+config build` turns this into a JED; `config show -d ATF1504AS-PLCC44` of that JED gives it
+back, with the comments (and the `[global]` section, always written):
 
 ```toml
 format = "atf15xx-config/1"
@@ -107,8 +119,9 @@ security = false
 [uim.A]
 5 = "MC2.pad"
 
-[mc.8]  # block A, local 7, pin 7
+[mc.8]  # block A, local 7, pin 7: D flip-flop (GCLK1), pin Q on, feedback x
 pt1 = "!uim5"  # !MC2.pad
+pt4_func = "ce"
 pt_power = "on"
 storage = "ff"
 gclk_mux = "gclk1"

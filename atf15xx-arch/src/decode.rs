@@ -154,6 +154,70 @@ impl MacrocellConfig {
     pub fn uses_pts(&self) -> bool {
         self.pts.iter().any(|p| p.is_some())
     }
+
+    /// What the macrocell does, in one line (the text form's section comments, spec C2.2): its
+    /// register (or none) and clock, what its output and feedback tap and whether the output is
+    /// driven, and its product terms' special uses. `has_pin`: the macrocell has a pin.
+    pub fn summary(&self, has_pin: bool) -> String {
+        let driven = has_pin && self.oe_effective() != OutputEnable::Never;
+        if !self.uses_pts() && !driven && self.d_source != DSource::Pad {
+            return "no logic".to_string();
+        }
+        let reg_used = matches!(self.output, Tap::Reg) || matches!(self.feedback, Tap::Reg);
+        let mut parts: Vec<String> = vec![];
+        if reg_used {
+            let storage = match self.storage {
+                Storage::DFlipFlop => "D flip-flop",
+                Storage::TFlipFlop => "T flip-flop",
+                Storage::Latch => "latch",
+            };
+            let clock = match self.clock {
+                ClockSource::Global(n) => format!("GCLK{n}"),
+                ClockSource::ProductTerm => "PT4 clock".to_string(),
+                ClockSource::AlwaysHigh => "clock tied high".to_string(),
+            };
+            let d = match self.d_source {
+                DSource::Logic => "",
+                DSource::Pt2 => ", D from PT2",
+                DSource::Pad => ", D from its pin",
+            };
+            parts.push(format!("{storage} ({clock}{d})"));
+        } else {
+            parts.push("combinatorial".to_string());
+        }
+        let tap = |t: &Tap| if matches!(t, Tap::Reg) { "Q" } else { "x" };
+        if has_pin {
+            let oe = match self.oe_effective() {
+                OutputEnable::Never => "off".to_string(),
+                OutputEnable::Always => "on".to_string(),
+                OutputEnable::ProductTerm => "OE PT5".to_string(),
+                OutputEnable::Global(n) => format!("OE GOE{n}"),
+            };
+            parts.push(format!("pin {} {oe}", tap(&self.output)));
+        }
+        parts.push(format!("feedback {}", tap(&self.feedback)));
+        for (k, u) in self.pt_use.iter().enumerate() {
+            let what = match u {
+                PtUse::Foldback => "hosts a foldback",
+                PtUse::Xor => "XOR term",
+                PtUse::ClockEnable => "clock enable",
+                PtUse::Reset => "reset",
+                PtUse::Preset => "preset",
+                PtUse::FastD => "PT2 to D",
+                _ => continue,
+            };
+            if self.pts[k].is_some() {
+                parts.push(what.to_string());
+            }
+        }
+        if self.cascade_out {
+            parts.push("cascade out".to_string());
+        }
+        if self.open_drain {
+            parts.push("open drain".to_string());
+        }
+        parts.join(", ")
+    }
 }
 
 #[derive(Clone, Debug)]

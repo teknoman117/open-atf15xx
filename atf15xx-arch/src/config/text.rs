@@ -167,11 +167,14 @@ fn value_of<B>(f: &Field<B>, code: u8) -> String {
     }
 }
 
-/// The section name of macrocell `mc` and its header comment (block, local index, pin).
-fn mc_header(c: &Config, mc: usize) -> String {
+/// The header comment of macrocell `mc`'s section: block, local index, pin, and what the
+/// macrocell does (`decode::MacrocellConfig::summary`, from the decoded fuses `d`).
+fn mc_header(c: &Config, d: &crate::decode::Decoded, mc: usize) -> String {
     let (b, l) = ((mc - 1) / 16, (mc - 1) % 16);
-    let pin = c.device.and_then(|d| d.mc_pin(mc as u16)).map_or(String::from("buried"), |p| format!("pin {p}"));
-    format!("block {}, local {l}, {pin}", block_letter(b))
+    let pin = c.device.and_then(|d| d.mc_pin(mc as u16));
+    let at = pin.map_or(String::from("buried"), |p| format!("pin {p}"));
+    let what = d.macrocells[mc - 1].summary(pin.is_some());
+    format!("block {}, local {l}, {at}: {what}", block_letter(b))
 }
 
 /// The routed names of a product term's literals (comment), when every mux is selected.
@@ -281,11 +284,12 @@ fn write_entries(c: &Config, es: &[Entry]) -> String {
         .unwrap();
     writeln!(o, "# fields not listed are at their default (the vendor's unused / empty-design value)").unwrap();
     let mut section = String::new();
+    let decoded = crate::decode::decode(c.family, &c.to_fuses().bits);
     for e in es {
         if e.section != section {
             section = e.section.clone();
             let head = match section.strip_prefix("mc.") {
-                Some(n) => format!("[{section}]  # {}", mc_header(c, n.parse().unwrap())),
+                Some(n) => format!("[{section}]  # {}", mc_header(c, &decoded, n.parse().unwrap())),
                 None => format!("[{section}]"),
             };
             writeln!(o, "\n{head}").unwrap();

@@ -105,6 +105,14 @@ Next: the handoff's next steps (§8).
 
 ## Journal
 
+* **2026-12-03** — **What each macrocell does, in the text form** (spec C2.1, the summary in
+  each `[mc.<n>]` comment): `decode::MacrocellConfig::summary` from the decoded fuses, e.g.
+  `[mc.8]  # block A, local 7, pin 7: D flip-flop (GCLK1), pin Q on, feedback x`. Writing it
+  showed the spec's own example wrong: its flip-flop on GCLK1 left `pt4_func` at the default
+  `clock`, which with PT4 in the sum ties the clock high (F2.8 rule 10); the example now has
+  `pt4_func = "ce"`, as the fitter writes it, and was checked by `config build` and `config
+  show -d ATF1504AS-PLCC44`.
+
 * **2026-12-03** (branch `fitter-next`; the user: the still open issues) — **ATMISP reads our
   JEDEC layout** (spec C3.1, until now inferred). The fitter's JEDs of eight RTL test runs
   (the dev image's runs of that day; ATF1502AS-PLCC44, ATF1504AS-PLCC44 and -TQFP100,
@@ -135,7 +143,8 @@ Next: the handoff's next steps (§8).
 
 * Text names for PT literals are by UIM mux (`uim5`); a source-named input form
   (`MC12.fb & !MC5.pad`, resolved through the block's UIM) would be easier to write by hand.
-* A one-line functional summary per macrocell (from `decode`) in the text form's comments.
+* ~~A one-line functional summary per macrocell (from `decode`) in the text form's
+  comments~~: done 2026-12-03 (spec C2.1; journal).
 * ~~That ATMISP reads our JED layout is inferred (C3.1)~~: confirmed 2026-12-03, 16 of 16
   cases (`verify_jeds.py --instr pv,load` on eight fits of the RTL tests, three families;
   journal).

@@ -69,3 +69,23 @@ fn text_errors_name_the_key() {
     let e = text::parse(&format!("{ok}[goe.7]\ninverted = true\n")).unwrap_err().to_string();
     assert!(e.contains("goe.7"), "{e}");
 }
+
+/// The section comment says what the macrocell does (spec C2.1): the spec's example, the same
+/// macrocell with `pt4_func` at its default (the clock tied high, F2.8 rule 10), and a
+/// macrocell without logic.
+#[test]
+fn section_comments_summarise_the_macrocell() {
+    let head = "format = \"atf15xx-config/1\"\nfamily = \"ATF1504AS\"\ndevice = \"ATF1504AS-PLCC44\"\n\n[uim.A]\n5 = \"MC2.pad\"\n\n[mc.8]\npt1 = \"!uim5\"\n";
+    let tail = "pt_power = \"on\"\nstorage = \"ff\"\ngclk_mux = \"gclk1\"\no_mux = \"reg\"\noe_mux = \"pt5\"\n[mc.9]\no_mux = \"reg\"\n";
+    let comments = |src: &str| -> Vec<String> {
+        text::write(&text::parse(src).unwrap()).lines().filter(|l| l.starts_with("[mc.")).map(String::from).collect()
+    };
+    assert_eq!(
+        comments(&format!("{head}pt4_func = \"ce\"\n{tail}")),
+        ["[mc.8]  # block A, local 7, pin 7: D flip-flop (GCLK1), pin Q on, feedback x", "[mc.9]  # block A, local 8, buried: no logic"]
+    );
+    assert_eq!(
+        comments(&format!("{head}{tail}"))[0],
+        "[mc.8]  # block A, local 7, pin 7: D flip-flop (clock tied high), pin Q on, feedback x"
+    );
+}
