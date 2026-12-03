@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """Compare two builds of the RTL test designs (tests/rtl), run by run.
 
-    tools/flow/rtl_compare.py BASE NEW [--list]
+    tools/flow/rtl_compare.py BASE NEW [--list] [--goal area|density|speed]
     tools/flow/rtl_compare.py --pinned DIR
     tools/flow/rtl_compare.py --same A B
+    tools/flow/rtl_compare.py --save DIR FILE.tsv
 
 BASE and NEW are output directories of the RTL tests (one NAME-PART directory per run, as
 `make -C tests/rtl OUT=...` or `cargo test -p atf15xx-tool --test rtl -- --ignored` writes them
-under $CARGO_TARGET_TMPDIR/rtl[-GOAL]). Macrocells come from each run's build.log; fmax is
-taken again from the JED with the current `atf15xx-sim timing`, so that both sides are timed by
-the same analysis whatever tool version built them (cached in each run directory, keyed by the
-analyser's modification time).
+under $CARGO_TARGET_TMPDIR/rtl[-GOAL]), or baselines saved from such directories (a `.tsv`:
+run, macrocells, fmax; `tests/rtl/baseline/GOAL.tsv` are the committed ones). Macrocells come
+from each run's build.log; fmax is taken again from the JED with the current `atf15xx-sim
+timing`, so that both sides are timed by the same analysis whatever tool version built them
+(cached in each run directory, keyed by the analyser's modification time).
+
+--goal GOAL: also rank every run by the goal's own cost (spec F8.7: macrocells × delay^e, e
+= 0.07 density, 0.5 area, 2 speed; delay = 1/fmax): the runs better and worse by it, a run
+that no longer fits worse, and the geometric mean of the cost ratio. Exit 1 if any is worse.
+
+--save DIR FILE.tsv: write DIR's results as a baseline.
 
 --pinned DIR: within one build, each design with a fixed pinout (NAME_pinned) against the same
 design with its pins free (NAME, same part): a pinout must not cost macrocells or speed.
@@ -56,6 +64,14 @@ def jed_of(d):
 
 
 def load(root):
+    if root.endswith('.tsv'):
+        out = {}
+        for line in open(root):
+            if line.startswith('#') or not line.strip():
+                continue
+            run, mcs, fmax = line.split()
+            out[run] = None if mcs == '-' else (int(mcs), None if fmax == '-' else float(fmax))
+        return out
     out = {}
     for d in glob.glob(os.path.join(root, '*-ATF*')):
         run = os.path.basename(d)
@@ -74,9 +90,58 @@ def gmean(xs):
     return math.exp(sum(math.log(x) for x in xs) / len(xs)) if xs else float('nan')
 
 
+# the goals' exchange rates between macrocells and delay (spec F8.7, search::delay_exponent)
+EXPONENT = {'density': 0.07, 'area': 0.5, 'speed': 2.0}
+
+
+def by_goal(B, N, runs, goal, show):
+    """Every run ranked by the goal's own cost; the number worse."""
+    e = EXPONENT[goal]
+    cost = lambda v: v[0] * (1000.0 / v[1] if v[1] else 10.0) ** e
+    better, worse, logs = [], [], []
+    for r in runs:
+        b, n = B[r], N[r]
+        if not b and not n:
+            continue
+        if not n:
+            worse.append((r, b, n, float('inf')))
+            continue
+        if not b:
+            better.append((r, b, n, 0.0))
+            continue
+        q = cost(n) / cost(b)
+        logs.append(math.log(q))
+        if q > 1.0005:
+            worse.append((r, b, n, q))
+        elif q < 0.9995:
+            better.append((r, b, n, q))
+    print('by the %s goal\'s cost: better %d, worse %d; geometric mean of the cost ratio %.4f' % (
+        goal, len(better), len(worse), math.exp(sum(logs) / len(logs)) if logs else 1.0))
+    for tag, rows in (('WORSE', worse),) + ((('better', better),) if show else ()):
+        for r, b, n, q in sorted(rows, key=lambda x: -x[3]):
+            print('    %-6s %-34s %s -> %s  x%.3f' % (tag, r, b, n, q))
+    return len(worse)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show = '--list' in sys.argv
+    goal = None
+    if '--goal' in sys.argv:
+        i = sys.argv.index('--goal')
+        goal = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+        if goal not in EXPONENT:
+            sys.exit('--goal: one of ' + ', '.join(EXPONENT))
+        args = [a for a in args if a != goal]
+    if '--save' in sys.argv and len(args) == 2:
+        A = load(args[0])
+        with open(args[1], 'w') as f:
+            f.write('# run, macrocells, fmax (MHz; - for none): %s\n' % os.path.basename(os.path.normpath(args[0])))
+            for run in sorted(A):
+                v = A[run]
+                f.write('%s\t%s\t%s\n' % (run, v[0] if v else '-', ('%.1f' % v[1]) if v and v[1] else '-'))
+        print('%d runs saved to %s' % (len(A), args[1]))
+        return 0
     if '--same' in sys.argv and len(args) == 2:
         # two builds by the same tools: every fuse map byte for byte (a build is a function of
         # its input; the Makefile fixes the date in the files)
@@ -126,6 +191,8 @@ def main():
         sum(B[r][0] for r in both), sum(N[r][0] for r in both), sum(B[r][0] for r in mix), sum(N[r][0] for r in mix),
         gmean([B[r][1] for r in timed]), gmean([N[r][1] for r in timed]), gmean([B[r][1] for r in mixt]), gmean([N[r][1] for r in mixt]),
         len(better), len(traded), len(worse)))
+    if goal:
+        return 1 if by_goal(B, N, runs, goal, show) else 0
     for tag, rows in (('WORSE', worse), ('traded', traded)) + ((('better', better),) if show else ()):
         for r, b, n in rows:
             print('    %-6s %-34s %s -> %s' % (tag, r, b, n))

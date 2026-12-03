@@ -418,8 +418,11 @@ Project level (the workstreams' own are in their logs):
   03), an OpenOCD `atf15xx` PLD driver (log 08), a fix for `jedec` 0.1.0's default-only files
   (worked around in `atf15xx_arch::jedec::read_bytes`; log 09). Plans:
   `docs/plan/open-source.md`.
-* **The fitter regression harness is local** (`.scratch/refac/`, Artifacts): its baselines are
-  from older commits and it is not in the repository, so another checkout cannot rerun it.
+* ~~**The fitter regression harness is local**~~ (2026-12-03): the RTL tests' results under
+  the three goals are committed as baselines (`tests/rtl/baseline/`, dev image) and
+  `tools/flow/rtl_compare.py --goal` ranks a build against them by each goal's cost; the
+  procedure is in `tests/rtl/README.md`. (The `.tt2` path's vendor identity stays
+  `tools/fuzzers/fitter-conformance/verify_tt2.py --hashes`.)
 * Plans still partly open: spec F9.5 (roadmap; R1–R6 done), F9.6/F9.7 (the Yosys plugin: the
   mapping–placement loop, log 05), `docs/plan/structural.md` (E1–E5; E5 done, log 02).
 

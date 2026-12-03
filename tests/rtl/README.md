@@ -82,6 +82,24 @@ tools/flow/rtl_compare.py --same target/tmp/rtl other/rtl
 tools/flow/rtl_compare.py --pinned target/tmp/rtl
 ```
 
+## The regression baselines
+
+* `baseline/area.tsv`, `density.tsv`, `speed.tsv`: every run's macrocells and fmax under each
+  goal, from the dev image (Yosys 0.71, the pinned version; a host Yosys gives other
+  netlists), with the commit they came from in their first line.
+* A fitter change is checked against them under each goal, every fit proven by the tests,
+  each run ranked by the goal's own cost (spec F8.7); the command exits 1 if a run is worse.
+* A change that moves the results on purpose saves new baselines, in the same commit, and its
+  work log says why.
+
+```
+docker run --rm -e RTL_GOAL=density -u $(id -u):$(id -g) -v $PWD:/work -w /work open-atf150x-dev \
+    cargo test --release -p atf15xx-tool --test rtl -- --ignored
+# (the dev image builds into .scratch/docker/target, its CARGO_TARGET_DIR)
+tools/flow/rtl_compare.py tests/rtl/baseline/density.tsv .scratch/docker/target/tmp/rtl-density --goal density --list
+tools/flow/rtl_compare.py --save .scratch/docker/target/tmp/rtl-density tests/rtl/baseline/density.tsv
+```
+
 ## The Makefile directly
 
 * Describing a design:
