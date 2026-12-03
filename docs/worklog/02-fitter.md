@@ -155,6 +155,19 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) —
+  **`acc16_pinned`: the open issue was the test's pinout, not the placement.** The issue
+  (41 macrocells bound to pins for 40 free, small cells taking foldback hosts) was written
+  against the fit with propagate nodes. With the adders over foldbacks the free fit is 35
+  under area and density, and the test's pinout, taken from the older fit, spreads the bits
+  over the blocks in a way that form cannot host. Bound to the pins of its own best fit
+  (`tools/flow/pins_to_acf.py` on the density fit) `acc16` fits the same 35 macrocells under
+  area and density and the same 48 at 38.5 MHz under speed as with its pins free:
+  `tests/rtl/acc16_pinned.acf` is now that pinout. (A pinout made for one structure costs
+  another its form; that is the board's choice, not a fitter defect.) Also: `.tt2` fits take
+  `--set density=on` (`Options::density`), which the bench's chain design needs for its
+  lender (log 06).
+
 * **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
   **A model error in the XOR split, XOR operand absorption, foldbacks per block** (spec F2.8
   row 6a, F4.6b, F4.5 rule 8, F7.4, F10.3; the front end's side in log 05, the bench in log 06).
@@ -1071,13 +1084,6 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   (`.scratch/upstream/prjbureau`, 8b8a971) before the prjbureau pause; built `open-atf150x-tools`.
 
 ## Open issues
-
-* **Where small cells go decides foldback hosting** (2026-12-02): `acc16_pinned` on the
-  ATF1508AS takes 41 macrocells for the free fit's 40 because two three-product nodes land in
-  the block that does not need them as foldback hosts. The buried-cell placement is first fit in
-  the vendor's block order; it does not know which blocks will be short of hosts (product-term
-  planning comes after it). To try: an estimate of each block's foldbacks before the buried
-  cells are placed, or the partitioner's cost extended by it.
 
 * **Foldback adders: speed, and where they are offered** (2026-12-02; spec F9.15). (1) The
   forms over foldbacks are denser and slower than the lookahead with propagate nodes

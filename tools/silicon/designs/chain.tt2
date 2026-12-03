@@ -1,0 +1,37 @@
+#$ DEVICE  f1508plcc84
+#$ PINS  6 ck+:2 p+:5 a+:84 b+:1 d+:80 Y+:4
+#$ NODES 2 r+ s+
+# Silicon test of a cascade chain through special macrocells (spec F2.8 row 5; the audit of
+# tools/fuzzers/fuse-coverage): Y on P4 (MC16) is the parity of a, b, d and two registers,
+# 16 products, so its sum comes down a chain of three helpers (MC15, MC14, MC13). r is the
+# input register of P5 (MC14: D from the pad), in the middle of that chain; s (s.D = a & d) is
+# a one-product register that the density fit puts into a helper's macrocell (a lender).
+# bench/exp_chain.py checks which of these the fit has and Y, r and s on the chip.
+.i 7
+.o 5
+.type f
+.ilb ck p a b d r.Q s.Q
+.ob r.D r.C s.D s.C Y
+.phase 11111
+.p 20
+-1----- 10000
+1------ 01000
+--1-1-- 00100
+1------ 00010
+--00001 00001
+--00010 00001
+--00100 00001
+--00111 00001
+--01000 00001
+--01011 00001
+--01101 00001
+--01110 00001
+--10000 00001
+--10011 00001
+--10101 00001
+--10110 00001
+--11001 00001
+--11010 00001
+--11100 00001
+--11111 00001
+.e

@@ -329,7 +329,7 @@ D source, output/feedback taps, OE; UIM and GOE selections; global settings). Ev
 | 2 | UIM line `m` of block `b` carries the selected input (pad, feedback, dedicated pin; `GND`/unused = 0); true column = line, complement column = !line | O |
 | 3 | foldback column `l` of block `b` = `!pt1(MC 16b+l+1)` if that MC has `Pt1Mux` = 1, else 1 | O-sim |
 | 4 | `sum` = OR of the PTs routed to the sum (`PtkMux` = 0; PT2 excluded when `DMux` = 0 ∧ `OMux` = 1) | O-sim |
-| 5 | cascade: if MC−1 (same block) has `CasMux` = 1, its sum is ORed into this MC's sum | O-sim (one-level chains) |
+| 5 | cascade: if MC−1 (same block) has `CasMux` = 1, its sum is ORed into this MC's sum | O-sim (chains of several helpers are in the vendor's fits); silicon for what the vendor does not write: an input register and a lender in the middle of a chain, an XOR cell at its end (F2.9) |
 | 6 | XOR (**silicon**, 2026-11-24, all 6 combinations of `Pt2Mux`/`CasMux`/`Invert`, `bench/exp_xor_cascade.py`): P = `pt2` if `Pt2Mux` = 1 else 1; `CasMux` (xor_a_mux) swaps the inputs: **A = `CasMux` ? P : sum, B = `Invert` ∧ (`CasMux` ? 1 : P), x = A ⊕ B**. So: no XOR: `x = sum ⊕ Invert`; XOR mode (`Pt2Mux` = `Invert` = 1): `x = sum ⊕ pt2`; `Pt2Mux` = 1, `Invert` = 0: `x = sum` (PT2 dropped; the old reading `sum ⊕ pt2 ⊕ 1` was wrong, the vendor never writes it); lender (`CasMux` = 1): `x = P ⊕ Invert`, so a lender with `Pt2Mux` = 1 still outputs PT2 or its complement while its other PTs go to the cascade | silicon; vendor corpus: `Pt2Mux` = 1 only with `Invert` = 1, `CasMux` = 0 (95 MCs in 17 193 JEDs) |
 | 6a | XOR of a T flip-flop (`XorB` = 1; **silicon**, 2026-12-02, all 8 combinations of `Pt2Mux`/`CasMux`/`Invert`, `bench/exp_txor.py`): the register's Q takes the B input, so **PT2 is not on the XOR**: `D = (CasMux ? P : sum) ⊕ Invert ⊕ Q`, P as in row 6. With `Pt2Mux` = 1 and `CasMux` = 0, PT2 is in neither the sum nor the XOR: a T flip-flop cannot have `T = sum ⊕ pt2`. (Until 2026-12-02 both simulators applied row 6 and then `⊕ Q`, and the fitter used it: wrong on the chip, see F2.9.) | silicon; *external*: prjbureau's `xor_b_mux` (values `VCC_pt12`, `ff_qn`: "whether the 2nd input of the XOR term is driven by the output of the storage element"). Whether the vendor fitter ever writes `XorB` = `Pt2Mux` = 1 has not been counted (log 06, open issue) |
 | 7 | an MC with `CasMux` = 1 and no PTs outputs constant 1 (row 6 with P = 1, `Invert` = 0) | O (vendor `vcc`); lender's own output: silicon (row 6) |
@@ -393,6 +393,9 @@ Measured on the user's breakout board with an Arduino bench (`tools/silicon/`, l
 | vendor fitter defect 3 (pass-2 cascade inverts registers, `blink.v` on 1508) | **confirmed**: right after programming the vendor JED drives `leds0` = 0 where the source gives 1 (~counter[24]); our fit gives 1; both blink at 2.00 Hz |
 | `CasMux` = 1 with PT2 routed to the XOR (`Pt2Mux` = 1), settled | MC16 patched to every (`Pt2Mux`, `CasMux`, `Invert`) with PT1 = e∧a, PT2 = d∧b, 16 inputs each: `CasMux` = `Pt2Mux` = 1 gives `pt2` (`Invert` = 0) / `¬pt2` (`Invert` = 1); `Pt2Mux` = 1 alone gives `sum` (`Invert` = 0) / `sum ⊕ pt2` (`Invert` = 1). Model: row 6 (both simulators and jedsim updated; each variant JED PROVEN equal to its silicon truth table). prjbureau's "A = PT2" is right for `Invert` = 0 |
 | **T flip-flop and the XOR's product term** (row 6a), 2026-12-02 | found by an accumulator that was PROVEN and wrong on the chip (`tests/rtl/vacc8.v`: 8 of 41 checks right; the wrong bits were the T flip-flops with `Pt2Mux` = 1, toggling as if PT2 were 1). `designs/txor.tt2`: MC16 a T flip-flop with PT1 = e∧a, PT2 = d∧b, patched to every (`Pt2Mux`, `CasMux`, `Invert`), 96 clocked steps of random inputs each, the next state tabulated over (pt1, pt2, Q): all 8 are `(CasMux ? P : sum) ⊕ Invert ⊕ Q`; `Pt2Mux` = 1, `CasMux` = 0, `Invert` = 1 rules out row 6 followed by `⊕ Q` (`bench/exp_txor.py`). Both simulators and the timing analysis follow row 6a; test `atf15xx-fit/tests/tff_xor.rs`. The accumulator then: 41/41 as T flip-flops with foldbacks, and 41/41 as D flip-flops whose XOR term and sum read foldbacks (`bench/exp_vacc8.py`) |
+| **XOR term through a register, D flip-flop** (row 6), 2026-12-02 | the same design and experiment with `XorB` = 0: all 8 settings of `Pt2Mux`/`CasMux`/`Invert` load `(CasMux ? P : sum) ⊕ (Invert ∧ (CasMux ? 1 : P))`, row 6 as measured combinatorially; with it a lender's register (`Pt2Mux` = `CasMux` = 1: the register loads `pt2 ⊕ Invert`), 238 macrocells of the RTL runs' fits and until then on the bench only as a combinatorial output (`bench/exp_txor.py`, 16/16) |
+| **foldback host that is a fast input register** (row 3), 2026-12-02 | `tests/rtl/vaccr.v`: an accumulator as an adder over foldbacks whose two addend pins are registered in their own macrocells (D from the pad), which host two of the foldbacks; 41/41 (`bench/exp_vaccr.py`) |
+| **cascade chain through special macrocells** (row 5), 2026-12-02 | `designs/chain.tt2`, a 16-product parity whose chain MC13 → MC14 → MC15 → MC16 has the input register of P5 (MC14) and a lender (MC15: its own one-product register on PT2) in the middle: 61/61; fitted with `xor_split`, MC16 is an XOR cell that receives the lender's cascade: 61/61 (`bench/exp_chain.py`) |
 | fast input register **and** cascade helper in one macrocell (P2+) | `designs/inreg_cascade.tt2`: MC126 is the fast input register of P80 (GCLK2) and lends its 5-PT sum (`CasMux` = 1, all `PtkMux` = 0) to an 8-PT parity in MC127; 4 register loads × 8 inputs, pad flipped after each load, P4/P5 and both macrocells' scan cells: 32/32 correct (`bench/exp_inreg_cascade.py`) |
 | fast input register (`DMux` = 0, `OMux` = 0: D = pad) | `designs/vinreg.v`: register in the input pin's own macrocell, 200 random clock/reset steps, 0 wrong |
 | T flip-flops, carry chains with combinational buried nodes, cascades | correct (exact counts up to 10⁶ at 1 MHz) |
@@ -405,6 +408,29 @@ Measured on the user's breakout board with an Arduino bench (`tools/silicon/`, l
 | bus keeper (config C+1 = 0, `pin_keep on`) | holds an undriven pin at its last level (no hum); the Arduino's ~35 kΩ pull-up overpowers it |
 | **floating dedicated inputs** | with the bus keeper off (`pin_keep off`) and GCLK2/OE2 and OE1 left floating, a correct design misbehaved intermittently (missed counts); driving the pins fixed it. Tie unused dedicated inputs, or keep `pin_keep on` |
 | timing | a design with 4 array passes per register path fails at 66.6 MHz while 1- and 2-pass versions of the same function work (F8, log 06) |
+
+## F2.9a What vouches for each setting the fitter writes (2026-12-02)
+
+A fit is proven against the rows of F2.8. A row's evidence says how the row is known; it does
+not say whether the particular setting a fit uses is among what that evidence saw. The audit
+`tools/fuzzers/fuse-coverage` closes that gap: `atf15xx-sim combos` lists a fuse map's
+macrocell feature combinations in eight groups, one per circuit of the macrocell (the XOR;
+the D source and taps; the clock; reset and preset; the output enable; a foldback host; the
+lending and the receiving side of a cascade), and the same listing is taken over our fits,
+the vendor's fits and the images the bench experiments passed with.
+
+* **Rule:** a combination our fitter writes has to be in a vendor fit or in a bench image
+  (`tools/fuzzers/fuse-coverage/covered.tsv`), or be accepted there with a reason
+  (`accepted.tsv`). The RTL tests fail a fit that has any other, however well it is proven.
+  A new combination gets its bench experiment before the fitter may use it.
+* **State** (2026-12-02; 480 fits of the 162 RTL runs, 2435 vendor fits, 39 bench images):
+  85 combinations in our fits; 22 of them in no vendor fit, all of those on the bench but one,
+  which is accepted (an XOR cell whose sum is the cascade alone). Five kinds had neither when
+  the audit first ran and got experiments: F2.9, the rows of 2026-12-02.
+* **Limits** (*inferred*, to confirm by experiments that vary two groups at once): the groups
+  are taken as independent circuits; the vendor set is the vendor fitter's fits of our own
+  netlists and the 95 recorded vectors, none of which uses the XOR term, so every XOR setting
+  rests on the bench.
 
 ## F2.10 JTAG boundary scan (silicon, ATF1508AS-PLCC84, 2026-11-24)
 

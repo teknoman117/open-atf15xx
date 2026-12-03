@@ -111,12 +111,8 @@ $(foreach d,$(MIXED),$(eval $(d)_PARTS := ATF1504AS-TQFP100 ATF1508AS-TQFP100))
 # the Verilog designs of the silicon bench (tools/silicon: check.sh programs five of them and
 # exercises them on the chip; the experiments in tools/silicon/bench use the others). Their pins
 # are the bench's wiring (LOC attributes), their part the bench's.
-SILICON := vacc8 vblink vblink_slow vcnt20 vcnt40 vcount vedges vinreg voe1 vpol vxor
+SILICON := vacc8 vaccr vblink vblink_slow vcnt20 vcnt40 vcount vedges vinreg voe1 vpol vxor
 $(foreach d,$(SILICON),$(eval $(d)_PARTS := ATF1508AS-PLCC84))
-# vedges (a register on each edge of one clock pin): proven by the formal engine only. Both
-# simulation engines start a register on an inverted clock net with a false edge at the first
-# evaluation, so its toggle flip-flop runs out of phase from step 0 (log 04, open issues).
-vedges_EQUIV := --no-sim
 
 # designs with a fixed pinout, as a board fixes it: the Verilog of a design above (NAME.v) with
 # two constraints files, NAME.acf without pins (the run NAME) and NAME_pinned.acf with every

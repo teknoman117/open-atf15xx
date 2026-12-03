@@ -1,0 +1,121 @@
+# group	signature	evidence	where (written by coverage.py --write-covered; see README.md)
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=0 pt2=1 x_to=comb	vendor	19 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=D	bench	vblink/vblink.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=Dcomb	vendor	11867 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=comb	bench	fold3/fold3.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v0000.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=Dcomb	vendor	2829 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=comb	bench	chain/chain.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=0 x_to=D	vendor	452 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=0 x_to=Dcomb	vendor	92 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=0 x_to=comb	bench	lender/lender.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v0001.jed
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=1 x_to=Dcomb	vendor	316 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=1 x_to=comb	vendor	37 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=1 Invert=0 sum=0 pt2=0 x_to=comb	vendor	188 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=1 Invert=0 sum=1 pt2=0 x_to=comb	vendor	40 macrocells
+xor	XorB=0 Pt2Mux=0 CasMux=1 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v0010.jed
+xor	XorB=0 Pt2Mux=0 CasMux=1 Invert=0 sum=1 pt2=1 x_to=comb	bench	chain/chain.jed
+xor	XorB=0 Pt2Mux=0 CasMux=1 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v0011.jed
+xor	XorB=0 Pt2Mux=1 CasMux=0 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v0100.jed
+xor	XorB=0 Pt2Mux=1 CasMux=0 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v0101.jed
+xor	XorB=0 Pt2Mux=1 CasMux=0 Invert=1 sum=1 pt2=1 x_to=comb	bench	chainx/chain.jed
+xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=0 sum=1 pt2=1 x_to=D	bench	chain/chain.jed
+xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=0 sum=1 pt2=1 x_to=comb	bench	lender/lender.jed
+xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v0111.jed
+xor	XorB=0 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=comb	bench	lender/lender.jed
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=D	bench	vblink/vblink.jed
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=Dcomb	vendor	530 macrocells
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/txor.jed
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=1 x_to=Dcomb	vendor	3767 macrocells
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=0 x_to=D	vendor	45 macrocells
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v001.jed
+xor	XorB=1 Pt2Mux=0 CasMux=0 Invert=1 sum=1 pt2=1 x_to=Dcomb	vendor	4 macrocells
+xor	XorB=1 Pt2Mux=0 CasMux=1 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v010.jed
+xor	XorB=1 Pt2Mux=0 CasMux=1 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v011.jed
+xor	XorB=1 Pt2Mux=1 CasMux=0 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v100.jed
+xor	XorB=1 Pt2Mux=1 CasMux=0 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v101.jed
+xor	XorB=1 Pt2Mux=1 CasMux=1 Invert=0 sum=1 pt2=1 x_to=D	bench	txor/v110.jed
+xor	XorB=1 Pt2Mux=1 CasMux=1 Invert=1 sum=1 pt2=1 x_to=D	bench	txor/v111.jed
+dq	DMux=0 OMux=0 FbMux=0 Storage=1 XorB=0 pt2=0	bench	chainx/chain.jed
+dq	DMux=0 OMux=0 FbMux=0 Storage=1 XorB=0 pt2=1	bench	chain/chain.jed
+dq	DMux=0 OMux=1 FbMux=0 Storage=1 XorB=0 pt2=1	vendor	39 macrocells
+dq	DMux=1 OMux=0 FbMux=0 Storage=0 XorB=0 pt2=0	vendor	318 macrocells
+dq	DMux=1 OMux=0 FbMux=0 Storage=1 XorB=0 pt2=0	bench	vblink/vblink.jed
+dq	DMux=1 OMux=0 FbMux=0 Storage=1 XorB=0 pt2=1	bench	txor/v0000.jed
+dq	DMux=1 OMux=0 FbMux=0 Storage=1 XorB=1 pt2=0	bench	vblink/vblink.jed
+dq	DMux=1 OMux=0 FbMux=0 Storage=1 XorB=1 pt2=1	bench	txor/txor.jed
+dq	DMux=1 OMux=1 FbMux=0 Storage=1 XorB=0 pt2=0	vendor	15217 macrocells
+dq	DMux=1 OMux=1 FbMux=0 Storage=1 XorB=0 pt2=1	bench	chain/chain.jed
+dq	DMux=1 OMux=1 FbMux=0 Storage=1 XorB=1 pt2=0	vendor	561 macrocells
+dq	DMux=1 OMux=1 FbMux=0 Storage=1 XorB=1 pt2=1	vendor	4264 macrocells
+dq	DMux=1 OMux=1 FbMux=1 Storage=1 XorB=0 pt2=0	bench	fold3/fold3.jed
+dq	DMux=1 OMux=1 FbMux=1 Storage=1 XorB=0 pt2=1	bench	chain/chain.jed
+clk	Storage=0 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=0	vendor	126 macrocells
+clk	Storage=0 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=0	vendor	192 macrocells
+clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=0	bench	chainx/chain.jed
+clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=1	bench	chain/chain.jed
+clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=0 pt4=0	bench	vcount/vcount.jed
+clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=0	bench	vblink/vblink.jed
+clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=1	vendor	3530 macrocells
+clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=1	vendor	228 macrocells
+clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=1	vendor	2202 macrocells
+clk	Storage=1 Pt4Mux=1 Pt4Func=1 Gclk1=0 Gclk0=0 pt4=1	vendor	135 macrocells
+arap	Storage=0 reset_pt3=0 reset_gclr=0 preset_pt5=0	vendor	255 macrocells
+arap	Storage=0 reset_pt3=0 reset_gclr=1 preset_pt5=0	vendor	63 macrocells
+arap	Storage=1 reset_pt3=0 reset_gclr=0 preset_pt5=0	bench	chain/chain.jed
+arap	Storage=1 reset_pt3=0 reset_gclr=0 preset_pt5=1	vendor	129 macrocells
+arap	Storage=1 reset_pt3=0 reset_gclr=1 preset_pt5=0	bench	vblink/vblink.jed
+arap	Storage=1 reset_pt3=0 reset_gclr=1 preset_pt5=1	vendor	63 macrocells
+arap	Storage=1 reset_pt3=1 reset_gclr=0 preset_pt5=0	vendor	3 macrocells
+oe	code 7 Pt5Func=0 Pt5Mux=0 pt5=1 OpenDrain=0 OMux=1	bench	chain/chain.jed
+oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=0	bench	vacc8/vacc8.jed
+oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=1	bench	fold4/fold4.jed
+oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=1 OpenDrain=0 OMux=0	vendor	19 macrocells
+oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=1 OpenDrain=0 OMux=1	bench	fold4/fold4.jed
+oe	code 7 Pt5Func=1 Pt5Mux=0 pt5=1 OpenDrain=0 OMux=0	bench	vacc8/vacc8.jed
+oe	code 7 Pt5Func=1 Pt5Mux=0 pt5=1 OpenDrain=0 OMux=1	bench	chainx/chain.jed
+oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=0	bench	txor/txor.jed
+oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=1	bench	chain/chain.jed
+oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=0 OpenDrain=1 OMux=1	vendor	3 macrocells
+oe	code 7 Pt5Func=1 Pt5Mux=1 pt5=1 OpenDrain=0 OMux=0	vendor	129 macrocells
+oe	global network OpenDrain=0 OMux=0	vendor	315 macrocells
+oe	global network OpenDrain=0 OMux=1	bench	voe1/voe1.jed
+oe	off	bench	chain/chain.jed
+fold	host logic=0 XorB=0 Pt2Mux=0 CasMux=0 fast_in=0 cas_in=0	bench	fold3/fold3.jed
+fold	host logic=1 XorB=0 Pt2Mux=0 CasMux=0 fast_in=0 cas_in=0	bench	vacc8x/vacc8.jed
+fold	host logic=1 XorB=0 Pt2Mux=0 CasMux=0 fast_in=0 cas_in=1	vendor	289 macrocells
+fold	host logic=1 XorB=0 Pt2Mux=0 CasMux=0 fast_in=1 cas_in=0	bench	vaccr/vaccr.jed
+fold	host logic=1 XorB=0 Pt2Mux=0 CasMux=1 fast_in=0 cas_in=0	vendor	459 macrocells
+fold	host logic=1 XorB=0 Pt2Mux=0 CasMux=1 fast_in=0 cas_in=1	vendor	106 macrocells
+fold	host logic=1 XorB=0 Pt2Mux=1 CasMux=0 fast_in=0 cas_in=0	bench	vacc8x/vacc8.jed
+fold	host logic=1 XorB=1 Pt2Mux=0 CasMux=0 fast_in=0 cas_in=0	bench	vacc8/vacc8.jed
+fold	host logic=1 XorB=1 Pt2Mux=0 CasMux=0 fast_in=0 cas_in=1	vendor	42 macrocells
+cas	lends own_pts=0 Pt2Mux=0 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=0	vendor	3 macrocells
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	bench	txor/v0010.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v0011.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=0	bench	chain/chain.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=1	vendor	1336 macrocells
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=comb Invert=0 fold=1 cas_in=0	vendor	459 macrocells
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=0 x_to=comb Invert=0 fold=1 cas_in=1	vendor	106 macrocells
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=1 x_to= Invert=0 fold=0 cas_in=0	bench	inreg_cascade/inreg_cascade.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=0 fast_in=1 x_to= Invert=0 fold=0 cas_in=1	bench	chain/chain.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=1 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	bench	txor/v010.jed
+cas	lends own_pts=1 Pt2Mux=0 XorB=1 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v011.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	bench	chainx/chain.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=D Invert=0 fold=0 cas_in=1	bench	chain/chain.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v0111.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=0 fold=0 cas_in=0	bench	lender/lender.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=0 fast_in=0 x_to=comb Invert=1 fold=0 cas_in=0	bench	lender/lender.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	bench	txor/v110.jed
+cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v111.jed
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=0 own_sum=1	bench	chain/chain.jed
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=1 own_sum=1	bench	chain/chain.jed
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=1 CasMux=0 own_sum=1	vendor	289 macrocells
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=1 CasMux=1 own_sum=0	vendor	40 macrocells
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=1 CasMux=1 own_sum=1	vendor	66 macrocells
+casin	receives XorB=0 Pt2Mux=1 Pt1Mux=0 CasMux=0 own_sum=0	accepted	the same cell with product terms of its own in the sum is on the bench (chainx, exp_chain.py); a sum that is the cascade alone is in vendor fits (a foldback host that passes a cascade on); row 5 is an OR
+casin	receives XorB=0 Pt2Mux=1 Pt1Mux=0 CasMux=0 own_sum=1	bench	chainx/chain.jed
+casin	receives XorB=0 Pt2Mux=1 Pt1Mux=0 CasMux=1 own_sum=1	bench	chain/chain.jed
+casin	receives XorB=1 Pt2Mux=0 Pt1Mux=0 CasMux=0 own_sum=1	vendor	334 macrocells
+casin	receives XorB=1 Pt2Mux=0 Pt1Mux=1 CasMux=0 own_sum=1	vendor	42 macrocells

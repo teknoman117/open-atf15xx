@@ -106,6 +106,51 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **The
+  Verilog-flow check that failed every other run: it was `vcount`'s clock line.** The check
+  keeps each experiment's output since the last entry; at the next failure
+  `.scratch/silicon/exp_1.out` showed `vblink` right (33.3 Hz, reset) and `vcount` one count
+  ahead of the model from step 167 on, 42 mismatches until the next reset: the known effect
+  of the hand-toggled clock (Uno D4 → P81, 2026-11-30: 0.1 to 0.4 % of the steps, the
+  vendor's fit of the same netlist alike). With about 330 enabled clock steps per run that
+  fails about every other run, as seen (2 of 4, then 1 of 2). `exp_verilog.py` now reads all
+  four bits over boundary scan on a mismatch: one count too many or a cleared counter right
+  after an enabled clock step is reported as the bench's and the model follows the chip;
+  anything else is a wrong count; more than 6 such steps in 500 fail the check as well.
+
+* **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) — **Every
+  macrocell setting the fitter writes, against vendor fits and the bench** (spec F2.9a, F2.9;
+  `tools/fuzzers/fuse-coverage`).
+  * *The tool.* `atf15xx-sim combos` lists a fuse map's macrocell feature combinations by
+    circuit (8 groups). `coverage.py` compares three sets: our fits (480: the 162 RTL runs
+    under three goals), vendor fits (2435: the vendor fitter on those runs' `.tt2`, and the 95
+    vectors), bench images (the ones `check.sh` runs).
+  * *First result.* 85 combinations in our fits, 22 in no vendor fit. The vendor fits of
+    our netlists never use the XOR term, so all XOR settings rest on the bench alone. With
+    neither a vendor fit nor a bench image: a lender's register (238 macrocells: on the bench
+    only as a combinatorial output), a foldback host that is a fast input register (237: the
+    adder over foldbacks relies on it), an input register in the middle of a cascade chain
+    (116), a lender in the middle of one (23), an XOR cell receiving a cascade (226, covered
+    only by an ad-hoc build), an XOR cell whose sum is the cascade alone (33).
+  * *Experiments, all passed.* `exp_txor.py` extended to D flip-flops: 16/16 settings as
+    modelled (the D half is row 6 through a register, the lender's register included).
+    `tests/rtl/vaccr.v` with `exp_vaccr.py`: 41/41, two foldbacks hosted on the input
+    registers of P4 and P5. `designs/chain.tt2` with `exp_chain.py`: a 16-product parity
+    whose chain runs MC13 → MC14 (input register) → MC15 (lender) → MC16: 61/61; the same
+    design with `xor_split`, MC16 an XOR cell fed by the lender's cascade: 61/61. The last
+    kind is accepted with a reason. (`.tt2` fits can now be given `density`, which the chain
+    design needs for its lender.)
+  * *Made a rule.* `covered.tsv` lists the 120 combinations with evidence; the RTL tests fail
+    a fit with any other. Checked on the accumulator runs (10 pass).
+  ```
+  python3 tools/fuzzers/fuse-coverage/coverage.py --runs RTLOUT... --vendor atf15xx-fit/tests/vectors \
+      --bench .scratch/silicon --exclude patched
+  python3 tools/silicon/bench/exp_txor.py
+  python3 tools/silicon/bench/exp_vaccr.py
+  python3 tools/silicon/bench/exp_chain.py chain
+  python3 tools/silicon/bench/exp_chain.py chainx
+  ```
+
 * **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
   **A T flip-flop has no product term on its XOR** (spec F2.8 row 6a, F2.9).
   * *How it showed.* The new accumulator form put the addend bit on the XOR's product term of
@@ -274,29 +319,17 @@ signals ≤ ~20 kHz (user note).
 
 ## Open issues
 
-* **Fuse combinations the fitter uses that only the model vouches for** (2026-12-02, after
-  the T flip-flop XOR): go through spec F2.8 row by row and list, for each row the fitter can
-  produce, whether the vendor corpus or the bench covers it; give the others a bench
-  experiment. Known not covered: the combinatorial output and feedback of a macrocell with
-  `XorB` = 1 (the fitter does not use it); a T flip-flop as a cascade lender's own cell.
-  Also to count in the vendor corpus: macrocells with `XorB` = `Pt2Mux` = 1 (does the vendor's
-  `-XOR_Synthesis` ever touch a T flip-flop?).
-
-* **The Verilog-flow check inside `check.sh`** (2026-12-02): failed in 2 of 4 full runs of the
-  day, passed in 5 of 5 direct runs of `exp_verilog.py` on the same images. Read
-  `.scratch/silicon/exp_1.out` at the next failure: whether it is `vcount`'s hand-toggled
-  clock (2026-11-30) or `vblink`, and whether being the first experiment after the builds
-  matters.
-
-* Simulation harness start-up artefacts with negative/inverted clocks: iverilog's testbench
-  (`reg x = 1'b0` → x→0 counts as a negedge in the source model) and Verilator (an inverted network
-  starts at 1 → counted as a posedge in the JED model) both report a step-0 FAIL for `vedges`;
-  formal is PROVEN and silicon agrees with formal. Fix: define both models' state at time 0 without
-  edges (tools/sim).
+* **Fuse settings in pairs** (2026-12-02): the audit of `tools/fuzzers/fuse-coverage`
+  takes the macrocell's circuits one at a time. Open: settings of two groups together (e.g.
+  the combinatorial output or feedback of a macrocell with `XorB` = 1, which the fitter does
+  not use), and the vendor set, which is only the vendor's fits of our netlists: the feature
+  corpus of `tools/fuzzers/fitter-macrocell` is no longer on disk; regenerating it would also
+  say whether the vendor's `-XOR_Synthesis` ever touches a T flip-flop.
 
 * `vcount` on the bench: hand-clocked edges on D4 → P81 are occasionally counted twice and the
   counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
-  ground) to look at; until then `exp_verilog.py` passes intermittently.
+  ground) to look at. Since 2026-12-02 `exp_verilog.py` reads the whole counter over boundary
+  scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
 * Cold power-up state (needs power cycling the board); slow vs fast slew; f_max measurement (the
   bench can clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock).
 * Depth: fixed for vblink by a larger toggle-analysis budget (every counter bit but one becomes a 1–2

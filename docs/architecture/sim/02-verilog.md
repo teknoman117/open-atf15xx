@@ -34,6 +34,10 @@ OE and flags. Unused macrocells emit only constant wires.
 * D/T flip-flop: `always @(posedge clk_m or posedge ar_m or posedge ap_m) if (ar_m) q_m <= 0;
   else if (ap_m) q_m <= 1; else if (CE) q_m <= d_m;` (the `if`s are swapped with
   `--preset-wins`; only existing controls appear). Clock tied high: no clock edge in the list.
+  A flip-flop on an **inverted global clock network** is written `negedge gclkN_src` (the
+  network's source), not `posedge` of the complemented wire: the same function, but a
+  simulator starts nets at 0 or X, so a complement rises at time 0 where a source model's
+  `negedge` sees nothing, and the two models would start one toggle apart (2026-12-02).
 * Latch: `always @* if (ar_m) q_m <= 0; else if (ap_m) q_m <= 1; else if (clk_m) q_m <= d_m;`
   — **non-blocking**, so in a zero-delay event simulator a latch output changes after every
   flip-flop clocked by the same edge has sampled its D. This matches step 2 of the simulator

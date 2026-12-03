@@ -130,3 +130,25 @@ fn power_up_from_fuse_follows_invert() {
     }
     assert!(seen_one, "no vector has an Invert fuse set");
 }
+
+/// `info`-level listing of macrocell feature combinations (`atf15xx-sim combos`, spec F2.9a):
+/// every recorded vector yields signatures of the eight groups only, a combinatorial vector
+/// has an `xor` signature whose output goes to a combinatorial tap, and a vector with a
+/// buried register has a `clk` signature.
+#[test]
+fn combos_cover_the_vectors() {
+    let groups = ["xor", "dq", "clk", "arap", "oe", "fold", "cas", "casin"];
+    let (mut comb, mut clk, mut maps) = (false, false, 0);
+    for (jed, _) in vectors() {
+        let fz = atf15xx_sim::read_jed(&jed).unwrap();
+        let dec = atf15xx_arch::decode::decode(fz.family, &fz.bits);
+        let c = atf15xx_sim::info::combos(&dec);
+        maps += usize::from(!c.is_empty());
+        for (g, s) in &c {
+            assert!(groups.contains(g), "{g}");
+            comb |= *g == "xor" && s.ends_with("x_to=comb");
+            clk |= *g == "clk";
+        }
+    }
+    assert!(comb && clk && maps > 50, "{maps} vectors with a macrocell in use");
+}

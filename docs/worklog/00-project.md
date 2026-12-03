@@ -397,10 +397,10 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 ## Open issues
 
 Project level (the workstreams' own are in their logs):
-* **PROVEN is equal to the model, and the model has inferred rows** (2026-12-02): the T
-  flip-flop XOR error passed every proof for eight days. To do (log 06): list the rows of
-  spec F2.8 the fitter can produce that neither the vendor corpus nor the bench covers, and
-  give each a bench experiment; make that a rule for every new fuse combination.
+* ~~**PROVEN is equal to the model, and the model has inferred rows**~~ (2026-12-02): done
+  the same day as an audit and a test (spec F2.9a, `tools/fuzzers/fuse-coverage`, log 06):
+  every macrocell setting a fit has must be in a vendor fit or a bench image. Left (log 06):
+  settings of two circuits together, and a wider vendor set.
 * **Upstream contributions**, each only with the user's go-ahead: prjbureau (the ATF1508AS
   database and `.tt2` route of the fork's branch `atf1508as`, BE programming, silicon facts; log
   03), an OpenOCD `atf15xx` PLD driver (log 08), a fix for `jedec` 0.1.0's default-only files

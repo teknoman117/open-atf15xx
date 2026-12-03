@@ -1221,3 +1221,28 @@ For the blog: "proven" had been printed on every one of those builds, and it was
 proof says the fuses compute the Verilog under the model. The model was a table with a
 column saying how each row is known, and this row said "oracle, by simulation". The one
 instrument that does not share the model's assumptions is the chip.
+
+The obvious next question was how many more rows like that there were. A small tool now reads
+a fuse map and lists, macrocell by macrocell, which setting each of its circuits has: what
+reaches the XOR, where D comes from, what a foldback host is otherwise, what lends to a
+cascade and what receives it. Run over our 480 fits, over 2435 fits the vendor's fitter made
+of the same netlists, and over the images on the bench, it said two things. The vendor's
+fitter, given our netlists, never uses the XOR term at all, so every XOR setting of ours
+stood on the bench alone. And six kinds of macrocell that our fits use by the hundred had
+never been on the bench or in a vendor fit: the register of a lender cell, a foldback hosted
+on an input register (which the new adders count on), an input register or a lender in the
+middle of a cascade chain, an XOR cell fed by a cascade. Each got a bench design that
+afternoon. All of them worked, which is the less dramatic outcome and the one worth having.
+The list of settings with evidence is now a file in the repository, and the test suite fails
+any fit, however well proven, that has a setting not on it.
+
+The same afternoon closed three old annoyances by reading instead of guessing. The periodic
+silicon check had failed about every other run; it now kept its output, and the output said
+the hand-toggled clock wire had double-counted once, as it does on three steps in a
+thousand, with the vendor's fit as with ours. The experiment now reads the whole counter
+over boundary scan when it disagrees and tells a glitch from a wrong count. A latch design's
+formal proof had ended in a Yosys error for two days: running the proof script one command at
+a time showed a newer Yosys writing "undefined" for set and clear asserted together, on a
+branch that can never be taken. And the one design whose simulation started a toggle out of
+phase had its inverted clock written as the complement of a pin rising rather than the pin
+falling, which is the same thing everywhere except at time zero.

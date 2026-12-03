@@ -1,0 +1,2 @@
+# group	signature	why it is accepted without a vendor fit or a bench image of its own
+casin	receives XorB=0 Pt2Mux=1 Pt1Mux=0 CasMux=0 own_sum=0	the same cell with product terms of its own in the sum is on the bench (chainx, exp_chain.py); a sum that is the cascade alone is in vendor fits (a foldback host that passes a cascade on); row 5 is an OR

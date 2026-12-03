@@ -74,9 +74,14 @@ pub fn emit(m: &Model, o: &EmitOptions) -> String {
     }
     writeln!(v, "module {} (\n  {}\n);", o.module, ports.join(",\n  ")).unwrap();
     // global networks
+    // (an inverted network also by its source: a flip-flop on it is written as clocked by the
+    // falling edge of the source, see the registers below)
     for n in 0..3 {
         let (s, inv) = m.gclk[n];
         writeln!(v, "  wire gclk{} = {}{};", n + 1, sig(s), if inv { " ^ 1'b1" } else { "" }).unwrap();
+        if inv {
+            writeln!(v, "  wire gclk{}_src = {};", n + 1, sig(s)).unwrap();
+        }
     }
     writeln!(v, "  wire gclr = {}{};", sig(m.gclr.0), if m.gclr.1 { " ^ 1'b1" } else { "" }).unwrap();
     for n in 0..6 {
@@ -202,7 +207,17 @@ pub fn emit(m: &Model, o: &EmitOptions) -> String {
                 writeln!(v, "  reg q_{i} = {pu};").unwrap();
             } else {
                 writeln!(v, "  reg q_{i} = {pu};").unwrap();
-                let mut sens = if mc.clock == Clock::High { vec![] } else { vec![format!("posedge clk_{i}")] };
+                // a flip-flop on an inverted global network: the falling edge of the network's
+                // source, not the rising edge of a wire that is its complement. The same
+                // function; but a simulator starts every net at 0 or X, so the complement
+                // rises at time 0 while the source model's `negedge pin` sees nothing (or the
+                // other way round), and the two models start a toggle apart (log 04,
+                // 2026-12-02: `vedges` proven and failing its simulation at step 0)
+                let clock_edge = match mc.clock {
+                    Clock::Global(n) if m.gclk[n as usize - 1].1 => format!("negedge gclk{n}_src"),
+                    _ => format!("posedge clk_{i}"),
+                };
+                let mut sens = if mc.clock == Clock::High { vec![] } else { vec![clock_edge] };
                 for (s, _) in &prio {
                     sens.push(format!("posedge {s}"));
                 }

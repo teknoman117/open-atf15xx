@@ -23,6 +23,7 @@ how, the commands, the last results) and a `CLAUDE.md` (the rules for an agent s
 | 7a | [`fitter-cascade`](fitter-cascade/) | fitter | cascade chains: one helper per further 5 product terms, MC−1, MC−2, … downwards, at most 6 macrocells (30 terms) | the capacity model (spec F4.3, `atf15xx-fit/src/capacity.rs`) |
 | 8 | [`prjbureau`](prjbureau/) | fitter, via prjbureau's fuzzers | prjbureau's fuse database incl. the new ATF1508AS entry | the fuse map and boundary-scan parts `atf15xx-arch` generates at build time from the pinned submodule |
 | 9 | [`fitter-timing`](fitter-timing/) | fitter (SDF output) + datasheets | speed-grade timing tables, delay composition | `atf15xx-arch/data/timing.json` (spec F8) |
+| 11 | [`fuse-coverage`](fuse-coverage/) | fitter (its fits of our netlists) and the bench | which macrocell settings our fitter writes that neither a vendor fit nor a bench image has | `fuse-coverage/covered.tsv`, checked by the RTL tests; bench experiments (spec F2.9) |
 | 10 | [`fitter-conformance`](fitter-conformance/) | fitter | how closely our fitter reproduces the vendor's | regression numbers |
 
 Step 3 uses the database of step 8 (the submodule's committed `database.json` is enough; step 8

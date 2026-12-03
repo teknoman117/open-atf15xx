@@ -155,6 +155,160 @@ pub fn stats(dec: &Decoded) -> Stats {
     s
 }
 
+/// The feature combinations of a fuse map's macrocells, by the rows of spec F2.8 that give them
+/// their meaning: `(group, signature)` per macrocell and group that applies to it. The same
+/// listing over the vendor's fuse maps, the bench's and our fitter's shows which combinations
+/// our fitter writes that only the model vouches for (`tools/fuzzers/fuse-coverage`).
+///
+/// A group holds the fuses of one circuit of the macrocell, so that a signature is a setting
+/// of that circuit and not a product of unrelated settings:
+/// `xor` (rows 6, 6a, 7: what reaches the XOR and where its output goes), `dq` (rows 8, 12: the
+/// D source and the output and feedback taps), `clk` (rows 9, 10), `arap` (row 11: which
+/// resets and presets act), `oe` (rows 13, 14), `fold` (row 3: what else a foldback host is),
+/// `cas` (row 5, the lending side: what the macrocell whose sum goes to the cascade is
+/// itself) and `casin` (the receiving side).
+pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
+    let mut out = vec![];
+    for (i, c) in dec.macrocells.iter().enumerate() {
+        let b = |k: McBit| u8::from(c.bit(k));
+        let p = |k: usize| u8::from(c.pts[k].is_some());
+        let fold = c.bit(McBit::Pt1Mux) && c.pts[0].is_some();
+        let fast_in = !c.bit(McBit::DMux) && !c.bit(McBit::OMux);
+        let cas_in = i % 16 != 0 && dec.macrocells[i - 1].bit(McBit::CasMux) && dec.macrocells[i - 1].uses_pts();
+        let logic = c.pts[1..].iter().any(Option::is_some) || (c.pts[0].is_some() && !fold) || c.bit(McBit::CasMux) || fast_in || cas_in;
+        // (an input pin's or an unused pin's macrocell: nothing powered, never driven; the
+        // vendor's and our idle pattern has `CasMux` = 1 there)
+        let idle =
+            c.bit(McBit::PtPowerOff) && !c.bit(McBit::OeMux0) && !c.bit(McBit::OeMux1) && !c.bit(McBit::OeMux2) && !fast_in && !cas_in;
+        let logic = logic && !idle;
+        if fold {
+            out.push((
+                "fold",
+                format!(
+                    "host logic={} XorB={} Pt2Mux={} CasMux={} fast_in={} cas_in={}",
+                    u8::from(logic),
+                    b(McBit::XorB),
+                    b(McBit::Pt2Mux),
+                    b(McBit::CasMux),
+                    u8::from(fast_in),
+                    u8::from(cas_in)
+                ),
+            ));
+        }
+        if !logic {
+            continue;
+        }
+        let sum = (0..5).any(|k| c.pt_use[k] == atf15xx_arch::decode::PtUse::Sum && c.pts[k].is_some()) || cas_in;
+        // is the register in use (a tap reads Q), and is x read without it
+        let reg = !(c.bit(McBit::OMux) && c.bit(McBit::FbMux));
+        // (a pin tap counts only when the pin is driven)
+        let driven = c.bit(McBit::OeMux0) || c.bit(McBit::OeMux1) || c.bit(McBit::OeMux2);
+        let comb = c.bit(McBit::FbMux) || (c.bit(McBit::OMux) && driven);
+        if c.bit(McBit::DMux) || comb {
+            out.push((
+                "xor",
+                format!(
+                    "XorB={} Pt2Mux={} CasMux={} Invert={} sum={} pt2={} x_to={}{}",
+                    b(McBit::XorB),
+                    b(McBit::Pt2Mux),
+                    b(McBit::CasMux),
+                    b(McBit::Invert),
+                    u8::from(sum),
+                    p(1),
+                    if c.bit(McBit::DMux) && reg { "D" } else { "" },
+                    if comb { "comb" } else { "" }
+                ),
+            ));
+        }
+        out.push((
+            "dq",
+            format!(
+                "DMux={} OMux={} FbMux={} Storage={} XorB={} pt2={}",
+                b(McBit::DMux),
+                b(McBit::OMux),
+                b(McBit::FbMux),
+                b(McBit::Storage),
+                b(McBit::XorB),
+                p(1)
+            ),
+        ));
+        if reg {
+            out.push((
+                "clk",
+                format!(
+                    "Storage={} Pt4Mux={} Pt4Func={} Gclk1={} Gclk0={} pt4={}",
+                    b(McBit::Storage),
+                    b(McBit::Pt4Mux),
+                    b(McBit::Pt4Func),
+                    b(McBit::Gclk1),
+                    b(McBit::Gclk0),
+                    p(3)
+                ),
+            ));
+            // row 11: reset by PT3, by GCLR (`GclrMux` = 0), preset by PT5
+            out.push((
+                "arap",
+                format!(
+                    "Storage={} reset_pt3={} reset_gclr={} preset_pt5={}",
+                    b(McBit::Storage),
+                    u8::from(c.bit(McBit::Pt3Mux) && c.pts[2].is_some()),
+                    u8::from(!c.bit(McBit::GclrMux)),
+                    u8::from(c.bit(McBit::Pt5Mux) && c.bit(McBit::Pt5Func) && c.pts[4].is_some())
+                ),
+            ));
+        }
+        // row 13: off, a global network (codes 1 to 6 are one multiplexer), or code 7 with
+        // what PT5 is
+        let code = (b(McBit::OeMux2), b(McBit::OeMux1), b(McBit::OeMux0));
+        out.push((
+            "oe",
+            match code {
+                (0, 0, 0) => "off".to_string(),
+                (1, 1, 1) => format!(
+                    "code 7 Pt5Func={} Pt5Mux={} pt5={} OpenDrain={} OMux={}",
+                    b(McBit::Pt5Func),
+                    b(McBit::Pt5Mux),
+                    p(4),
+                    b(McBit::OpenDrain),
+                    b(McBit::OMux)
+                ),
+                _ => format!("global network OpenDrain={} OMux={}", b(McBit::OpenDrain), b(McBit::OMux)),
+            },
+        ));
+        if c.bit(McBit::CasMux) {
+            out.push((
+                "cas",
+                format!(
+                    "lends own_pts={} Pt2Mux={} XorB={} fast_in={} x_to={}{} Invert={} fold={} cas_in={}",
+                    u8::from(c.uses_pts()),
+                    b(McBit::Pt2Mux),
+                    b(McBit::XorB),
+                    u8::from(fast_in),
+                    if c.bit(McBit::DMux) && reg { "D" } else { "" },
+                    if comb { "comb" } else { "" },
+                    b(McBit::Invert),
+                    u8::from(fold),
+                    u8::from(cas_in)
+                ),
+            ));
+        }
+        if cas_in {
+            out.push((
+                "casin",
+                format!(
+                    "receives XorB={} Pt2Mux={} Pt1Mux={} CasMux={} own_sum={}",
+                    b(McBit::XorB),
+                    b(McBit::Pt2Mux),
+                    b(McBit::Pt1Mux),
+                    b(McBit::CasMux),
+                    u8::from((0..5).any(|k| c.pt_use[k] == atf15xx_arch::decode::PtUse::Sum && c.pts[k].is_some()))
+                ),
+            ));
+        }
+    }
+    out
+}
+
 /// `MC16.CasMux=1` -> (fuse address, value).
 pub fn parse_setting(f: Family, s: &str) -> Result<(usize, bool)> {
     let bad = || anyhow!("bad setting '{s}' (want MC<n>.<Bit>=0|1)");

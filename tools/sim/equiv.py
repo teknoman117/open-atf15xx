@@ -181,11 +181,32 @@ def miter(gold_v, gate_v, assume_v, reset, ignore, skip, single_change=False):
     return '\n'.join(m) + '\n'
 
 
+# For a storage element with a set and a clear, `clk2fflogic` (Yosys 0.69 and 0.71; not the
+# Yosys of 2026-11-29) writes an undefined value for both asserted at once (a multiplexer with
+# a constant x), and `write_aiger` then refuses the design. Verilog's `if (r) ... else if (s)`
+# and the fuse map's model both give the clear priority, and `proc` builds set and clear so
+# that they never are both asserted: the x is on a branch that is never taken. Only those
+# constants are set to 0 (clear wins); an x of the design's own stays and is still refused.
+CLK2FF_UNDEF = 'setundef -zero c:$auto$clk2fflogic*'
+
+
+def negedge_regs(v):
+    """(name, initial value) of the registers a Yosys-written Verilog model loads on a falling
+    edge and nothing else (`always @(negedge X)` with one edge), where declared with a value."""
+    init = dict(re.findall(r'^\s*reg\s+(?:\[[^\]]+\]\s*)?(\S+)\s*=\s*([^;]+);', v, re.M))
+    out = []
+    for body in re.findall(r'always\s*@\(\s*negedge\s+[^\s)]+\s*\)(.*?)(?=^\s*(?:always|assign|wire|reg|endmodule)\b)', v, re.M | re.S):
+        for name in re.findall(r'(\S+)\s*<=', body):
+            if name in init and (name, init[name]) not in out:
+                out.append((name, init[name].strip()))
+    return out
+
+
 def yosys_prep(init_free):
     s = ['read_verilog -formal gold.v gate.v miter.v', 'hierarchy -top miter', 'proc']
     if init_free:
         s.append('setattr -unset init gold/w:* gate/w:*')
-    s += ['flatten', 'opt_clean', 'clk2fflogic', 'opt -keepdc -fast', 'opt_clean']
+    s += ['flatten', 'opt_clean', 'clk2fflogic', CLK2FF_UNDEF, 'opt -keepdc -fast', 'opt_clean']
     return s
 
 
@@ -383,7 +404,7 @@ def diagnose_init(work, logname, steps=60, seed=1, timeout=900):
         last = row
         sets += ['-set-at %d %s %s' % (t, k, row[k]) for k in ins if row.get(k) in ('0', '1')]
     ys = ['read_verilog -formal gold.v gate.v miter.v', 'hierarchy -top miter', 'proc',
-          'setattr -unset init gold/w:* gate/w:*', 'flatten', 'opt_clean', 'clk2fflogic', 'opt -keepdc -fast',
+          'setattr -unset init gold/w:* gate/w:*', 'flatten', 'opt_clean', 'clk2fflogic', CLK2FF_UNDEF, 'opt -keepdc -fast',
           'sat -seq %d -set mism 0 %s -enable_undef -set-init-def -set-def-inputs -timeout 600' % (steps, ' '.join(sets))]
     open(os.path.join(work, 'init_diag.ys'), 'w').write('\n'.join(ys) + '\n')
     try:
@@ -469,6 +490,14 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
             # and cannot hold another value: only closed latches get a free initial value
             cond = ' && '.join(['%s.%s_%s !== 1\'b1' % (inst, k, i) for k, h in (('ar', ar), ('ap', ap), ('clk', lat)) if h]) or '1'
             t.append('    if (%s) %s.q_%s = %s;' % (cond, inst, i, v))
+    # a Verilog source's registers on a falling edge: the pins go X -> 0 at time 0, which is a
+    # negedge to the source model and nothing to the fuse map's (whose registers are set
+    # above), so such a register would start one load ahead. Give it its declared initial
+    # value back (registers with one edge in their sensitivity list only: no asynchronous
+    # control that could be asserted now)
+    if not init_free:
+        for name, v in negedge_regs(gold_v):
+            t.append('    g.%s = %s;' % (name, v))
     t.append('    #5;')
     t.append('    f = $fopen("sim_out.csv", "w");')
     t.append('    for (i = 0; i < %d; i = i + 1) begin' % steps)

@@ -1,12 +1,15 @@
-# The pins of acc16 on the ATF1508AS-TQFP100 (tools/flow/pins_to_acf.py from a fit of 2026-12-02)
+# The pins of acc16 on the ATF1508AS-TQFP100 (tools/flow/pins_to_acf.py from its density fit of
+# 2026-12-02, the adder over foldbacks, spec F9.15: 35 macrocells; until then the pinout of the
+# fit with propagate nodes, which the foldback form cannot use: its bits were spread over the
+# blocks without regard to foldback hosts)
 set_io clk 87
 set_io q[0] 92
-set_io q[10] 2
-set_io q[11] 16
-set_io q[12] 7
-set_io q[13] 19
-set_io q[14] 8
-set_io q[15] 20
+set_io q[10] 6
+set_io q[11] 7
+set_io q[12] 2
+set_io q[13] 16
+set_io q[14] 17
+set_io q[15] 19
 set_io q[1] 93
 set_io q[2] 94
 set_io q[3] 96
@@ -18,16 +21,16 @@ set_io q[8] 1
 set_io q[9] 5
 set_io x[0] 14
 set_io x[10] 21
-set_io x[11] 17
+set_io x[11] 20
 set_io x[12] 37
 set_io x[13] 36
 set_io x[14] 35
 set_io x[15] 33
 set_io x[1] 13
-set_io x[2] 10
-set_io x[3] 12
+set_io x[2] 12
+set_io x[3] 10
 set_io x[4] 9
-set_io x[5] 6
+set_io x[5] 8
 set_io x[6] 25
 set_io x[7] 24
 set_io x[8] 23

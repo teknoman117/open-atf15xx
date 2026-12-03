@@ -23,25 +23,35 @@ done
 # vacc8 once more as a lookahead adder over foldback propagate terms (spec F9.15), which the
 # search does not keep for a design this small: the form alone (ATF15XX_FORMS) and the first
 # strategy that makes its foldbacks (ATF15XX_ONLY_STRATEGY, both test hooks)
-for s in $(seq 30 70); do
-  ATF15XX_FORMS=fold4 ATF15XX_ONLY_STRATEGY=$s ATF15XX_ORDERS=0 target/release/atf15xx-tool build tests/rtl/vacc8.v --top vacc8 \
-    -d ATF1508AS-PLCC84 --map words -o $S/vacc8x --timestamp X > $S/vacc8x.log 2>&1
-  grep -q 'hinted nodes as foldbacks' $S/vacc8x.log && break
+# vaccr the same way: its input registers then host foldbacks
+for d in vacc8x:vacc8 vaccr:vaccr; do
+  o=${d%%:*}; n=${d##*:}
+  for s in $(seq 30 70); do
+    ATF15XX_FORMS=fold4 ATF15XX_ONLY_STRATEGY=$s ATF15XX_ORDERS=0 target/release/atf15xx-tool build tests/rtl/$n.v --top $n \
+      -d ATF1508AS-PLCC84 --map words -o $S/$o --timestamp X > $S/$o.log 2>&1
+    grep -q 'hinted nodes as foldbacks' $S/$o.log && break
+  done
 done
-# .tt2 designs through the fitter (inreg_cascade packs its input register: input_registers=on)
-for n in inreg_cascade fold3 fold4 txor; do
-  mkdir -p $S/$n; set=(); [ $n = inreg_cascade ] && set=(--set input_registers=on)
-  target/release/atf15xx-tool fit tools/silicon/designs/$n.tt2 -d P1508C84 "${set[@]}" -o $S/$n/$n > $S/$n.log 2>&1 \
-    && target/release/atf15xx-tool svf -d ATF1508AS:pv:$S/$n/$n.jed -o $S/$n/$n.svf >> $S/$n.log 2>&1 \
+# .tt2 designs through the fitter (inreg_cascade packs its input register: input_registers=on;
+# chain: the density fit, a lender and an input register in its cascade chain; chainx: the
+# same design with the XOR split, an XOR cell that receives a cascade)
+for n in inreg_cascade fold3 fold4 txor chain chainx; do
+  f=$n; [ $n = chainx ] && f=chain
+  mkdir -p $S/$n; set=()
+  case $n in inreg_cascade) set=(--set input_registers=on);;
+             chain) set=(--set input_registers=on --set density=on);;
+             chainx) set=(--set input_registers=on --set density=on --set xor_split=on);; esac
+  target/release/atf15xx-tool fit tools/silicon/designs/$f.tt2 -d P1508C84 "${set[@]}" -o $S/$n/$f > $S/$n.log 2>&1 \
+    && target/release/atf15xx-tool svf -d ATF1508AS:pv:$S/$n/$f.jed -o $S/$n/$f.svf >> $S/$n.log 2>&1 \
     || echo "build $n: FAIL ($S/$n.log)"
 done
 pass=0; fail=0
 note() { if [ "$1" = 0 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 # every image proven against its source before it is programmed
-for n in vblink vcount vcnt40 vxor voe1 vacc8 vacc8x inreg_cascade fold3 fold4 txor; do
-  f=$n; [ $n = vacc8x ] && f=vacc8
-  case $n in inreg_cascade|fold3|fold4|txor) src=(--tt2 tools/silicon/designs/$n.tt2);;
-                                            *) src=(--verilog tests/rtl/$f.v --top $f);; esac
+for n in vblink vcount vcnt40 vxor voe1 vacc8 vacc8x vaccr inreg_cascade fold3 fold4 txor chain chainx; do
+  f=$n; [ $n = vacc8x ] && f=vacc8; [ $n = chainx ] && f=chain
+  case $n in inreg_cascade|fold3|fold4|txor|chain|chainx) src=(--tt2 tools/silicon/designs/$f.tt2);;
+                                                         *) src=(--verilog tests/rtl/$f.v --top $f);; esac
   g=$(timeout 600 python3 tools/sim/equiv.py $S/$n/$f.jed --device P1508C84 "${src[@]}" \
       --fit $S/$n/$f.fit --budget 120 --work .scratch/sim/silicon_$n 2>&1 | grep -oE 'GUARANTEE: [A-Z]+( [0-9]+)?')
   [ "$g" = "GUARANTEE: PROVEN" ]; note $? "prove $n ($g)"
@@ -56,17 +66,29 @@ run "Verilog flow (vblink at 66.6 MHz, vcount)" python3 $B/exp_verilog.py
 run "40-bit carry chain over boundary scan" python3 $B/exp_vcnt40.py
 run "seq session (vcnt40 driven over EXTEST)" python3 $B/exp_dbg_seq_vcnt40.py
 run "XOR synthesis" python3 $B/exp_vxor.py
-# a T flip-flop's XOR (spec F2.8 row 6a): Q has the input PT2 would use, on every fuse
-# combination; then an accumulator as the fitter builds it (T flip-flops: none may have PT2 on
-# its XOR) and as a lookahead adder over foldbacks (D flip-flops, the XOR term reading foldbacks)
-run "T flip-flop and the XOR term (8 fuse combinations)" python3 $B/exp_txor.py
+# a register's XOR (spec F2.8 rows 6 and 6a): a D and a T flip-flop under every setting of
+# XorB/Pt2Mux/CasMux/Invert (on a T flip-flop Q has the input PT2 would use); then an
+# accumulator as the fitter builds it (T flip-flops: none may have PT2 on its XOR) and as a
+# lookahead adder over foldbacks (D flip-flops, the XOR term reading foldbacks)
+run "D and T flip-flop and the XOR term (16 fuse combinations)" python3 $B/exp_txor.py
 count() { target/release/atf15xx-sim equations $1 --device P1508C84 | awk "/^MC/ {t = /TFlipFlop/} $2 {n++} END {print n + 0}"; }
+# has FILE TEXT: does a macrocell of the image have the feature combination (atf15xx-sim combos)
+has() { target/release/atf15xx-sim combos $1 2>/dev/null | grep -c "$2"; }
 txor=$(count $S/vacc8/vacc8.jed 't && /\[Xor\]/')
 [ "$txor" = 0 ]; note $? "vacc8: no T flip-flop with PT2 on its XOR ($txor)"
 run "accumulator" python3 $B/exp_vacc8.py vacc8
 xfold=$(count $S/vacc8x/vacc8.jed '!t && /\[Xor\].*fold_/')
 [ "$xfold" -ge 1 ]; note $? "vacc8x: D flip-flops with foldbacks on the XOR term ($xfold)"
 run "accumulator as a lookahead adder over foldbacks" python3 $B/exp_vacc8.py vacc8x
+k=$(has $S/vaccr/vaccr.jed 'host logic=1 .* fast_in=1')
+[ "$k" -ge 1 ]; note $? "vaccr: foldbacks hosted on fast input registers ($k)"
+run "foldbacks hosted on input registers" python3 $B/exp_vaccr.py
+k=$(has $S/chain/chain.jed 'lends .* fast_in=1 .* cas_in=1'); l=$(has $S/chain/chain.jed 'lends own_pts=1 Pt2Mux=1 .* cas_in=1')
+[ "$k" -ge 1 ] && [ "$l" -ge 1 ]; note $? "chain: an input register ($k) and a lender ($l) in the middle of a cascade chain"
+run "cascade chain through an input register and a lender" python3 $B/exp_chain.py chain
+k=$(has $S/chainx/chain.jed 'receives XorB=0 Pt2Mux=1')
+[ "$k" -ge 1 ]; note $? "chainx: an XOR cell that receives a cascade ($k)"
+run "XOR cell receiving a cascade" python3 $B/exp_chain.py chainx
 run "OE1 global output enable" python3 $B/exp_oe1.py
 run "input register + cascade helper" python3 $B/exp_inreg_cascade.py
 run "common-cube De Morgan foldback (fold3)" python3 $B/truth.py $S/fold3/fold3.svf $S/fold3/fold3.jed \

@@ -376,7 +376,8 @@ non-identical 1508 output (**open**).
   delay 2·tSEXP instead of tUIM + tLAD). Foldback expanders go on free macrocells, or (with
   `logic_doubling`, `Options::density`, or when none is free) on a macrocell with logic whose PT1
   product is moved to a free PT.
-* **Fewest macrocells** (`Options::density`, ours, 2026-11-29; set by the strategy search for
+* **Fewest macrocells** (`Options::density`, ours, 2026-11-29; for a `.tt2` fit
+  `--set density=on` / `-strategy density on`, 2026-12-02; set by the strategy search for
   every goal since 2026-12-02: it changes no path delay, and the speed goal without it returned
   fits with a foldback on a macrocell of its own, 76 in the 121 test runs):
   foldback expanders on logic before free macrocells (above), and with `logic_doubling` allowed

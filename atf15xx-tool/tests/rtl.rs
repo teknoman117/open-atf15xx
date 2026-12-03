@@ -4,7 +4,10 @@
 //!
 //! The tests are ignored by default: they need `make`, Yosys, Python and a simulator (iverilog or
 //! Verilator), and all of them take minutes. A test fails when a fitted design fails its check,
-//! or when a design no longer fits a part the Makefile does not list in `NAME_NOFIT`.
+//! when a design no longer fits a part the Makefile does not list in `NAME_NOFIT`, or when its
+//! fuse map has a macrocell feature combination that neither a vendor fit nor a bench image
+//! has (`tools/fuzzers/fuse-coverage/covered.tsv`): the check proves a fit against the model,
+//! and for such a combination the model is all there is.
 //!
 //! ```text
 //! cargo test --release -p atf15xx-tool --test rtl -- --ignored            # every design
@@ -65,6 +68,53 @@ fn main() {
     libtest_mimic::run(&args, trials).exit();
 }
 
+/// The fit's macrocell feature combinations (`atf15xx-sim combos`) against the covered ones.
+fn covered(rtl: &Path, out: &Path, run: &str) -> Result<(), Failed> {
+    let root = rtl.join("..").join("..");
+    let list = root.join("tools").join("fuzzers").join("fuse-coverage").join("covered.tsv");
+    let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
+    let known: std::collections::BTreeSet<(&str, &str)> = text
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            Some((f.next()?, f.next()?))
+        })
+        .collect();
+    // (the fuse map is named after the build's top module, which a design with a fixed pinout
+    // shares with the design it is the pinout of)
+    let dir = out.join(run);
+    let jed = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|x| x == "jed"))
+        .ok_or_else(|| format!("no fuse map in {}", dir.display()))?;
+    let sim =
+        std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("target")).join("release").join("atf15xx-sim");
+    let o = Command::new(&sim).arg("combos").arg(&jed).output().map_err(|e| format!("{}: {e}", sim.display()))?;
+    if !o.status.success() {
+        return Err(format!("atf15xx-sim combos failed: {}", String::from_utf8_lossy(&o.stderr)).into());
+    }
+    let listing = String::from_utf8_lossy(&o.stdout);
+    let new: Vec<String> = listing
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (g, s) = (f.next()?, f.next()?);
+            (!known.contains(&(g, s))).then(|| format!("{g}: {s}"))
+        })
+        .collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "proven, but with macrocell feature combinations that no vendor fit and no bench image has ({}): {}; see tools/fuzzers/fuse-coverage/README.md",
+        jed.display(),
+        new.join("; ")
+    )
+    .into())
+}
+
 /// Build and check one run through the Makefile, and judge its `check.log`.
 fn check(rtl: &Path, tool: &Path, out: &Path, goal: Option<&str>, run: &str, nofit: bool) -> Result<(), Failed> {
     let log = out.join(run).join("check.log");
@@ -87,7 +137,7 @@ fn check(rtl: &Path, tool: &Path, out: &Path, goal: Option<&str>, run: &str, nof
         return Err(format!("does not fit: {}", build.lines().last().unwrap_or("?")).into());
     }
     if result == "PASS" {
-        return Ok(());
+        return covered(rtl, out, run);
     }
     let guarantee = text.lines().find(|l| l.starts_with("GUARANTEE:")).unwrap_or("no GUARANTEE line");
     Err(format!("{guarantee}; RESULT {result} ({})", log.display()).into())

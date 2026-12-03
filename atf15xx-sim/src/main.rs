@@ -149,6 +149,12 @@ enum Cmd {
         #[arg(short, long)]
         device: String,
     },
+    /// Count the macrocell feature combinations of fuse maps, by the spec rows that define them
+    /// (one line per combination: group, signature, count, an example)
+    Combos {
+        /// JEDEC fuse maps (the family is read from each), or `@FILE` with one path per line
+        jeds: Vec<String>,
+    },
     /// Simulate two fuse maps with the same random stimulus and compare every pin
     Compare {
         /// First JEDEC fuse map
@@ -350,6 +356,42 @@ fn run(cli: Cli) -> Result<()> {
                 for mc in mcs {
                     print!("{}", info::mc_lines(&dec, dev, mc)?);
                 }
+            }
+        }
+        Cmd::Combos { jeds } => {
+            let mut paths: Vec<PathBuf> = vec![];
+            for j in jeds {
+                match j.strip_prefix('@') {
+                    Some(f) => paths.extend(
+                        std::fs::read_to_string(f)
+                            .with_context(|| format!("reading {f}"))?
+                            .lines()
+                            .filter(|l| !l.is_empty())
+                            .map(PathBuf::from),
+                    ),
+                    None => paths.push(PathBuf::from(j)),
+                }
+            }
+            let mut count: BTreeMap<(&'static str, String), (usize, String)> = BTreeMap::new();
+            let mut read = 0;
+            for path in &paths {
+                let fz = match atf15xx_sim::read_jed(path) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        eprintln!("skipped {}: {e:#}", path.display());
+                        continue;
+                    }
+                };
+                read += 1;
+                let dec = atf15xx_arch::decode::decode(fz.family, &fz.bits);
+                for (g, s) in info::combos(&dec) {
+                    let e = count.entry((g, s)).or_insert_with(|| (0, path.display().to_string()));
+                    e.0 += 1;
+                }
+            }
+            eprintln!("{read} fuse maps");
+            for ((g, s), (k, ex)) in count {
+                println!("{g}\t{s}\t{k}\t{ex}");
             }
         }
         Cmd::Stats { jed, device } => {

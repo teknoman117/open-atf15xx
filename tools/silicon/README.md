@@ -29,16 +29,20 @@ tests, through the Yosys flow, `vblink` timing-driven for the 66.6 MHz oscillato
 ones in `designs/` through the fitter), proves each against
 its source (`tools/sim/equiv.py`), then programs and exercises them one by one on the bench: the
 Verilog flow (`exp_verilog.py`), the 40-bit carry chain over boundary scan (`exp_vcnt40.py`) and
-driven over EXTEST (`exp_dbg_seq_vcnt40.py`), XOR synthesis (`exp_vxor.py`), a T flip-flop under
-every setting of the XOR's fuses (`exp_txor.py`: PT2 is not on a T flip-flop's XOR, spec F2.8 row
-6a), an accumulator as the fitter builds it and as a lookahead adder over foldbacks
-(`exp_vacc8.py` on two builds of `vacc8`, spec F9.15), OE1 as a global output
+driven over EXTEST (`exp_dbg_seq_vcnt40.py`), XOR synthesis (`exp_vxor.py`), a D and a T
+flip-flop under every setting of the XOR's fuses (`exp_txor.py`: PT2 is not on a T flip-flop's
+XOR, spec F2.8 row 6a; a lender's register), an accumulator as the fitter builds it and as a
+lookahead adder over foldbacks (`exp_vacc8.py` on two builds of `vacc8`, spec F9.15),
+foldbacks hosted on fast input registers (`exp_vaccr.py`), a cascade chain through an input
+register and a lender and into an XOR cell (`exp_chain.py` on two fits of `chain.tt2`), OE1 as
+a global output
 enable (`exp_oe1.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
 (`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
 and the lender test again, which leaves a correct image on the chip. One line per check, a summary,
 exit 1 if anything failed; each experiment's whole output is kept in
-`.scratch/silicon/exp_<n>.out` (about 7 minutes). Needs Yosys, iverilog or Verilator, OpenOCD and the bench: the FT232H shows
+`.scratch/silicon/exp_<n>.out` (about 11 minutes). Which experiment vouches for which macrocell
+setting, and what the fitter writes that none does: `tools/fuzzers/fuse-coverage`. Needs Yosys, iverilog or Verilator, OpenOCD and the bench: the FT232H shows
 up only as USB `0403:6014` (no tty), the Uno as `/dev/ttyACM0`. Known bench effect (2026-11-30,
 log 06): `vcount`'s hand-toggled clock (Uno D4 → P81) is now and then counted twice and the counter
 now and then clears, with the vendor's image of the same netlist too, so the Verilog-flow check

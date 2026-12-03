@@ -66,6 +66,7 @@ pub fn apply(o: &mut Options, key: &str, v: &[String]) -> bool {
         "input_registers" => o.pack_input_registers = b(false),
         "observable_registers" => o.observable_registers = b(false),
         "xor_split" => o.xor_split = b(false),
+        "density" => o.density = b(false),
         "gck_itd" => {
             o.itd = match v.first().map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("off") => [false; 3],
