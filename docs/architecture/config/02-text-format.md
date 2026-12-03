@@ -33,6 +33,16 @@ the key path (`mc.3.oe_mux: 'goe9' is not one of off, goe4, …`).
 `uim<m>`, `!uim<m>` (C1.2). The writer lists foldbacks first, then by mux, true before
 complement; the reader accepts any order and white space.
 
+On input a literal may also name a signal, `<source>` or `!<source>`, a selector input name
+(C1.4: `MC12.fb`, `MC5.pad`, `GCLK1`, …, or the vendor's `C44fb`, `A3p`), routed through the
+UIM of the macrocell's block after the whole document is read: a source that a mux of the
+block selects takes the lowest such mux; the others get unused muxes that can reach them, as a
+maximum bipartite matching (augmenting paths; sources in the order of first use, macrocells
+and PTs ascending; muxes ascending), so that no literal's mux blocks another's. A source no
+unused mux can take is an error naming the PT's key (`mc.2.pt1: no unused UIM mux of block A
+can take MC40.fb …`). The writer names the muxes (`uim<m>`, the source in the comment), so
+`config show` of the result gives the selections back as `[uim.<B>]` entries.
+
 ## C2.3 Canonical layout
 
 `text::write` produces exactly:

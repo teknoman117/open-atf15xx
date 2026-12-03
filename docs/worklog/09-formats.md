@@ -105,6 +105,17 @@ Next: the handoff's next steps (§8).
 
 ## Journal
 
+* **2026-12-03** — **Product terms by signal name** (spec C2.2): on input a PT literal may
+  name its source (`pt1 = "!MC2.pad & MC12.fb"`); the reader routes it through the block's
+  UIM once the whole document is read: a mux that selects it already, else an unused mux
+  chosen by a bipartite matching, so a literal taken first cannot leave a later one without a
+  mux (a test builds that case from the ATF1504AS UIM table: greedy would fail, the matching
+  routes both). The canonical form stays by mux; `config show` gives the routing back.
+  ```
+  atf15xx-tool config build named.cfg.toml -o named.jed
+  atf15xx-tool config show named.jed -d ATF1504AS-PLCC44
+  ```
+
 * **2026-12-03** — **What each macrocell does, in the text form** (spec C2.1, the summary in
   each `[mc.<n>]` comment): `decode::MacrocellConfig::summary` from the decoded fuses, e.g.
   `[mc.8]  # block A, local 7, pin 7: D flip-flop (GCLK1), pin Q on, feedback x`. Writing it
@@ -141,8 +152,8 @@ Next: the handoff's next steps (§8).
 
 ## Open issues
 
-* Text names for PT literals are by UIM mux (`uim5`); a source-named input form
-  (`MC12.fb & !MC5.pad`, resolved through the block's UIM) would be easier to write by hand.
+* ~~Text names for PT literals are by UIM mux (`uim5`); a source-named input form~~: done
+  2026-12-03 (spec C2.2; journal).
 * ~~A one-line functional summary per macrocell (from `decode`) in the text form's
   comments~~: done 2026-12-03 (spec C2.1; journal).
 * ~~That ATMISP reads our JED layout is inferred (C3.1)~~: confirmed 2026-12-03, 16 of 16

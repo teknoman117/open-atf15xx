@@ -77,7 +77,8 @@ atf15xx-tool chain create -d ATF1502AS:pv:C:\\work\\a.jed -o a.chn
 The text form names every fuse (spec [C1–C3](../docs/architecture/config/README.md)): each used
 macrocell's product terms (`pt1 = "uim0 & !uim3"  # MC12.fb & !MC5.pad`) and its 21 fields, the
 UIM and global-OE selections, and the global settings, omitting what is at the vendor's
-empty-design value.
+empty-design value. By hand, a product term can name its signals (`pt1 = "MC12.fb & !MC5.pad"`):
+`config build` routes them through the block's UIM and `config show` gives the muxes back.
 
 * `atf15xx-tool config show FILE [-d DEVICE] [--all] [-o OUT]`: a JED (any) or `.cfg.toml` as text
 * `atf15xx-tool config build FILE.cfg.toml -o OUT.jed [-d DEVICE] [--created TEXT]`: text to JED

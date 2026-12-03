@@ -113,17 +113,25 @@ pub fn pt_text(f: Family, p: Pt) -> String {
         .join(" & ")
 }
 
-/// Read a product term ([`pt_text`] syntax).
-pub fn parse_pt(f: Family, s: &str) -> Result<Pt, String> {
+/// A literal of a product term as written: a resolved one, or a source name to route through
+/// the block's UIM (spec C2.2).
+#[derive(Clone, Debug)]
+enum Written {
+    Lit(Lit),
+    Source { src: Source, positive: bool },
+}
+
+/// Read a product term, source names kept (`None`: `all`).
+fn parse_pt_written(s: &str) -> Result<Option<Vec<Written>>, String> {
     match s.trim() {
-        "all" => return Ok(Pt::ALL),
-        "1" => return Ok(Pt::ONE),
+        "all" => return Ok(None),
+        "1" => return Ok(Some(vec![])),
         _ => {}
     }
     let mut lits = vec![];
     for t in s.split('&').map(str::trim) {
         let (neg, body) = match t.strip_prefix('!') {
-            Some(b) => (true, b),
+            Some(b) => (true, b.trim()),
             None => (false, t),
         };
         let lit = if let Some(n) = body.strip_prefix("fold") {
@@ -131,19 +139,114 @@ pub fn parse_pt(f: Family, s: &str) -> Result<Pt, String> {
             if neg || k >= 16 {
                 return Err(format!("bad foldback literal '{t}' (fold0..fold15, no complement)"));
             }
-            Lit::Fold(k)
+            Written::Lit(Lit::Fold(k))
         } else if let Some(n) = body.strip_prefix("uim") {
             let m: u8 = n.parse().map_err(|_| format!("bad literal '{t}'"))?;
             if m >= 40 {
                 return Err(format!("bad literal '{t}' (uim0..uim39)"));
             }
-            Lit::Uim { mux: m, positive: !neg }
+            Written::Lit(Lit::Uim { mux: m, positive: !neg })
+        } else if let Some(src) = parse_source(body) {
+            Written::Source { src, positive: !neg }
         } else {
-            return Err(format!("bad literal '{t}' (fold<n>, uim<n>, !uim<n>)"));
+            return Err(format!("bad literal '{t}' (fold<n>, uim<n>, !uim<n>, or a source such as MC5.pad)"));
         };
         lits.push(lit);
     }
-    Ok(Pt::from_lits(f, &lits))
+    Ok(Some(lits))
+}
+
+fn pt_of(f: Family, lits: Option<Vec<Lit>>) -> Pt {
+    match lits {
+        None => Pt::ALL,
+        Some(l) => Pt::from_lits(f, &l),
+    }
+}
+
+/// Read a product term ([`pt_text`] syntax). Source-named literals (C2.2) need the block's UIM
+/// and are read by [`parse`] only.
+pub fn parse_pt(f: Family, s: &str) -> Result<Pt, String> {
+    let lits = parse_pt_written(s)?
+        .map(|ls| {
+            ls.into_iter()
+                .map(|w| match w {
+                    Written::Lit(l) => Ok(l),
+                    Written::Source { .. } => Err(format!("'{s}': a source-named literal needs the block's UIM (the text form)")),
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    Ok(pt_of(f, lits))
+}
+
+/// Route the source-named literals of the product terms `pts` (`(mc, k, key path, literals)`,
+/// in macrocell and PT order) through their blocks' UIM (spec C2.2): a source a mux already
+/// selects takes the lowest such mux; the others get unused muxes that reach them, as a
+/// maximum bipartite matching (augmenting paths, sources in order of first use, muxes in
+/// ascending order), so that one literal's choice never blocks another's.
+fn route_sources(c: &mut Config, pts: Vec<(usize, usize, String, Option<Vec<Written>>)>) -> Result<(), TextError> {
+    let f = c.family;
+    for b in 0..f.blocks() {
+        let mine: Vec<&(usize, usize, String, Option<Vec<Written>>)> = pts.iter().filter(|p| (p.0 - 1) / 16 == b).collect();
+        let mut need: Vec<(Source, &str)> = vec![];
+        for (_, _, at, lits) in &mine {
+            for w in lits.iter().flatten() {
+                if let Written::Source { src, .. } = w {
+                    let selected = (0..40).any(|m| c.uim_source(b, m) == Some(*src));
+                    if !selected && !need.iter().any(|(s, _)| s == src) {
+                        need.push((*src, at));
+                    }
+                }
+            }
+        }
+        let cand: Vec<Vec<usize>> = need
+            .iter()
+            .map(|(s, _)| (0..40).filter(|&m| c.uim_sel(b, m) == Sel::Unused && f.uim_choices(m).contains(s)).collect())
+            .collect();
+        fn augment(i: usize, cand: &[Vec<usize>], seen: &mut [bool], owner: &mut [Option<usize>]) -> bool {
+            for &m in &cand[i] {
+                if !seen[m] {
+                    seen[m] = true;
+                    if owner[m].is_none_or(|j| augment(j, cand, seen, owner)) {
+                        owner[m] = Some(i);
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        let mut owner: Vec<Option<usize>> = vec![None; 40];
+        for (i, &(s, at)) in need.iter().enumerate() {
+            if !augment(i, &cand, &mut [false; 40], &mut owner) {
+                return terr(format!(
+                    "{at}: no unused UIM mux of block {} can take {} (with the other sources of the block)",
+                    block_letter(b),
+                    source_name(s)
+                ));
+            }
+        }
+        for (m, o) in owner.iter().enumerate() {
+            if let Some(i) = o {
+                c.set_uim(b, m, Some(need[*i].0)).expect("a mux that reaches the source");
+            }
+        }
+    }
+    for (mc, k, _, lits) in pts {
+        let b = (mc - 1) / 16;
+        let lits = lits.map(|ls| {
+            ls.into_iter()
+                .map(|w| match w {
+                    Written::Lit(l) => l,
+                    Written::Source { src, positive } => {
+                        let mux = (0..40).find(|&m| c.uim_source(b, m) == Some(src)).expect("routed above") as u8;
+                        Lit::Uim { mux, positive }
+                    }
+                })
+                .collect::<Vec<_>>()
+        });
+        c.mc_mut(mc).pts[k - 1] = pt_of(f, lits);
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- entries
@@ -348,6 +451,7 @@ pub fn parse(text: &str) -> Result<Config, TextError> {
         .ok_or_else(|| TextError(format!("family: unknown '{fam}' (ATF1502AS, ATF1504AS, ATF1508AS)")))?;
     let mut c = Config::new(family);
     let w = family.uim_width();
+    let mut pts = vec![];
     for (k, v) in &doc {
         match k.as_str() {
             "format" | "family" => {}
@@ -413,7 +517,8 @@ pub fn parse(text: &str) -> Result<Config, TextError> {
                     for (fk, fv) in table(t, &at)? {
                         let fat = format!("{at}.{fk}");
                         if let Some(k) = fk.strip_prefix("pt").and_then(|k| k.parse::<usize>().ok()).filter(|k| (1..=5).contains(k)) {
-                            c.mc_mut(mc).pts[k - 1] = parse_pt(family, string(fv, &fat)?).map_err(|e| TextError(format!("{fat}: {e}")))?;
+                            let lits = parse_pt_written(string(fv, &fat)?).map_err(|e| TextError(format!("{fat}: {e}")))?;
+                            pts.push((mc, k, fat, lits));
                         } else if let Some(fd) = MC_FIELDS.iter().find(|f| f.key == fk) {
                             let code = code_from(fd, fv, &fat)?;
                             c.mc_mut(mc).set_code(fd, code);
@@ -439,6 +544,8 @@ pub fn parse(text: &str) -> Result<Config, TextError> {
             _ => return terr(format!("{k}: unknown key")),
         }
     }
+    pts.sort_by_key(|p| (p.0, p.1));
+    route_sources(&mut c, pts)?;
     Ok(c)
 }
 

@@ -89,3 +89,54 @@ fn section_comments_summarise_the_macrocell() {
         "[mc.8]  # block A, local 7, pin 7: D flip-flop (clock tied high), pin Q on, feedback x"
     );
 }
+
+/// Product-term literals by source name (spec C2.2): a source the block's UIM already selects
+/// takes that mux; the others get unused muxes, matched so that one literal's choice never
+/// blocks another's; the canonical text names the muxes and comes back the same.
+#[test]
+fn source_named_literals_are_routed_through_the_uim() {
+    use atf15xx_arch::{Family, Source};
+    let f = Family::F1504;
+    let head = "format = \"atf15xx-config/1\"\nfamily = \"ATF1504AS\"\n";
+    let fuses = |src: &str| text::parse(src).unwrap().to_fuses().bits;
+    // the spec's example: MC2.pad is on mux 5 already
+    let given = format!("{head}[uim.A]\n5 = \"MC2.pad\"\n[mc.8]\npt1 = \"!MC2.pad\"\n");
+    let muxed = format!("{head}[uim.A]\n5 = \"MC2.pad\"\n[mc.8]\npt1 = \"!uim5\"\n");
+    assert_eq!(fuses(&given), fuses(&muxed));
+    // no [uim]: a mux is chosen, the comment names the sources, the canonical text reads back
+    let c = text::parse(&format!("{head}[mc.8]\npt1 = \"!MC2.pad & MC12.fb\"\n")).unwrap();
+    let w = text::write(&c);
+    let pt1 = w.lines().find(|l| l.starts_with("pt1 = ")).unwrap();
+    assert!(pt1.contains("uim") && pt1.contains("!MC2.pad") && pt1.contains("MC12.fb"), "{pt1}");
+    assert_eq!(text::parse(&w).unwrap().to_fuses().bits, c.to_fuses().bits);
+    // two sources, two free muxes a < b; s1 reaches both, s2 only a. Taken in order and
+    // greedily, s1 would take a and leave s2 without a mux.
+    let named = |s: Source| s != Source::None && text::parse_source(&text::source_name(s)) == Some(s);
+    let mut case = None;
+    'search: for a in 0..40 {
+        for b in a + 1..40 {
+            let (ca, cb) = (f.uim_choices(a), f.uim_choices(b));
+            let s1 = ca.iter().copied().find(|&s| named(s) && cb.contains(&s));
+            let s2 = ca.iter().copied().find(|&s| named(s) && !cb.contains(&s));
+            if let (Some(s1), Some(s2)) = (s1, s2) {
+                case = Some((a, b, s1, s2));
+                break 'search;
+            }
+        }
+    }
+    let (a, b, s1, s2) = case.expect("two muxes that share a source");
+    let mut doc = format!("{head}[uim.A]\n");
+    for m in (0..40).filter(|&m| m != a && m != b) {
+        let other = f.uim_choices(m).iter().copied().find(|&s| named(s) && s != s1 && s != s2).unwrap();
+        doc += &format!("{m} = \"{}\"\n", text::source_name(other));
+    }
+    doc += &format!("[mc.1]\npt1 = \"{} & {}\"\n", text::source_name(s1), text::source_name(s2));
+    let c = text::parse(&doc).unwrap();
+    assert_eq!((c.uim_source(0, a), c.uim_source(0, b)), (Some(s2), Some(s1)));
+    // a third source with no mux left is an error naming the key
+    let selected: Vec<Source> = (0..40).filter_map(|m| c.uim_source(0, m)).collect();
+    let s3 = (0..40).flat_map(|m| f.uim_choices(m).iter().copied()).find(|&s| named(s) && !selected.contains(&s)).unwrap();
+    let e =
+        text::parse(&doc.replace("\"\n[mc.1]", "\"\n[mc.2]\npt1 = \"PLACEHOLDER\"\n[mc.1]").replace("PLACEHOLDER", &text::source_name(s3)));
+    assert!(e.unwrap_err().to_string().starts_with("mc.2.pt1: no unused UIM mux of block A"));
+}
