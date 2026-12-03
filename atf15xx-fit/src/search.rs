@@ -376,10 +376,26 @@ struct Strategy {
     /// The mapper (spec F11, `crate::map`) in place of the inlining passes: 0 = not; k = its
     /// cover for the delay bound k − 1 cell levels above the fastest (`passes::map_points`).
     map: u8,
+    /// The mapper's price of a foldback, in hundredths of a cell (0: no foldbacks).
+    fold_price: u8,
+    /// The leaves a cut of the mapper may have (0: the mapper's own limit, `MapOptions`).
+    max_in: u8,
 }
 
-/// Mapper points per netlist: the fastest cover and three looser bounds.
-const MAP_POINTS: u8 = 4;
+/// The mapper's cut widths after a block of a fit could not be routed (spec F11.9): a block
+/// reads 40 signals for its 16 cells, and cells that each read up to 36 need not share them.
+const NARROWER: [u8; 3] = [30, 24, 16];
+
+/// A foldback's price for the mapper (spec F11.5): a quarter of a cell (one of a cell's five
+/// terms, and a little for the block it ties its readers to); a tenth where macrocells are
+/// short.
+const FOLD_PRICE: u8 = 25;
+const FOLD_PRICE_SHORT: u8 = 10;
+/// Macrocells are short when the best fit takes more than this share of the device's (%).
+const SHORT_OF_MACROCELLS: usize = 85;
+
+/// Mapper points per netlist: the fastest cover, three looser bounds, and no bound.
+const MAP_POINTS: u8 = 5;
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
 pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Report, String> {
@@ -469,7 +485,7 @@ struct Shared {
     /// The netlist passes up to the split, by the knobs they depend on.
     prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8, bool), Prefix>>,
     /// The mapper's netlists (`passes::map_points`) by the knobs they depend on.
-    map_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, u8, bool), MapSlot>>,
+    map_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, u8, u8, u8), MapSlot>>,
     /// Different strategies often hand the fitter the same netlist (their knobs change nothing
     /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
@@ -533,6 +549,8 @@ fn search_in_order(
         flat: 0,
         groups: false,
         map: 0,
+        fold_price: 0,
+        max_in: 0,
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -657,8 +675,10 @@ fn search_in_order(
     // that large designs reach them within the fit time: state-only nodes retimed; with
     // block-sized groups for wide cells; and the longest paths flattened by one level and as
     // far as they go. The best strategy gets the same at the end (`refine`).
+    let no_refine = std::env::var_os("ATF15XX_NO_REFINE").is_some();
     let refinements = |b: Strategy| -> Vec<Strategy> {
-        if !so.retime {
+        // (ATF15XX_NO_REFINE, a test hook: are the refinements still needed behind the mapper?)
+        if !so.retime || (no_refine && b.map > 0) {
             return vec![];
         }
         vec![
@@ -675,23 +695,35 @@ fn search_in_order(
     // the wide cells over input registers) the covers of its delay bounds. `ATF15XX_MAPPER`
     // (a test hook while the mapper is measured against the scan): `only` runs these alone,
     // `first` puts them in front of the queue
-    let mapped = |lambda: u8, share: bool, folds: bool, k: u8| Strategy {
+    let mapped = |lambda: u8, share: bool, fold_price: u8, k: u8| Strategy {
         map: k,
-        special_foldback: folds,
+        special_foldback: fold_price > 0,
+        fold_price,
         mp: if so.max_products_given { mp } else { MAX_CHAIN_PTS },
         cut_lambda: lambda,
         share,
         pack_inputs: packable,
         ..base
     };
-    let mapper: Vec<Strategy> = [(10, false, false), (10, false, true), (3, true, false), (3, true, true)]
+    let fold_first =
+        std::env::var("ATF15XX_MAP_FOLD").ok().and_then(|v| v.parse::<f64>().ok()).map_or(FOLD_PRICE, |p| (p * 100.0).round() as u8);
+    let mapper: Vec<Strategy> = [(10, false, 0), (10, false, fold_first), (3, true, 0), (3, true, fold_first)]
         .iter()
         .flat_map(|&(l, sh, f)| (1..=MAP_POINTS).map(move |k| mapped(l, sh, f, k)))
         .collect();
+    // with cheaper foldbacks where macrocells are short (queued when the best fit is nearly
+    // full or nothing fits)
+    let mut short: Vec<Strategy> =
+        [(10, false), (3, true)].iter().flat_map(|&(l, sh)| (1..=MAP_POINTS).map(move |k| mapped(l, sh, FOLD_PRICE_SHORT, k))).collect();
+    // The queue is the mapper's strategies (2026-12-03). The scan's strategies above follow
+    // only while none of them fits (`scan`); `ATF15XX_MAPPER=off` (a test hook) runs the scan
+    // as it was, `only` the mapper's strategies without the scan behind them.
+    let mut scan: Vec<Strategy> = vec![];
+    let mut scanning = false;
     match std::env::var("ATF15XX_MAPPER").as_deref() {
+        Ok("off") => scanning = true,
         Ok("only") => queue = mapper.into_iter().collect(),
-        Ok("first") => mapper.into_iter().rev().for_each(|m| queue.push_front(m)),
-        _ => {}
+        _ => scan = std::mem::replace(&mut queue, mapper.into_iter().collect()).into_iter().collect(),
     }
     let mut refined = false;
     let mut capacity_queued = false;
@@ -745,6 +777,8 @@ fn search_in_order(
             flat,
             groups,
             map,
+            fold_price,
+            max_in,
         } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
@@ -759,7 +793,7 @@ fn search_in_order(
         let (mut d, mut log) = if map > 0 {
             // the mapper's netlists for these knobs, every delay bound at once
             let slot =
-                map_cache.lock().expect("map cache").entry((mp, toggles, enables, cut_lambda, special_foldback)).or_default().clone();
+                map_cache.lock().expect("map cache").entry((mp, toggles, enables, cut_lambda, fold_price, max_in)).or_default().clone();
             let points = slot.get_or_init(|| {
                 let arch = crate::map::arch::PlaArch::atf15xx(dev.family, &so.grade).expect("the grade was checked");
                 crate::passes::map_points(
@@ -770,7 +804,8 @@ fn search_in_order(
                     so.retime,
                     mp,
                     cut_lambda,
-                    special_foldback,
+                    (fold_price > 0).then_some(fold_price as f64 / 100.0),
+                    (max_in > 0).then_some(max_in as usize),
                     MAP_POINTS as usize,
                     &opts.keep_nodes,
                 )
@@ -895,6 +930,21 @@ fn search_in_order(
     let only_strategy: Option<usize> = std::env::var("ATF15XX_ONLY_STRATEGY").ok().and_then(|v| v.parse().ok());
     let mut fits_seen = 0usize;
     while let Some(st) = queue.pop_front().or_else(|| {
+        // macrocells are short: the mapper's strategies with cheaper foldbacks
+        if !short.is_empty() && !scanning {
+            let full = best.as_ref().is_none_or(|b| b.0 * 100 > SHORT_OF_MACROCELLS * dev.family.macrocells());
+            let more: Vec<Strategy> = short.drain(..).filter(|_| full).collect();
+            if !more.is_empty() {
+                queue.extend(more);
+                return queue.pop_front();
+            }
+        }
+        // none of the mapper's strategies fits: the scan's
+        if best.is_none() && !scan.is_empty() {
+            scanning = true;
+            queue.extend(scan.drain(..));
+            return queue.pop_front();
+        }
         // when everything is fitted, the best strategy unpacked once more (the plain strategies
         // were, but the best may be a capacity or dense-design one)
         if !unpacked_best_tried {
@@ -1082,6 +1132,17 @@ fn search_in_order(
                 if e.rescuable() && !st.rescue {
                     capacity_failed.push((e.rescuable_by_order(), st));
                 }
+                // a block that cannot be routed, or a cell that reads more than a block gets:
+                // the mapper's cells of this netlist read too much. The same mapping with
+                // narrower cuts (cells then share nodes in place of reading everything)
+                if st.map > 0 && matches!(e.kind(), crate::fit::FitErrorKind::Routing | crate::fit::FitErrorKind::Netlist) {
+                    if let Some(&narrower) = NARROWER.iter().find(|&&n| st.max_in == 0 || n < st.max_in) {
+                        let v = Strategy { max_in: narrower, ..st };
+                        if !tried.contains(&v) && !queue.contains(&v) {
+                            queue.push_front(v);
+                        }
+                    }
+                }
                 if st.rescue {
                     rescue_misses += 1;
                     if rescue_misses >= RESCUE_MISSES {
@@ -1089,7 +1150,7 @@ fn search_in_order(
                     }
                 }
                 // the fitter says why: out of macrocells, pins or PTs -> cell-reducing strategies next
-                if !capacity_queued && e.kind() == crate::fit::FitErrorKind::Capacity {
+                if scanning && !capacity_queued && e.kind() == crate::fit::FitErrorKind::Capacity {
                     capacity_queued = true;
                     for c in capacity.iter().rev() {
                         queue.push_front(*c);

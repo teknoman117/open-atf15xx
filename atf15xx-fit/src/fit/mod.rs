@@ -34,7 +34,7 @@ mod positions;
 mod pts;
 mod uim;
 pub use self::bound::{block_problem, BlockItem, BlockProblem};
-pub(crate) use self::pts::{factor_with_foldback, factored};
+pub(crate) use self::pts::factor_with_foldback;
 pub use self::uim::{route_block, route_block_alt};
 use self::{encode::*, fold::*, nets::*, partition::*, place::*, positions::*, pts::*, uim::*};
 
@@ -673,8 +673,9 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
             .iter()
             .map(|c| {
                 let xor = design.xor.get(&c.name);
-                if design.flat_sums.contains(&c.name) {
-                    crate::capacity::pt_demand_flat(c, xor)
+                let (flat, given) = (design.flat_sums.contains(&c.name), design.given_complement(c));
+                if flat || given.is_some() || c.active_low {
+                    crate::capacity::pt_demand_mapped(c, xor, flat, given)
                 } else {
                     pt_demand(c, xor)
                 }

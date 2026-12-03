@@ -363,7 +363,7 @@ fn foldbacks_take_the_place_of_helpers() {
     let small = m.map(fast.delay + arch.delays.foldback, &prices);
     assert_same(&d, &small.design, 300, "with foldbacks");
     assert_eq!((small.cells, small.helpers), (4, 0));
-    assert!(small.folds + small.factored > 0 && small.design.flat_sums.is_empty());
+    assert!(small.folds + small.factored > 0);
     assert_eq!(small.delay, fast.delay + arch.delays.foldback);
     // the fitter's netlist passes make foldbacks of the nodes the mapper names
     let mut made = small.design.clone();

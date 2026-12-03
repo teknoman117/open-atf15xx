@@ -60,7 +60,7 @@ impl MapOptions {
         MapOptions {
             max_terms: a.max_terms(),
             max_inputs: a.block_inputs.min(36),
-            cuts: 10,
+            cuts: 16,
             toggles: a.t_flip_flop,
             keep: vec![],
             retime: true,
@@ -169,6 +169,23 @@ enum FoldKind {
     And,
 }
 
+/// A cover factored by foldbacks for a cell with `free` terms ([`cover::factor`]): `mine` (the
+/// cover of the chosen polarity) or, if that still does not fit and `other` (the other
+/// polarity's) factors to fewer products, `other`, as the product-term planner chooses
+/// (`Planner::factor_sum`). The sum (variables from `n` up are its foldbacks), the foldbacks'
+/// products, and whether it is `other`'s.
+fn factored_cover(mine: &Cover, other: Option<&Cover>, n: usize, free: usize) -> Option<(Cover, Vec<Cube>, bool)> {
+    let a = cover::factor(mine, n, free)?;
+    if a.0.len() > free {
+        if let Some(b) = other.filter(|o| !o.is_empty() && !o.iter().any(|c| c.care == 0)).and_then(|o| cover::factor(o, n, free)) {
+            if b.0.len() < a.0.len() {
+                return Some((b.0, b.1, true));
+            }
+        }
+    }
+    Some((a.0, a.1, false))
+}
+
 /// The cover of a cut's mode that foldbacks may factor, the other polarity's (where the sum may
 /// have either), and whether the first is the complement's.
 fn factor_choice<'c>(
@@ -190,6 +207,116 @@ fn factor_choice<'c>(
         Mode::Enable => enable.map(|e| (&*e.cover, None, e.low)),
         Mode::Xor => None,
     }
+}
+
+/// Nodes a decision diagram of [`bdd_covers`] may have.
+const BDD_NODES: usize = 5_000;
+
+/// The covers of a wide function by a decision diagram (`biodivine-lib-bdd`): the sum `local`
+/// of products of the signals `fanins`, each `covers[i]` over the `n` leaves; the cover of the
+/// function and of its complement, each none over `cap` cubes or if a diagram outgrows
+/// [`BDD_NODES`] (the variables are in the leaves' order, which is no order chosen for the
+/// function: a compare of two words does).
+fn bdd_covers(
+    local: &[Vec<(u32, bool)>],
+    fanins: &[u32],
+    covers: &[(Option<Cover>, Option<Cover>)],
+    n: usize,
+    cap: usize,
+) -> (Option<Cover>, Option<Cover>) {
+    use biodivine_lib_bdd::{op_function, Bdd, BddPartialValuation, BddVariableSet};
+    let set = BddVariableSet::new_anonymous(n as u16);
+    let vars = set.variables();
+    let and = |a: &Bdd, b: &Bdd| Bdd::binary_op_with_limit(BDD_NODES, a, b, op_function::and);
+    let or = |a: &Bdd, b: &Bdd| Bdd::binary_op_with_limit(BDD_NODES, a, b, op_function::or);
+    let of_cover = |c: &Cover| -> Option<Bdd> {
+        let mut sum = set.mk_false();
+        for q in c {
+            let mut values = BddPartialValuation::empty();
+            let mut care = q.care;
+            while care != 0 {
+                let i = care.trailing_zeros() as usize;
+                care &= care - 1;
+                values.set_value(vars[i], q.val >> i & 1 == 1);
+            }
+            sum = or(&sum, &set.mk_conjunctive_clause(&values))?;
+        }
+        Some(sum)
+    };
+    let build = || -> Option<Bdd> {
+        let fts: Vec<Bdd> = covers
+            .iter()
+            .map(|(p, ng)| match (p, ng) {
+                (Some(p), _) => of_cover(p),
+                (None, Some(ng)) => of_cover(ng).map(|b| b.not()),
+                (None, None) => None,
+            })
+            .collect::<Option<_>>()?;
+        let fi = |s: u32| fanins.binary_search(&s).expect("a fanin");
+        let mut f = set.mk_false();
+        for p in local {
+            let mut t = set.mk_true();
+            for &(s, val) in p {
+                let l = &fts[fi(s)];
+                t = if val { and(&t, l)? } else { and(&t, &l.not())? };
+            }
+            f = or(&f, &t)?;
+        }
+        Some(f)
+    };
+    let Some(f) = build() else { return (None, None) };
+    let cover = |b: &Bdd| -> Option<Cover> {
+        let dnf = b._to_optimized_dnf(true, &|d: &[BddPartialValuation]| if d.len() > cap { Err(()) } else { Ok(()) }).ok()?;
+        let cubes: Cover = dnf
+            .into_iter()
+            .map(|clause| {
+                let mut q = Cube::ONE;
+                for (v, val) in clause.to_values() {
+                    q.care |= 1 << v.to_index();
+                    q.val |= (val as u64) << v.to_index();
+                }
+                q
+            })
+            .collect();
+        Some(cover::tidy(cubes)).filter(|c| c.len() <= cap)
+    };
+    (cover(&f), cover(&f.not()))
+}
+
+/// The toggle function `f ⊕ leaf q` of a wide function by a decision diagram: its cover and
+/// its complement's (none over `cap` cubes), from the cover `pos` of `f`.
+fn bdd_toggle(pos: &Cover, q: usize, n: usize, cap: usize) -> Option<(Cover, Option<Cover>)> {
+    use biodivine_lib_bdd::{op_function, Bdd, BddPartialValuation, BddVariableSet};
+    let set = BddVariableSet::new_anonymous(n as u16);
+    let vars = set.variables();
+    let mut f = set.mk_false();
+    for c in pos {
+        let mut values = BddPartialValuation::empty();
+        let mut care = c.care;
+        while care != 0 {
+            let i = care.trailing_zeros() as usize;
+            care &= care - 1;
+            values.set_value(vars[i], c.val >> i & 1 == 1);
+        }
+        f = Bdd::binary_op_with_limit(BDD_NODES, &f, &set.mk_conjunctive_clause(&values), op_function::or)?;
+    }
+    let t = Bdd::binary_op_with_limit(BDD_NODES, &f, &set.mk_var(vars[q]), op_function::xor)?;
+    let cover = |b: &Bdd| -> Option<Cover> {
+        let dnf = b._to_optimized_dnf(true, &|d: &[BddPartialValuation]| if d.len() > cap { Err(()) } else { Ok(()) }).ok()?;
+        let cubes: Cover = dnf
+            .into_iter()
+            .map(|clause| {
+                let mut x = Cube::ONE;
+                for (v, val) in clause.to_values() {
+                    x.care |= 1 << v.to_index();
+                    x.val |= (val as u64) << v.to_index();
+                }
+                x
+            })
+            .collect();
+        Some(cover::tidy(cubes)).filter(|c| c.len() <= cap)
+    };
+    Some((cover(&t)?, cover(&t.not())))
 }
 
 /// How a node of the cover is built.
@@ -261,6 +388,9 @@ pub struct Mapper<'a> {
     reg_of: Vec<Option<usize>>,
     /// (test hook) no factored sums.
     no_factored: bool,
+    /// (profile, `ATF15XX_FLOW_DEBUG`) seconds in: narrow covers, wide covers, diagrams,
+    /// retimed cuts; and the calls of each.
+    spent: std::cell::RefCell<[(f64, usize); 4]>,
 }
 
 /// One selection: per node its cut, how it is built, the arrival of its value where it is used
@@ -503,7 +633,20 @@ impl<'a> Mapper<'a> {
             }
         }
         order.extend((0..n).filter(|&i| !nodes[i].comb));
-        let mut m = Mapper { d, arch: arch.clone(), opts, sigs, driver, source, nodes, order, fold_reads, reg_of, no_factored };
+        let mut m = Mapper {
+            d,
+            arch: arch.clone(),
+            opts,
+            sigs,
+            driver,
+            source,
+            nodes,
+            order,
+            fold_reads,
+            reg_of,
+            no_factored,
+            spent: Default::default(),
+        };
         m.enumerate();
         m
     }
@@ -571,8 +714,19 @@ impl<'a> Mapper<'a> {
         for oi in 0..self.order.len() {
             let v = self.order[oi];
             if self.nodes[v].may_retime {
+                let t0 = std::time::Instant::now();
                 self.nodes[v].retimed = self.retimed_cuts(v, &at, &mut memo);
+                let mut s = self.spent.borrow_mut();
+                s[3].0 += t0.elapsed().as_secs_f64();
+                s[3].1 += 1;
             }
+        }
+        if std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() {
+            let s = self.spent.borrow();
+            eprintln!(
+                "mapper profile: narrow covers {:.2} s ({}), wide covers {:.2} s ({}), diagrams {:.2} s ({}), retimed cuts {:.2} s ({} nodes)",
+                s[0].0, s[0].1, s[1].0, s[1].1, s[2].0, s[2].1, s[3].0, s[3].1
+            );
         }
     }
 
@@ -631,11 +785,16 @@ impl<'a> Mapper<'a> {
                 }
                 let mut seen: std::collections::BTreeSet<Vec<u32>> = Default::default();
                 next.retain(|(l, _)| seen.insert(l.clone()));
-                next.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then(a.0.cmp(&b.0)));
+                // the data over pins and registers first (a node among its leaves is a level in
+                // front of the new register), then the smaller
+                let nodes = |l: &Vec<u32>| l.iter().filter(|&&x| self.driver[x as usize].is_some()).count();
+                next.sort_by(|a, b| nodes(&a.0).cmp(&nodes(&b.0)).then(a.0.len().cmp(&b.0.len())).then(a.0.cmp(&b.0)));
                 next.truncate(12);
                 partial = next;
             }
-            for (leaves, choice) in partial {
+            // (the first of them: the composition of a wide function is the mapper's most
+            // expensive step, and a node has a cut of registers per level it looks back)
+            for (leaves, choice) in partial.into_iter().take(1) {
                 let n = leaves.len();
                 let pos_of = |s: u32| leaves.binary_search(&s).expect("a leaf of the cut") as u8;
                 let covers: Vec<(Option<Cover>, Option<Cover>)> = regs
@@ -648,7 +807,7 @@ impl<'a> Mapper<'a> {
                         (re(&rc.pos), re(&rc.neg))
                     })
                     .collect();
-                let (pos, neg, _) = self.value_covers(&local, low, &c.leaves, &covers, n, cap, memo);
+                let (pos, neg, _) = self.value_covers(&local, low, &c.leaves, &covers, n, cap, true, memo);
                 // the stored value: the node's, or its complement
                 let (pos, neg) = if at_zero { (neg, pos) } else { (pos, neg) };
                 let special = self.nodes[regs[0]].special;
@@ -661,7 +820,7 @@ impl<'a> Mapper<'a> {
                 if terms > self.opts.max_terms {
                     continue;
                 }
-                out.push(Cut {
+                let flat = Cut {
                     leaves,
                     pos: pos.map(Arc::new),
                     neg: neg.map(Arc::new),
@@ -673,12 +832,31 @@ impl<'a> Mapper<'a> {
                     fold: None,
                     factored: None,
                     retime: Some((regs[0], at_zero)),
-                });
+                };
+                // the same with its sum factored by foldbacks (a cut of its own: a retimed cut
+                // with `factored` is built factored). Where the data reads pins, the
+                // foldback's delay is on a setup path
+                if self.arch.foldback.is_some() && !self.no_factored && terms > self.arch.cell_terms {
+                    if let Some((mine, other, _)) =
+                        factor_choice(Mode::Data, flat.pos.as_deref(), flat.neg.as_deref(), None, None, self.arch.invert)
+                    {
+                        let free = self.arch.cell_terms.saturating_sub(special).max(1);
+                        if let Some((sum, folds, _)) = factored_cover(mine, other, flat.leaves.len(), free) {
+                            if !folds.is_empty() && sum.len() + special < terms {
+                                out.push(Cut { factored: Some((sum.len() + special, folds.len())), ..flat.clone() });
+                            }
+                        }
+                    }
+                }
+                out.push(flat);
             }
         }
-        out.sort_by(|a, b| a.terms.cmp(&b.terms).then(a.leaves.len().cmp(&b.leaves.len())).then(a.leaves.cmp(&b.leaves)));
-        out.dedup_by(|a, b| a.leaves == b.leaves);
-        out.truncate(4);
+        let size = |c: &Cut| c.factored.map_or(c.terms, |f| f.0);
+        out.sort_by(|a, b| {
+            size(a).cmp(&size(b)).then(a.leaves.len().cmp(&b.leaves.len())).then(a.leaves.cmp(&b.leaves)).then(a.factored.cmp(&b.factored))
+        });
+        out.dedup_by(|a, b| a.leaves == b.leaves && a.factored == b.factored);
+        out.truncate(6);
         out
     }
 
@@ -813,7 +991,7 @@ impl<'a> Mapper<'a> {
                 }
             })
             .collect();
-        let (pos, neg, table) = self.value_covers(&node.local, node.low, &node.fanins, &fanin_covers, n, cap, memo);
+        let (pos, neg, table) = self.value_covers(&node.local, node.low, &node.fanins, &fanin_covers, n, cap, false, memo);
         let own_q = node.q.and_then(|q| leaves.binary_search(&q).ok());
         let q = own_q.filter(|_| node.may_toggle);
         let mut enable: Option<(usize, Enable)> = None;
@@ -879,6 +1057,17 @@ impl<'a> Mapper<'a> {
                 let nt = cover::tidy(with(p, bit).into_iter().chain(with(ng, 0)).collect());
                 if t.len() <= cap {
                     tog = Some((t, Some(nt).filter(|x| x.len() <= cap)));
+                }
+                // composed covers are not minimised: where the toggle function would need
+                // expansion (a counter bit's is one product, and comes out of the composition
+                // as one per bit below it), a decision diagram of it gives its cover
+                let size = tog.as_ref().map_or(usize::MAX, |(t, nt)| t.len().min(nt.as_ref().map_or(usize::MAX, |x| x.len())));
+                if size + node.special > self.arch.cell_terms {
+                    if let Some((t, nt)) = bdd_toggle(p, q, n, cap) {
+                        if t.len().min(nt.as_ref().map_or(usize::MAX, |x| x.len())) < size {
+                            tog = Some((t, nt));
+                        }
+                    }
                 }
             }
             // a clock enable, as for the narrow cuts: with f0 and f1 the next state's cofactors
@@ -963,12 +1152,12 @@ impl<'a> Mapper<'a> {
                 self.arch.invert,
             );
             if let Some((mine, other, _)) = choice.filter(|c| c.0.len() + extra > self.arch.cell_terms) {
-                let products = |c: &Cover| self.products(c, &leaves, &[], &[]);
                 let free = self.arch.cell_terms.saturating_sub(extra).max(1);
-                let (sum, _, folds) = crate::fit::factored(&products(mine), other.map(products).as_ref(), free);
-                let left = sum.len() + extra;
-                if !folds.is_empty() && left <= self.opts.max_terms && own.is_none_or(|flat| left < flat) {
-                    factored = Some((left, folds.len()));
+                if let Some((sum, folds, _)) = factored_cover(mine, other, n, free) {
+                    let left = sum.len() + extra;
+                    if !folds.is_empty() && left <= self.opts.max_terms && own.is_none_or(|flat| left < flat) {
+                        factored = Some((left, folds.len()));
+                    }
                 }
             }
         }
@@ -1007,9 +1196,16 @@ impl<'a> Mapper<'a> {
         covers: &[(Option<Cover>, Option<Cover>)],
         n: usize,
         cap: usize,
+        diagram: bool,
         memo: &mut Memo,
     ) -> (Option<Cover>, Option<Cover>, Option<tt::Tt>) {
         let fi = |s: u32| fanins.binary_search(&s).expect("a fanin");
+        let started = std::time::Instant::now();
+        let spend = |k: usize| {
+            let mut s = self.spent.borrow_mut();
+            s[k].0 += started.elapsed().as_secs_f64();
+            s[k].1 += 1;
+        };
         if n <= tt::MAX_VARS {
             let vars: Vec<tt::Tt> = (0..n).map(|i| tt::var(i, n)).collect();
             let fts: Vec<tt::Tt> = covers
@@ -1036,6 +1232,7 @@ impl<'a> Mapper<'a> {
                 .entry((n as u8, t.clone()))
                 .or_insert_with_key(|(_, t)| Arc::new((tt::isop(t, n, cap), tt::isop(&tt::not(t, n), n, cap))))
                 .clone();
+            spend(0);
             return (c.0.clone(), c.1.clone(), Some(t));
         }
         // the sum of its products of the fanins' covers
@@ -1086,6 +1283,22 @@ impl<'a> Mapper<'a> {
         }
         if data.is_none() {
             data = ndata.as_ref().and_then(|c| cover::complement(c, cap));
+        }
+        // what composing the covers did not give, a decision diagram may: the function built
+        // from the fanins' diagrams, and its covers from that. For the retimed cuts only
+        // (`diagram`): there a product of many small covers is large before it is small (the
+        // next state of "all of these counter bits are 1"); a cut of a node that lacks a
+        // cover lacks it because it is large, and a diagram for each cost 27 ms of the 28 a
+        // cut took (`uart_tx`)
+        spend(1);
+        if diagram && (data.is_none() || ndata.is_none()) {
+            let t0 = std::time::Instant::now();
+            let (p, ng) = bdd_covers(local, fanins, covers, n, cap);
+            data = data.or(p);
+            ndata = ndata.or(ng);
+            let mut s = self.spent.borrow_mut();
+            s[2].0 += t0.elapsed().as_secs_f64();
+            s[2].1 += 1;
         }
         if low {
             (ndata, data, None)
@@ -1158,12 +1371,23 @@ impl<'a> Mapper<'a> {
             }
             // a register: its output where a register's is, and its data's arrival an endpoint
             // (the paths from registers; one from a pin is a setup path, as any register's)
-            Style::Retimed => Some((
-                [dl.reg_out, NEVER],
-                0,
-                self.cut_area(c, prices.helper),
-                at[0] + self.cell_delay(c.terms.min(self.arch.max_terms())) + dl.setup,
-            )),
+            Style::Retimed => match c.factored {
+                None => Some((
+                    [dl.reg_out, NEVER],
+                    0,
+                    self.cut_area(c, prices.helper),
+                    at[0] + self.cell_delay(c.terms.min(self.arch.max_terms())) + dl.setup,
+                )),
+                // (a retimed cut with its sum factored)
+                Some((terms, folds)) => {
+                    let (fb, price) = (self.arch.foldback?, prices.fold?);
+                    if level as usize + 1 > fb.levels {
+                        return None;
+                    }
+                    let area = self.arch.area(terms, prices.helper)? + folds as f64 * price;
+                    Some(([dl.reg_out, NEVER], 0, area, at[0] + self.cell_delay(terms) + dl.foldback + dl.setup))
+                }
+            },
         }
     }
 
@@ -1284,8 +1508,11 @@ impl<'a> Mapper<'a> {
             let c = self.chosen(v, sel);
             if sel.style[v] == Style::Retimed {
                 // its register's data: an endpoint of the paths from registers
-                let at = t - dl.setup - self.cell_delay(c.terms.min(self.arch.max_terms()));
-                self.require(&c.leaves, [at, f64::INFINITY], &mut req);
+                let through = match c.factored {
+                    Some((terms, _)) => self.cell_delay(terms) + dl.foldback,
+                    None => self.cell_delay(c.terms.min(self.arch.max_terms())),
+                };
+                self.require(&c.leaves, [t - dl.setup - through, f64::INFINITY], &mut req);
                 continue;
             }
             if !node.comb {
@@ -1401,7 +1628,10 @@ impl<'a> Mapper<'a> {
                 }
                 let current = (sel.cut[v], sel.style[v]);
                 self.deref(self.chosen(v, &sel), &sel, &mut refs, prices);
-                let mut best: Option<(f64, f64, usize, Style, Arr, u8, f64)> = None;
+                // (of equal areas the way that reads fewer nodes that are only there while they
+                // are read: a node that several cells read costs none of them anything, so none
+                // would leave it; this way they do, and it goes)
+                let mut best: Option<((f64, usize, f64), usize, Style, Arr, u8, f64)> = None;
                 for (k, style) in self.variants(v, retimed) {
                     let Some((out, level, own, end)) = self.variant(v, k, style, &sel, prices) else { continue };
                     if !meets(out, end, req[v]) && (k, style) != current {
@@ -1410,11 +1640,13 @@ impl<'a> Mapper<'a> {
                     let c = self.the_cut(v, k, style);
                     let area = own + self.reference(c, &sel, &mut refs, prices);
                     self.deref(c, &sel, &mut refs, prices);
-                    if best.is_none_or(|b| (area, self.key(out)) < (b.0, b.1)) {
-                        best = Some((area, self.key(out), k, style, out, level, end));
+                    let shared = c.leaves.iter().filter(|&&l| self.driver[l as usize].is_some_and(|u| self.nodes[u].free)).count();
+                    let rank = (area, shared, self.key(out));
+                    if best.as_ref().is_none_or(|b| rank < b.0) {
+                        best = Some((rank, k, style, out, level, end));
                     }
                 }
-                let (_, _, k, style, out, level, end) = best.expect("the current way");
+                let (_, k, style, out, level, end) = best.expect("the current way");
                 let f = sel.flow[v];
                 self.take(&mut sel, v, k, style, out, level, f, end);
                 self.reference(self.chosen(v, &sel), &sel, &mut refs, prices);
@@ -1428,7 +1660,7 @@ impl<'a> Mapper<'a> {
         let c = self.chosen(u, sel);
         match (sel.style[u], prices.fold, c.factored) {
             (Style::Fold, Some(p), _) => p,
-            (Style::Factored, Some(p), Some((terms, folds))) => {
+            (Style::Factored | Style::Retimed, Some(p), Some((terms, folds))) => {
                 self.arch.area(terms, prices.helper).unwrap_or(f64::INFINITY) + folds as f64 * p
             }
             _ => self.cut_area(c, prices.helper),
@@ -1469,6 +1701,7 @@ impl<'a> Mapper<'a> {
         let mut d = self.d.clone();
         let (mut cells, mut helpers, mut toggles, mut enables, mut retimed, mut area) = (0, 0, 0, 0, 0, 0.0);
         let mut flat: Vec<String> = vec![];
+        let mut given: Vec<(String, (Sop, Sop))> = vec![];
         let mut kept_as_is = 0;
         let mut new_folds: Vec<(String, Vec<(Signal, bool)>)> = vec![];
         let mut folds: Vec<String> = vec![];
@@ -1516,14 +1749,28 @@ impl<'a> Mapper<'a> {
             if let (Style::Retimed, Some((source, _))) = (sel.style[v], c.retime) {
                 // a register with the clock and reset of the registers it reads the data of
                 cells += 1;
-                helpers += self.arch.helpers(c.terms.min(self.arch.max_terms()));
                 retimed += 1;
-                let low = match (&c.pos, &c.neg) {
-                    (Some(p), Some(ng)) => self.arch.invert && ng.len() < p.len(),
-                    (p, _) => p.is_none(),
-                };
-                cell.data = sop(if low { &c.neg } else { &c.pos }.as_ref().expect("a retimed cut's cover"), &c.leaves);
-                cell.active_low = low;
+                if let Some((terms, _)) = c.factored {
+                    // its sum factored, as a factored cell's
+                    helpers += self.arch.helpers(terms);
+                    factored += 1;
+                    let (mine, other, low) = factor_choice(Mode::Data, c.pos.as_deref(), c.neg.as_deref(), None, None, self.arch.invert)
+                        .expect("a factored cut has its cover");
+                    let free = self.arch.cell_terms.saturating_sub(self.nodes[source].special).max(1);
+                    let (sum, made, flipped) = self.factored_sum(mine, other, &c.leaves, free, &turned, &renamed);
+                    cell.data = sum;
+                    cell.active_low = low ^ flipped;
+                    new_folds.extend(made);
+                } else {
+                    flat.push(cell.name.clone());
+                    helpers += self.arch.helpers(c.terms.min(self.arch.max_terms()));
+                    let low = match (&c.pos, &c.neg) {
+                        (Some(p), Some(ng)) => self.arch.invert && ng.len() < p.len(),
+                        (p, _) => p.is_none(),
+                    };
+                    cell.data = sop(if low { &c.neg } else { &c.pos }.as_ref().expect("a retimed cut's cover"), &c.leaves);
+                    cell.active_low = low;
+                }
                 cell.storage = Storage::Dff;
                 cell.clk = self.d.cells[source].clk.clone();
                 cell.ar = self.d.cells[source].ar.clone();
@@ -1557,9 +1804,8 @@ impl<'a> Mapper<'a> {
                     .expect("a factored cut has its cover");
                     let extra = node.special + usize::from(c.mode == Mode::Enable);
                     let free = self.arch.cell_terms.saturating_sub(extra).max(1);
-                    let products = |x: &Cover| self.products(x, &c.leaves, &turned, &renamed);
-                    let (sum, flipped, made) = crate::fit::factored(&products(mine), other.map(products).as_ref(), free);
-                    cell.data = Sop(sum);
+                    let (sum, made, flipped) = self.factored_sum(mine, other, &c.leaves, free, &turned, &renamed);
+                    cell.data = sum;
                     cell.active_low = low ^ flipped;
                     match (c.mode, &c.enable) {
                         (Mode::Toggle, _) => {
@@ -1616,10 +1862,12 @@ impl<'a> Mapper<'a> {
                 }
                 // the polarity the cell had, unless the other is cheaper (or the only one)
                 (_, _, Some(p), Some(ng)) => {
-                    // (a register keeps its polarity: the fitter picks the cheaper one itself)
-                    let low = if node.comb && self.arch.invert && p.len() != ng.len() { ng.len() < p.len() } else { node.low };
+                    // the polarity the cell had; the other cover goes along, so that the
+                    // planner, which takes the cheaper, does not have to compute it
+                    let low = node.low;
                     cell.data = sop(if low { ng } else { p }, &c.leaves);
                     cell.active_low = low;
+                    given.push((cell.name.clone(), (cell.data.clone(), sop(if low { p } else { ng }, &c.leaves))));
                 }
                 (_, _, Some(p), None) if self.arch.invert || !node.low => {
                     cell.data = sop(p, &c.leaves);
@@ -1656,6 +1904,7 @@ impl<'a> Mapper<'a> {
         }
         d.xor_given.extend(xors);
         d.flat_sums.extend(flat);
+        d.complements.extend(given);
         // the special functions and the netlist's foldbacks read the turned and the retimed
         // nodes as the cells do
         if turned.iter().any(|t| *t) || renamed.iter().any(|r| r.is_some()) {
@@ -1699,6 +1948,44 @@ impl<'a> Mapper<'a> {
         }
     }
 
+    /// A cover factored by foldbacks for a cell with `free` terms ([`factored_cover`]), as the
+    /// netlist takes it: the sum, reading the foldbacks as foldback signals, the foldbacks
+    /// (name, product; named by their products, as the planner names its own, so that equal
+    /// products are one foldback), and whether it is the other polarity's cover.
+    fn factored_sum(
+        &self,
+        mine: &Cover,
+        other: Option<&Cover>,
+        leaves: &[u32],
+        free: usize,
+        turned: &[bool],
+        renamed: &[Option<Signal>],
+    ) -> (Sop, Vec<(String, Vec<(Signal, bool)>)>, bool) {
+        let n = leaves.len();
+        let (sum, folds, flipped) = factored_cover(mine, other, n, free).expect("costed before");
+        let literal = |i: usize, val: bool| {
+            let s = leaves[i] as usize;
+            (renamed.get(s).cloned().flatten().unwrap_or_else(|| self.sigs[s].clone()), val ^ turned.get(s).copied().unwrap_or(false))
+        };
+        let made: Vec<(String, Vec<(Signal, bool)>)> = folds
+            .iter()
+            .map(|f| {
+                let mut p: Vec<(Signal, bool)> =
+                    (0..n).filter(|&i| f.care >> i & 1 == 1).map(|i| literal(i, f.val >> i & 1 == 1)).collect();
+                p.sort();
+                let key = p.iter().map(|(s, v)| format!("{}{}", if *v { "" } else { "!" }, s)).collect::<Vec<_>>().join("&");
+                (key, p)
+            })
+            .collect();
+        let mut out = Sop::zero();
+        for q in &sum {
+            let mut p: Vec<(Signal, bool)> = (0..n).filter(|&i| q.care >> i & 1 == 1).map(|i| literal(i, q.val >> i & 1 == 1)).collect();
+            p.extend((0..made.len()).filter(|&k| q.care >> (n + k) & 1 == 1).map(|k| (Signal::Fold(made[k].0.clone()), true)));
+            out.push(p);
+        }
+        (out, made, flipped)
+    }
+
     /// A cut as a cell, to rank the cuts by while they are enumerated: its delay and area with
     /// the sum as it is, or factored where no cell holds it as it is.
     fn as_cell(&self, c: &Cut) -> Option<(f64, f64)> {
@@ -1707,25 +1994,6 @@ impl<'a> Mapper<'a> {
         }
         let (terms, folds) = c.factored?;
         Some((self.cell_delay(terms) + self.arch.delays.foldback, self.arch.area(terms, 1.0)? + folds as f64 * 0.25))
-    }
-
-    /// A cover as products of signals; the literals of the `turned` signals with the other
-    /// polarity.
-    fn products(&self, c: &[Cube], leaves: &[u32], turned: &[bool], renamed: &[Option<Signal>]) -> Vec<Vec<(Signal, bool)>> {
-        c.iter()
-            .map(|q| {
-                let mut p: Vec<(Signal, bool)> = (0..leaves.len())
-                    .filter(|&i| q.care >> i & 1 == 1)
-                    .map(|i| {
-                        let s = leaves[i] as usize;
-                        let name = renamed.get(s).cloned().flatten().unwrap_or_else(|| self.sigs[s].clone());
-                        (name, (q.val >> i & 1 == 1) ^ turned.get(s).copied().unwrap_or(false))
-                    })
-                    .collect();
-                p.sort();
-                p
-            })
-            .collect()
     }
 
     /// The cuts of node `name`, one line each (`ATF15XX_MAP_TRACE=NAME`, for studying a mapping):
@@ -1743,11 +2011,12 @@ impl<'a> Mapper<'a> {
             node.special,
             node.fanins.len()
         );
-        for c in &node.cuts {
+        for c in node.cuts.iter().chain(&node.retimed) {
             let len = |x: &Option<Arc<Cover>>| x.as_ref().map_or("-".to_string(), |x| x.len().to_string());
             let leaves: Vec<String> = c.leaves.iter().map(|&l| self.sigs[l as usize].to_string()).collect();
             out += &format!(
-                "  {} leaves, covers {}/{}, terms {} {:?}, factored {:?}, fold {:?}: {}\n",
+                "  {}{} leaves, covers {}/{}, terms {} {:?}, factored {:?}, fold {:?}: {}\n",
+                if c.retime.is_some() { "retimed, " } else { "" },
                 c.leaves.len(),
                 len(&c.pos),
                 len(&c.neg),

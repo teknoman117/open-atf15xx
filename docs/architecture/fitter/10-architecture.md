@@ -80,6 +80,11 @@ render the kept fit (outputs) ◄───────────────�
    something fits. No run under any goal ends worse without them (*oracle-verified*: the RTL
    tests under the three goals, equal macrocells and fmax in all 489 runs).
 
+   **Since 2026-12-03 the queue is the mapper's strategies (F11.9)**: per order 20 mappings
+   (two helper prices, with and without foldbacks, five delay bounds), more where the fits
+   ask for them. The strategies listed above run only for a design that none of the mapper's
+   fits. The refinements, the unpacked refit and the refits from the pinout apply as before.
+
    **Refits from the best fit's pinout** (2026-12-02, at the end of each order's scan): the
    best strategy and its four refinements once more with every floating port bound to the pin
    the best fit gave it; a better fit replaces the best, and the round is repeated once more

@@ -162,6 +162,64 @@ fn complement_rec(c: &[Cube], cap: usize, budget: &mut usize) -> Option<Cover> {
     Some(out)
 }
 
+/// A sum factored by foldbacks (spec F4.6a, as the product-term planner does it,
+/// `fit::pts::factor_with_foldback`): products that share a cube `C` and have one more literal
+/// each, `C·r1 + C·r2 + … + C·rk`, are `C · !(!r1·!r2·…·!rk)`: one product that reads a
+/// foldback. Repeated while the sum has more than `free` products and a step applies; a step
+/// takes the cube that replaces the most products (of equals a one-literal cube, then the
+/// lowest). Variables from `first_fold` up stand for the foldbacks made, one each; a product
+/// that reads one is not factored again.
+///
+/// Returns the sum and the foldbacks' products (foldback `k` is variable `first_fold + k`), or
+/// none if the 64 variables run out.
+pub fn factor(sum: &[Cube], first_fold: usize, free: usize) -> Option<(Cover, Vec<Cube>)> {
+    let mut sum: Cover = sum.to_vec();
+    let mut folds: Vec<Cube> = vec![];
+    let fold_bits = !0u64 << first_fold;
+    while sum.len() > free {
+        if first_fold + folds.len() >= 64 {
+            return None;
+        }
+        // every product without a foldback, less one literal: the cubes that could be common
+        let mut groups: std::collections::BTreeMap<Cube, Vec<usize>> = Default::default();
+        for (pi, p) in sum.iter().enumerate().filter(|(_, p)| p.care & fold_bits == 0) {
+            let mut care = p.care;
+            while care != 0 {
+                let bit = care & care.wrapping_neg();
+                care &= care - 1;
+                let g = groups.entry(Cube { care: p.care & !bit, val: p.val & !bit }).or_default();
+                if g.last() != Some(&pi) {
+                    g.push(pi);
+                }
+            }
+        }
+        let best = groups
+            .iter()
+            .filter(|(_, m)| m.len() >= 2)
+            .max_by(|(a, ma), (b, mb)| ma.len().cmp(&mb.len()).then((a.literals() == 1).cmp(&(b.literals() == 1))).then(b.cmp(a)));
+        let Some((&c, members)) = best else { break };
+        // the foldback: the remainders' literals, each inverted
+        let mut fold = Cube::ONE;
+        let mut clash = false;
+        for &i in members {
+            let bit = sum[i].care & !c.care;
+            let val = !sum[i].val & bit;
+            clash |= fold.care & bit != 0 && fold.val & bit != val;
+            fold = Cube { care: fold.care | bit, val: fold.val | val };
+        }
+        if clash {
+            // r and !r among the remainders: the sum of them is 1, which is the minimiser's
+            break;
+        }
+        let var = 1u64 << (first_fold + folds.len());
+        let mut next: Cover = sum.iter().enumerate().filter(|(i, _)| !members.contains(i)).map(|(_, p)| *p).collect();
+        next.push(Cube { care: c.care | var, val: c.val | var });
+        sum = next;
+        folds.push(fold);
+    }
+    Some((sum, folds))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tt;
@@ -192,6 +250,50 @@ mod tests {
             assert_eq!(tt::of_cover(&and(&a, &b, usize::MAX).unwrap(), &vars, n), tt::and(&ta, &tb));
             assert_eq!(tt::of_cover(&complement(&a, usize::MAX).unwrap(), &vars, n), tt::not(&ta, n));
         }
+    }
+
+    /// Factored sums are the functions they were: the foldbacks expanded, by truth table, on
+    /// random covers of 8 variables; and a sum with a common cube comes out as one product.
+    #[test]
+    fn factored_sums_keep_their_function() {
+        let n = 8;
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(3);
+        let mut factored = 0;
+        for round in 0..400 {
+            // products of two or three literals over few variables share cubes often
+            let cover: Cover = tidy(
+                (0..4 + round % 6)
+                    .map(|_| {
+                        let mut care = 0u64;
+                        while care.count_ones() < 2 + (round as u32 % 2) {
+                            care |= 1 << rng.random_range(0..n);
+                        }
+                        Cube { care, val: rng.random::<u64>() & care }
+                    })
+                    .collect(),
+            );
+            let (sum, folds) = factor(&cover, n, 2).unwrap();
+            factored += usize::from(!folds.is_empty());
+            assert!(sum.len() <= cover.len());
+            // variables n.. are the foldbacks: each the complement of its product
+            let m = n + folds.len();
+            assert!(m <= tt::MAX_VARS, "{} foldbacks", folds.len());
+            let vars: Vec<tt::Tt> = (0..m).map(|i| tt::var(i, m)).collect();
+            let mut is = tt::ones(m);
+            for (k, f) in folds.iter().enumerate() {
+                // constrain variable n + k to !product
+                let p = tt::of_cover(&[*f], &vars, m);
+                is = tt::and(&is, &tt::xor(&vars[n + k], &p));
+            }
+            let (a, b) = (tt::of_cover(&cover, &vars, m), tt::of_cover(&sum, &vars, m));
+            assert!(tt::is_zero(&tt::and(&is, &tt::xor(&a, &b))), "round {round}: {cover:?} -> {sum:?} with {folds:?}");
+        }
+        assert!(factored > 100, "only {factored} of 400 covers were factored");
+        // a·b + a·c + a·!d = a · !( !b · !c · d )
+        let a = |i: u64, v: u64| Cube { care: 1 | 1 << i, val: 1 | v << i };
+        let (sum, folds) = factor(&[a(1, 1), a(2, 1), a(3, 0)], 8, 1).unwrap();
+        assert_eq!(sum, vec![Cube { care: 1 | 1 << 8, val: 1 | 1 << 8 }]);
+        assert_eq!(folds, vec![Cube { care: 0b1110, val: 0b1000 }]);
     }
 
     #[test]

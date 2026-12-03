@@ -60,6 +60,9 @@ pub fn lender_cell_ok(c: &Cell, demand: usize) -> bool {
         && !c.data.0.is_empty()
 }
 
+/// The largest cover [`pt_demand`] tries to factor with foldbacks.
+const FACTOR_PRODUCTS: usize = 99;
+
 /// Intermediate cubes spent on a complement that only decides between the two polarities.
 pub const COMPLEMENT_CHOICE_CUBES: usize = 1 << 14;
 
@@ -68,19 +71,32 @@ pub fn pt_demand(c: &Cell, xor: Option<&XorSplit>) -> usize {
     pt_demand_with(c, &c.data, xor)
 }
 
-/// [`pt_demand`] of a cell whose sum is not factored with foldbacks (`Design::flat_sums`).
-pub fn pt_demand_flat(c: &Cell, xor: Option<&XorSplit>) -> usize {
-    demand(c, &c.data, xor, false)
+/// [`pt_demand`] of a cell of the mapper's netlist: `flat`, its sum is not factored with
+/// foldbacks (`Design::flat_sums`); `complement`, the cover of its data's complement if the
+/// mapper gave one (`Design::given_complement`).
+pub fn pt_demand_mapped(c: &Cell, xor: Option<&XorSplit>, flat: bool, complement: Option<&Sop>) -> usize {
+    demand(c, &c.data, xor, !flat, complement)
 }
 
 /// [`pt_demand`] of cell `c` with `data` in place of its own cover (the netlist passes cost a
 /// cover before they substitute it).
 pub fn pt_demand_with(c: &Cell, data: &Sop, xor: Option<&XorSplit>) -> usize {
-    demand(c, data, xor, true)
+    demand(c, data, xor, true, None)
 }
 
-fn demand(c: &Cell, data: &Sop, xor: Option<&XorSplit>, factor: bool) -> usize {
-    let target = if c.active_low { data.complement() } else { data.clone() };
+fn demand(c: &Cell, data: &Sop, xor: Option<&XorSplit>, factor: bool, complement: Option<&Sop>) -> usize {
+    // the cover of the cell's value: of an inverted cell the data's complement, given or
+    // computed within a budget (2026-12-03: unbounded until then, which for a cover whose
+    // complement has thousands of products took all memory). Without one, the data's own
+    // cover in the other polarity is the cell's
+    let target = if !c.active_low {
+        data.clone()
+    } else {
+        match complement.cloned().or_else(|| data.complement_within(COMPLEMENT_CHOICE_CUBES)) {
+            Some(t) => t,
+            None => return data.0.len().max(1) + special_terms(c),
+        }
+    };
     let mut n = target.0.len();
     if let Some(x) = xor {
         n = n.min(1 + if c.active_low { x.gbar.0.len() } else { x.g.0.len() });
@@ -89,31 +105,30 @@ fn demand(c: &Cell, data: &Sop, xor: Option<&XorSplit>, factor: bool) -> usize {
         // the other polarity as an alternative cost; one too large to compute is no alternative
         let alt = if c.active_low {
             data.0.len()
+        } else if let Some(given) = complement {
+            given.0.len()
         } else {
             data.complement_if_smaller(n, COMPLEMENT_CHOICE_CUBES).map_or(usize::MAX, |x| x.0.len())
         };
         n = n.min(alt.max(1));
     }
-    if n > 3 && factor {
+    // (factoring a cover of thousands of products, the complement of an inverted cell's few
+    // wide ones, costs more memory than a machine has: such a cell is built from its data)
+    if n > 3 && factor && target.0.len() <= FACTOR_PRODUCTS {
         n = n.min(factored_len(&target));
     }
+    n + special_terms(c)
+}
+
+/// Product terms a cell's special functions take: a clock or reset that is not one pin's, a
+/// clock enable, a preset, an output enable that is a function.
+fn special_terms(c: &Cell) -> usize {
     let single_pad = |s: &Option<Sop>| s.as_ref().map_or(false, |x| matches!(x.single_literal(), Some((Signal::Pad(_), _))));
-    if c.clk.is_some() && !single_pad(&c.clk) {
-        n += 1;
-    }
-    if c.ce.is_some() {
-        n += 1;
-    }
-    if c.ar.is_some() && !single_pad(&c.ar) {
-        n += 1;
-    }
-    if c.ap.is_some() {
-        n += 1;
-    }
-    if c.oe.as_ref().map_or(false, |x| x.single_literal().is_none() && !x.is_one()) {
-        n += 1;
-    }
-    n
+    usize::from(c.clk.is_some() && !single_pad(&c.clk))
+        + usize::from(c.ce.is_some())
+        + usize::from(c.ar.is_some() && !single_pad(&c.ar))
+        + usize::from(c.ap.is_some())
+        + usize::from(c.oe.as_ref().map_or(false, |x| x.single_literal().is_none() && !x.is_one()))
 }
 
 /// Products left after foldback factoring of `target` down to 3 (see [`factor_with_foldback`]),

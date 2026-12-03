@@ -137,7 +137,7 @@ pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Ve
 }
 
 /// The mapper's netlists (spec F11, [`crate::map`]) for `base`, one per delay bound: the
-/// fastest cover's delay and `points − 1` bounds a cell level apart above it, with what
+/// fastest cover's delay, bounds a cell level apart above it and, last, no bound, with what
 /// expansion takes weighed by `lambda` tenths. Before the mapper clock-enable recovery (with
 /// `enables`); behind it latch resets, dead cells removed and what is still over `mp` products
 /// split (as in [`prepare`]). Each netlist with its log line and the delay the mapper expects
@@ -150,7 +150,8 @@ pub fn map_points(
     retime: bool,
     mp: usize,
     lambda: u8,
-    folds: bool,
+    fold_price: Option<f64>,
+    max_inputs: Option<usize>,
     points: usize,
     keep: &[String],
 ) -> Vec<(Design, Vec<String>, f64)> {
@@ -173,11 +174,10 @@ pub fn map_points(
     // (test hooks: the cuts kept per node, the leaves a cut may have)
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
     o.cuts = env("ATF15XX_MAP_CUTS").unwrap_or(o.cuts);
-    o.max_inputs = env("ATF15XX_MAP_INPUTS").unwrap_or(o.max_inputs);
+    o.max_inputs = max_inputs.or(env("ATF15XX_MAP_INPUTS")).unwrap_or(o.max_inputs);
     let m = crate::map::Mapper::new(&d, arch, &o);
-    // (a foldback at a quarter of a cell: one of a cell's five terms, and a little for the
-    // block it ties its readers to)
-    let prices = crate::map::Prices { helper: lambda as f64 / 10.0, fold: folds.then_some(0.25) };
+    let prices = crate::map::Prices { helper: lambda as f64 / 10.0, fold: fold_price };
+    let folds = fold_price.is_some();
     let fastest = m.fastest_delay(&prices);
     if let Ok(names) = std::env::var("ATF15XX_MAP_TRACE") {
         for n in names.split(',') {
@@ -189,7 +189,10 @@ pub fn map_points(
     }
     (0..points)
         .map(|k| {
-            let r = m.map(fastest + k as f64 * m.level(), &prices);
+            // (the last point without a bound: the smallest cover the mapper finds, however
+            // slow. A dense design fits nowhere else)
+            let bound = if k + 1 == points && points > 1 { f64::INFINITY } else { fastest + k as f64 * m.level() };
+            let r = m.map(bound, &prices);
             let delay = r.delay;
             // (a test hook: the mapped netlist against the mapper's input by simulation, as it
             // comes and with its hinted nodes made foldbacks)

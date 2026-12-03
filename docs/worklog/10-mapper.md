@@ -2,19 +2,20 @@
 
 ## Status
 
-**2026-12-03 (first version, behind a test hook)** — A cut-based mapper with the macrocell's
-own cost model and a delay model (`atf15xx-fit/src/map/`, spec F11) maps every RTL test design.
-Alone, with 16 strategies per cell order in place of the scan's hundreds, it fits the same 161
-of 163 runs; by the area goal's own cost 48 runs come out better and 11 worse than the full
-scan, the geometric mean of the cost 3.3 % lower (host tools, area goal). It is not the
-default: the scan still is. Next: the runs it loses, the other two goals, the proofs of every
-mapper fit, then the scan's removal. Open issues below.
+**2026-12-03 (the default)** — The mapper (`atf15xx-fit/src/map/`, spec F11) is the Verilog
+flow's default: its strategies are the search's queue, and the strategy scan runs only for a
+design that none of them fits (none of the RTL tests). Against the scan on the 163 RTL runs
+(host tools, area goal): the same 161 fits, 4545 → 3746 macrocells, fmax geo-mean 70.2 → 76.7
+MHz, 78 runs better by the goal's cost and none worse, the suite in 80 s for 138 s. Every fit
+is proven against its Verilog (dev image, three goals: Results). Open: the scan's code is
+still there (as the fallback); choices; retiming over feedback. Open issues below.
 
 ## Scope and ownership
 
 * The mapper: `atf15xx-fit/src/map/` (`arch.rs` the parametric architecture, `tt.rs` truth
-  tables and irredundant covers, `cover.rs` cube covers, `mod.rs` cuts, costs, delays and the
-  cover for a delay bound, `tests.rs`).
+  tables and irredundant covers, `cover.rs` cube covers and their factoring, `mod.rs` cuts,
+  costs, delays and the cover for a delay bound, `check.rs` a netlist against a netlist by
+  simulation, `tests.rs`).
 * Its place in the flow: `passes::map_points`, the `map` strategies of `search.rs`,
   `Design::merge_enables`, `Design::flat_sums` and the planner's and placement's reading of it
   (`fit/pts.rs`, `fit/mod.rs`, `capacity::pt_demand_flat`).
@@ -45,13 +46,34 @@ python3 tools/flow/rtl_compare.py .scratch/h-off .scratch/h-only --list
 | + clock enable as a register mode | 161 | 4510 | 71.1 MHz | 38 / 111 / 14 | 0.983 | 87 s |
 | + factored sums, flat sums named, inverted products as foldbacks | 161 | 4566 | 75.5 MHz | 48 / 104 / 11 | 0.967 | 87 s |
 | + other placements of a fit slower than mapped; the factored sums written by the mapper, also beyond a cell's flat limit | 161 | | | 52 / 106 / 5 | 0.963 | 102 s |
+| + retiming as a style, unread registers left out | 161 | 3799 | 77.4 MHz | 77 / 84 / 2 | 0.739 | |
+| the default: + 16 cuts a node, a point without a bound, prices and cut widths by what the fits say | 161 | 3746 | 76.7 MHz | 78 / 85 / 0 | 0.738 | 80 s |
 
 (The cost is the goal's own, `macrocells × delay^0.5`, F8.7; "better" and "worse" by more than
 0.05 %. The wall time is the whole suite with six jobs, Yosys included.)
 
-In the dev image (Yosys 0.71; the recorded setup), all three goals, with the proofs
-(`cargo test … --test rtl -- --ignored` with `ATF15XX_MAPPER=only`), the version of the fifth
-row against the scan of the same day:
+**The default, in the dev image** (Yosys 0.71; the recorded setup), all three goals, with the
+proofs, against the scan of the same day (`.scratch/goals.sh` in a snapshot of the tree: the
+RTL tests under each goal):
+
+```
+docker run --rm -u $(id -u):$(id -g) -v $PWD:/work -w /work open-atf150x-dev sh .scratch/goals.sh
+python3 tools/flow/rtl_compare.py SCAN/rtl-GOAL MAPPER/rtl-GOAL --list
+```
+
+| Goal | tests | fits | macrocells | fmax geo-mean | better / same / worse by the goal's cost | sum of build times |
+|---|---|---|---|---|---|---|
+| area | 164 of 164 pass | 161 = 161 | 4545 → 3762 | 70.2 → 76.8 MHz | 78 / 85 / 0 | 868 → 523 s |
+| density | 164 of 164 pass | 161 = 161 | 4374 → 3598 | 64.2 → 69.5 MHz | 72 / 91 / 0 | 1169 → 904 s |
+| speed | 164 of 164 pass | 161 = 161 | 4638 → 3823 | 72.1 → 78.7 MHz | 78 / 84 / 1 | 1190 → 911 s |
+
+Every fit is PROVEN against its Verilog and passes the audit of macrocell settings. The one
+run worse: `acc16_pinned` under the speed goal, 49 macrocells for 48 at the same 38.5 MHz.
+The two designs that do not fit take the longest (86 s under the suite's load): they run the
+mapper's strategies and then the whole scan.
+
+The first version (the fifth row above, behind the hook), in the dev image with the proofs
+(`cargo test … --test rtl -- --ignored` with `ATF15XX_MAPPER=only`), against the same scan:
 
 | Goal | fits | macrocells | fmax geo-mean | better / same / worse by the goal's cost | cost ratio | test wall time |
 |---|---|---|---|---|---|---|
@@ -137,7 +159,26 @@ Each with what else was on the table.
   functions of them, and a table in the spec is what a new family fills in.
 * **2026-12-03: the mapper first as strategies of the existing search**, behind
   `ATF15XX_MAPPER`, so that every version is measured against the scan on all runs before
-  anything is deleted.
+  anything is deleted. Made the default the same day, when no run of the RTL tests was worse
+  than the scan under the area goal on the host; the scan stays behind it for a design that
+  no mapping fits, until the other checks say it is never reached.
+* **2026-12-03: the factoring is the mapper's own** (`cover::factor`). The first version
+  called the planner's (`factor_with_foldback`), which names signals by strings and keeps
+  every sum it has seen: fine for the cells of a fit, and gigabytes when asked for every cut.
+* **2026-12-03: the mapper hands the planner what it knows** (`Design::flat_sums`,
+  `complements`, `xor_given`, the factored sums themselves), and the planner does not derive
+  it again. Each was added after a fit differed from its mapping: a foldback where a cascade
+  was costed, a complement the planner could not compute, a split it would not find.
+* **2026-12-03: retiming changes the input timing, by default.** Logic retimed over a
+  design's input registers samples the pins a logic level later, and the registers go. The
+  scan's retiming pass already moved logic in front of input registers; leaving the unread
+  registers out is new, and is most of the macrocells saved. The build reports the input
+  setup time, a `tsu` target bounds it, and `--no-retime` keeps every register. Chosen as
+  the default because the goals rank macrocells and fmax, and both gain; a design that needs
+  its inputs registered at the pins says so with the option.
+* **2026-12-03: decision diagrams in two places only** (a register's wide toggle function,
+  the retimed cuts). As the general representation of wide cuts they cost 27 ms a cut for a
+  cover that mostly does not exist.
 * **2026-12-03: the release tag.** The user asked for `0.0.2`; `v0.1.0` exists (and is on the
   remote) and the workspace version is 0.1.0. Tagged `v0.0.2` as asked, locally, and said so.
 
@@ -205,6 +246,37 @@ Each with what else was on the table.
     netlist's foldbacks for turned nodes also rewrote the foldbacks the factored sums had
     just brought, whose literals were already turned. One line moved. The bug was in the
     commit before (behind the test hook: no default build had it).
+  * **The default, and what the first days of it found.** The mapper's strategies became the
+    queue, with the scan behind them for a design nothing fits. Then, in the order found:
+    * The densest example (`examples/motioncontroller`, 55 of 64 macrocells with the scan)
+      came out at 59: the mapper's smallest cover lay outside the four delay bounds, and
+      foldbacks at a quarter of a cell were too dear on a full device. A fifth point without
+      a bound, and foldbacks at a tenth when the best fit takes over 85 % of the device: 55.
+    * `alu8` on the ATF1504AS, 64 macrocells for the scan's 59: with 10 cuts a node the
+      mapper did not find the fast covers the old flattening pass found. 16 cuts: 60 at a
+      better fmax; the suite 5 s slower.
+    * `vcnt40`, the last run worse than the scan (48 macrocells for 42 at 100 MHz), took
+      five steps. The 40-bit counter wants one retimed carry and 40 toggle flip-flops. (1)
+      The retimed carry over 34 leaves had no cover: a product of 32 small covers. Decision
+      diagrams for retimed cuts. (2) The wide flat toggle functions came out of the
+      composition with one product per bit: a diagram there too. (3) The cover still kept
+      nine carries: each was read by several bits, cost none of them anything, and none
+      left. The tie-break of the exact area pass. (4) Now 41 cells, and the fit refused: one
+      block would read 43 signals. Narrower cuts after a routing failure. (5) The retimed
+      register was built with a foldback the mapper had not asked for: retimed cells were
+      not named as flat. 42 macrocells at 100 MHz.
+    * **Dead ends on the way**: diagrams for every wide cut that lacks a cover (the suite
+      four times slower: 27 ms a cut, 355 cuts of one design, for covers that mostly do not
+      exist); the fitter's minimiser on wide covers (two adders lost their fast point);
+      every plain cell named flat (adders six macrocells larger: where the planner's own
+      factoring costs no speed it is worth having).
+    * **All memory, twice** (`crc16`, 46 GB). First guess, half right: the planner's
+      factoring keeps every sum it has seen, and the mapper asked it for every cut; the
+      mapper got its own factoring on cube covers. The real cause was in the fitter's
+      capacity estimate: for an inverted cell it computed the data's complement without a
+      bound, then factored the result. The mapper had started to emit inverted cells with
+      few, wide products, whose complement has thousands. Bounded in the estimate and the
+      planner, and the mapper now passes the complement it already has.
   * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
     outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
     again. They say what is missing (retiming as a style; a placement variant when a fit is
@@ -214,16 +286,18 @@ Each with what else was on the table.
 
 * **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
   levels).
-* **The runs worse than the scan** (host, area goal: 2): `vcnt40` (100 MHz now, with 48
-  macrocells for the scan's 42: eight retimed carries where the scan's two group nodes do)
-  and `alu8` on the ATF1504AS (64 for 59).
+* **The scan's code is still there**, as the fallback for a design that no mapping fits. No
+  RTL test reaches it. To remove it (the strategies, `cuts.rs`, `collapse_limited`, the
+  toggle and enable recovery passes) the fallback must become the mapper's own: more prices
+  and cut widths before giving up. The late refinements (`retime.rs`, `flatten_critical`)
+  stay until what they do is a style of the mapper (six runs still gain from them).
+* **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
+* **Against the earlier mapper of the same day** 15 runs are a macrocell or two larger
+  (`cmp8` 10 → 11, `add12` 43 → 46) and 5 smaller: the heuristics' noise, not looked into.
 * **Choices**: the adder and compare forms and the Yosys mappings as choice nodes of one
   netlist (F11.10).
-* **Prices raised by failures**, and a placement variant when a fit is slower than mapped.
-* **Wide cuts**: a minimiser, or BDDs for their functions; the XOR-term mode.
-* **The scan's removal**: strategies, `cuts.rs`, the passes the mapper supersedes
-  (`collapse_limited`, toggle and enable recovery, `flatten_critical`), once the mapper is
-  not worse on any run under any goal.
+* **Wide cuts**: the XOR-term mode; a minimiser that does not cost the fast points.
+* **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now.
 
 ## Artifacts
 

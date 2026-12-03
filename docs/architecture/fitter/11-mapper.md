@@ -6,8 +6,8 @@ a bound on the delay, the cover with the least area the mapper finds. It is the 
 macrocells are traded against delay. Code: `atf15xx-fit/src/map/` (`arch.rs`, `tt.rs`,
 `cover.rs`, `mod.rs`); the passes around it: `passes::map_points`.
 
-State (2026-12-03): the mapper runs as strategies of the search (F10.2) behind the test hook
-`ATF15XX_MAPPER`; the strategy scan is still the default. F11.10 says what the mapper does not
+State (2026-12-03): the mapper's strategies are the search's queue (F11.9); the strategy scan
+of F10.2 runs only for a design that none of them fits. F11.10 says what the mapper does not
 do yet. Measurements: worklog 10.
 
 ## F11.1 The problem
@@ -85,8 +85,15 @@ always a cut, the first.
 
 A cut without a cover in either polarity is dropped (the node's own fanins never are).
 
-Of the cuts of a node `cuts` are kept (default 10): its own fanins, and thirds of the rest by
+Of the cuts of a node `cuts` are kept (default 16): its own fanins, and thirds of the rest by
 delay, by area flow and by how much they absorb.
+
+A wide cut's composed covers are not minimised (only cubes inside cubes go, and pairs that
+differ in one literal merge). Where that matters most, a decision diagram steps in
+(`biodivine-lib-bdd`, at most 5,000 nodes, the variables in the leaves' order): for a
+register's toggle function when the composed one would need expansion (a counter bit's is one
+product, and comes out of the composition as one per bit below it), and for the retimed cuts
+(F11.5a), whose function is a product of many small covers, large before it is small.
 
 ## F11.4 A register's modes
 
@@ -110,7 +117,7 @@ itself (F4.6b); the mapper hands over the one it costed (`Design::xor_given`).
 | Style | What it is | Area | Delay through it |
 |---|---|---|---|
 | cell | the sum as it is; terms beyond `cell_terms` by expansion | `area(terms, helper)` | `route + array + expand_delay(terms)` |
-| factored cell | the sum factored by foldbacks down to the cell's terms, by the product-term planner's own factoring (F4.6a, `fit::factored`); also a sum of more terms than any cell has (up to the cap of F11.3), if factored it fits | `area(terms left, helper) + foldbacks × fold` | the cell's, plus `foldback` |
+| factored cell | the sum factored by foldbacks down to the cell's terms, as the product-term planner factors (F4.6a; `cover::factor`: products `C·r1 + … + C·rk` become `C·¬(¬r1·…·¬rk)`, the cube that replaces the most products first); also a sum of more terms than any cell has (up to the cap of F11.3), if factored it fits | `area(terms left, helper) + foldbacks × fold` | the cell's, plus `foldback` |
 | foldback | the node itself, where its value or its complement is one product (F4.6a: the vendor's `FOLD` nodes) | `fold` | `foldback` (its readers add `route + array`) |
 
 | retimed (F11.5a) | a register that computes the node's value a clock earlier | `area(terms, helper)` of its data | none behind it (a register's output); its data's arrival is an endpoint |
@@ -132,7 +139,8 @@ named in `Design::flat_sums`, and the planner does not factor its sum
 that the planner factors every sum that does not fit its cell, and a path the mapper counted
 at a cascade's delay (`tPEXP`, 0 ns at −10) has a foldback's (`tSEXP`, 5 ns). A factored cell
 comes out of the mapper factored: its sum reads foldback signals, and their products are
-foldbacks of the netlist (`Design::folds`), so the planner finds a sum that fits.
+foldbacks of the netlist (`Design::folds`, named by their products as the planner names its
+own, so that equal products are one foldback), so the planner finds a sum that fits.
 
 ## F11.5a Retiming
 
@@ -147,7 +155,9 @@ mapper it is a style like the others, chosen where it is the fastest or the smal
   preset, the same clock and reset), and for one cut of each of those registers' data, the
   function `f ∘ D` over the data cuts' leaves, by the composition of F11.3. The data cuts'
   leaves must be pins, registers or nodes that come before `n` in the order (no path from `n`
-  to its own retimed data). The four with the fewest terms are kept.
+  to its own retimed data); of the combinations of data cuts, the one with the fewest nodes
+  among its leaves, then the fewest leaves. Each also with its sum factored by foldbacks (a
+  retimed cut of its own). The six with the fewest terms are kept.
 * **Reset.** The device's registers power up at 0 and an asynchronous reset clears them. If
   `f(0…0) = 1` the new register stores the complement, and every reader's literal turns
   (the new register gets the clock and reset of the registers it reads the data of).
@@ -196,11 +206,20 @@ neither, and the mapper leaves both out by keeping the classes apart.
    fanout in the netlist).
 4. **Exact local area**, two rounds: per node of the cover, the way whose own area plus the
    area of the nodes only it needs is the least, among those that arrive in time (reference
-   counting, as in `abc`'s `if`).
+   counting, as in `abc`'s `if`). Of equal areas the way that reads fewer nodes which are
+   only there while they are read: a node that several cells read costs none of them
+   anything, so none would leave it; with the tie broken this way they do, and it goes.
+4a. **Retiming where it pays.** Steps 1 to 4 once with retimed nodes and once without; the
+   cover without is kept if it meets the same bound with no more area (a node as a register
+   of its own is the fastest way, not always a smaller one).
 5. **The netlist**: the cover's cells with their functions over their cuts' leaves in the mode
    and polarity that was costed (a register keeps its polarity; the fitter picks the cheaper
    itself); the absorbed nodes removed; `fold_hints` = the nodes built as foldbacks,
-   `flat_sums`, `xor_given` as above.
+   `flat_sums`, `xor_given` as above; and `complements`: with each cell's data the cover of
+   its complement, which the mapper has. The planner and the capacity estimate
+   (`capacity::pt_demand_mapped`) take it in place of computing one; what they compute
+   themselves for an inverted cell is bounded (2026-12-03: an inverted cell with few wide
+   products has a complement of thousands, and factoring that took all memory: `crc16`).
 
 Every step is a function of the netlist and the options: no clock, no random numbers, hash
 maps only for look-ups (F9.13).
@@ -208,18 +227,31 @@ maps only for look-ups (F9.13).
 ## F11.8 Around the mapper
 
 `passes::map_points(base, arch, …)` gives the netlists of one enumeration, one per delay bound
-(the fastest and 3 more, a level apart): clock enables merged (F11.4), the mapper, then latch
+(the fastest, 3 more a level apart, and none: the smallest cover the mapper finds, however
+slow, which is where a dense design fits): clock enables merged (F11.4), the mapper, then latch
 resets (`opt::recover_latch_resets`), dead cells removed and sums over the product limit split
 (`opt::split_large`: only a node's own function can be over it). The strategy's late passes
 (F10.3 passes 8–10: output registers absorbed, special functions legalised, hinted nodes made
 foldbacks) and the fit follow as for any strategy.
 
-## F11.9 Strategies (while the scan is the default)
+## F11.9 Strategies
 
-With `ATF15XX_MAPPER=only` the search's queue is the mapper's strategies alone; `first` puts
-them in front. Per order (F9.13): `helper` ∈ {1, 0.3 with shared helpers} × foldbacks {off,
-0.25} × 4 delay bounds = 16 strategies. The best strategy's refinements (retiming, F4.2b) and
-the refits from the best pinout follow as in F10.2.
+The search's queue (F10.2) is the mapper's strategies: per order (F9.13) `helper` ∈ {1, 0.3
+with shared helpers} × foldbacks {off, 0.25} × 5 delay bounds = 20 strategies. Three kinds
+of strategy are queued by what the fits say:
+
+* **Macrocells short**: when the queue is done and the best fit takes more than 85 % of the
+  device's macrocells, or nothing fits: both `helper` prices with foldbacks at 0.10.
+* **A fit slower than mapped** (below).
+* **A block that cannot be routed**, or a cell that reads more than a block gets: the same
+  mapping with cuts of at most 30, then 24, then 16 leaves. A block reads 40 signals for its
+  16 cells; cells of up to 36 leaves need not share them (a 40-bit counter flat is 41 cells
+  of which one block would read 43 signals; at 30 leaves it is 42 cells and routes).
+
+The best strategy's refinements (the retiming pass and flattening of F4.2b, F4.2c) and the
+refits from the best pinout follow as in F10.2. The scan's strategies (F10.2) run only when
+no strategy of the mapper fits. `ATF15XX_MAPPER=off` (a test hook) runs the scan as it was,
+`only` the mapper's strategies without the scan behind them.
 
 **A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
 If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
@@ -248,7 +280,10 @@ Test hooks:
   a clock enable or different resets, is not done (the late pass of F4.2b still runs on the
   best strategy).
 * **Block-coupled limits.** `block_inputs` bounds a cut, not a block's cells together;
-  `foldback.per_block` is not checked. Both are the fit's to refuse; the prices are fixed
-  per strategy, not raised by the failure.
-* **Wide cuts** (over 12 leaves) have no XOR-term mode and compose covers without a real
-  minimiser; a function whose cover is small only after minimisation is missed there.
+  `foldback.per_block` is not checked. Both are the fit's to refuse, and the search answers a
+  refusal with narrower cuts or another price (F11.9); a mapper that knew the blocks would
+  not need the refusal.
+* **Wide cuts** (over 12 leaves) have no XOR-term mode, and their covers are minimised only
+  where F11.3 says.
+* **The late refinements** (F4.2b retiming over feedback, F4.2c flattening) still win on six
+  runs of the RTL tests (`crc16`, the wide accumulators): what they do is not yet a style.

@@ -148,16 +148,40 @@ impl Planner<'_> {
     /// The data cover in both polarities, and the cheaper one (or a constant) into `pl`.
     fn choose_polarity(&self, c: &Cell, pl: &mut PtPlan) -> Result<(Cover, Cover), FitError> {
         let target_given = !c.active_low;
-        let as_is: Cover = if target_given { c.data.0.clone() } else { c.data.complement().0 };
+        // the complement the mapper gave with the cell (`Design::complements`), else computed
+        let given = self.design.given_complement(c);
+        // an inverted cell's own cover: given, or computed within a budget (2026-12-03: it was
+        // computed without one). Without one, or with one of 99 products or more, the data's
+        // cover, inverted, is the only way to build the cell
+        let own: Option<Sop> =
+            if target_given { None } else { given.cloned().or_else(|| c.data.complement_within(COMPLEMENT_CHOICE_CUBES)) };
+        if !target_given && own.as_ref().is_none_or(|o| o.0.len() >= 99) {
+            if neg_fold(&c.data.0) {
+                return err(FitErrorKind::Netlist, format!("{}: needs an inverted foldback line", c.name));
+            }
+            pl.sum = c.data.0.clone();
+            pl.invert = true;
+            return Ok((vec![vec![]; 99], c.data.0.clone()));
+        }
+        let as_is: Cover = match own {
+            Some(o) => o.0,
+            None => c.data.0.clone(),
+        };
         let flipped: Cover =
             // (a complement too large to compute is never the cheaper polarity: the 99-product
             // placeholder, as for a single product, is never chosen)
             if target_given {
                 // needed only if smaller than the cover, or under 99 products (refactoring in the
                 // other polarity; a negated-foldback cover with a larger one is refused below)
-                match (c.data.0.len() > 1).then(|| c.data.complement_if_smaller(c.data.0.len().max(99), COMPLEMENT_CHOICE_CUBES)).flatten() {
-                    Some(comp) => comp.0,
-                    None => vec![vec![]; 99],
+                match given {
+                    Some(comp) => comp.0.clone(),
+                    None => match (c.data.0.len() > 1)
+                        .then(|| c.data.complement_if_smaller(c.data.0.len().max(99), COMPLEMENT_CHOICE_CUBES))
+                        .flatten()
+                    {
+                        Some(comp) => comp.0,
+                        None => vec![vec![]; 99],
+                    },
                 }
             } else {
                 c.data.0.clone()
@@ -388,39 +412,6 @@ impl Planner<'_> {
         } else {
             pl.sum = mine;
         }
-    }
-}
-
-/// A sum factored by foldbacks for `free` product terms, as [`Planner::factor_sum`] does it:
-/// `mine` (the cover of the chosen polarity) or, if that still does not fit and `other` (the
-/// other polarity's cover) factors to fewer products, `other`. Returns the factored sum, whether
-/// it is `other`'s, and the foldbacks it reads (name, product). For the mapper, which costs a
-/// factored cell by it and writes the factored sum into its netlist (spec F11.5).
-pub(crate) fn factored(mine: &Cover, other: Option<&Cover>, free: usize) -> (Cover, bool, Vec<(String, Vec<(Signal, bool)>)>) {
-    let factor = |mut s: Cover| {
-        let mut created = vec![];
-        while s.len() > free {
-            match factor_with_foldback(&s) {
-                Some((x, key, fold)) => {
-                    created.push((key, fold));
-                    s = x
-                }
-                None => break,
-            }
-        }
-        (s, created)
-    };
-    let a = factor(mine.clone());
-    match other {
-        Some(o) if a.0.len() > free && !o.is_empty() && o.len() < 99 && !o.iter().any(|p| p.is_empty()) => {
-            let b = factor(o.clone());
-            if b.0.len() < a.0.len() {
-                (b.0, true, b.1)
-            } else {
-                (a.0, false, a.1)
-            }
-        }
-        _ => (a.0, false, a.1),
     }
 }
 

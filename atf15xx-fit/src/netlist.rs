@@ -107,6 +107,19 @@ pub struct Design {
     /// cascade helpers and does not factor the sum with foldbacks, which would put a foldback's
     /// delay on their paths. The mapper names the cells it chose to build that way.
     pub flat_sums: BTreeSet<String>,
+    /// The complements of cells' data that the mapper knows (spec F11.7): cell -> (the cell's
+    /// `data` when it was made, a cover of that data's complement). The product-term planner
+    /// and the capacity estimate take one for a cell whose `data` still is that cover, in
+    /// place of computing it (which, for a cover the mapper chose because the other polarity
+    /// has none within its caps, does not end).
+    pub complements: BTreeMap<String, (Sop, Sop)>,
+}
+
+impl Design {
+    /// The complement the mapper gave for cell `c`'s data, if the data still is what it was.
+    pub fn given_complement(&self, c: &Cell) -> Option<&Sop> {
+        self.complements.get(&c.name).filter(|(d, _)| *d == c.data).map(|(_, n)| n)
+    }
 }
 
 /// A cell's data function as `g ⊕ p`, with `p` one product (the macrocell's PT2 in XOR mode,
