@@ -45,7 +45,8 @@ class Bench:
         return {p: int(r[i]) for i, p in enumerate(LINES)}
 
     def count(self, pin, ms):
-        """rising edges on pin during ms milliseconds"""
+        """rising edges on pin during ms milliseconds; the window is a busy loop that the
+        counting interrupts stretch by about 9.3 us per edge (README): f = c / (1 + k c)"""
         return int(self.cmd('c %d %d' % (pin, ms)).split()[1])
 
     def pulse(self, pin, n=1, us=10):

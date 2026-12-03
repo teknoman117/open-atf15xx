@@ -436,9 +436,10 @@ equivalent to their `.tt2`.
   in the source's (or the reverse) can still give the two models a different first edge in
   the simulation engines; the formal engine is not affected. No design of the tests has it.
 
-* **Pad feedback delay on silicon** (2026-12-02, spec F8.5 item 2): the tOD + tIO of a register
-  read back through its pin is inferred. A ring oscillator through a pad against one through the
-  macrocell feedback, divided down on chip and counted by the Arduino, would measure it.
+* ~~**Pad feedback delay on silicon** (2026-12-02, spec F8.5 item 2)~~: measured 2026-12-03
+  (log 06, `exp_ring.py`): the output buffer is in the read-back path, but on an unloaded pin
+  it costs no more than the feedback (−0.03 ns slow slew, −0.62 ns fast), where the model's
+  35 pF maxima add 5 and 1 ns; the model keeps them as a bound (spec F8.5 item 3).
 
 - **Register power-up value** (0 vs `Invert`/`reset` fuse): inferred; needs a silicon power-on test
   (a JED with `Invert` = 1 registers on pins, read right after power-on). Until then, a design

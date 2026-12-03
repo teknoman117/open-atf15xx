@@ -76,6 +76,7 @@ signals ≤ ~20 kHz (user note).
 | cascade lender XOR (`lender`, `lender2` + `patch_jed.py`) | A = 1 with `CasMux` = 1, also with a sum PT: model default changed in both simulators | inline (journal) |
 | vendor `blink.v` fit polarity | vendor JED: leds0 = 0 right after start (source 1) ×3; ours: 1 ×3; both 2.00 Hz → vendor defect 3 confirmed | inline (journal) |
 | vendor fit of a counter with OE'd outputs (`tests/rtl/voecnt.v`, OE1 off, P4/P5 driven by the bench, one clock) | vendor JED: the counter follows the driven P4 (its `q[0]` fed back as `MC16.pad`), 32/32 rounds; ours (`MC16.fb`): the source, 32/32 → vendor defect 1 confirmed; a disabled output's pad reads the external level (F2.8 rule 12) | `bench/exp_voecnt.py` |
+| ring oscillators: through the macrocell feedback (MC50) and through an enabled, unloaded pin (MC37, P30), each into a 13-stage ripple counter on P4/P5; the count's stretch calibrated from the 66.6 MHz oscillator (two taps) | feedback ring 83.4 MHz (half period 6.00 ns; model 8); pin ring 83.8 MHz slow slew (−0.03 ns), 92.9 MHz fast (−0.62 ns); model +5 / +1 ns (35 pF maxima) | `bench/exp_ring.py` |
 | two-level foldback OE (`designs/fold4.tt2`), common-cube De Morgan (`fold3.tt2`) | 64/64 each | `bench/truth.py`, inline |
 | input register packing (`designs/vinreg.v`) | 0/200 random steps wrong | inline (journal) |
 | 40-bit carry chain (`vcnt40.v`, R4: 39 T flip-flops + 1 carry node), counted across the 40-bit wrap | 36/36, all registers read over JTAG | `bench/exp_vcnt40.py` |
@@ -119,6 +120,25 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-03** — **A pin read back, timed with ring oscillators** (log 04's open issue, spec
+  F8.5 item 3). Images written in the configuration text form (`exp_ring.py`): a ring through
+  the macrocell feedback (MC50, `x = !fb`) and one through its own enabled pin (MC37, pin 30,
+  not wired on the bench, `x = !pad`), each clocking a 13-stage ripple counter (PT4 clocks)
+  whose last stage the Uno counts on P4/P5. The first calibration failed: the bench's 66.6 MHz
+  oscillator through the same counter counted 69.3 MHz. Taps after 12 and 13 stages counted
+  19,182 and 8805 per second, not a ratio of 2: the Uno's one-second window is a busy loop
+  (`_delay_ms`) that its pin-change interrupts stretch, 9.3 µs per counted edge, so a count c
+  of a rate f is f / (1 − k f). Solved from the two taps (no assumption about the
+  oscillator): 66.67 MHz, as `vblink` has it. Corrected: the feedback ring 83.4 MHz (half
+  period 6.00 ns, the model 8 at -10); the pin ring 83.8 MHz with slow slew (5.97 ns) and
+  92.9 MHz with fast (5.38 ns). So the output buffer is in the path (the slew fuse changes
+  it), but on an unloaded pin it is no slower than the feedback, where the model adds 5 ns
+  (slow) and 1 ns (fast), the datasheet's maxima at 35 pF. The model keeps them as a bound.
+  Bench counts above a few kHz need that correction (the README says so).
+  ```
+  python3 tools/silicon/bench/exp_ring.py
+  ```
 
 * **2026-12-03** (branch `fitter-next`; the user: the still open issues) — **The vendor's pad
   feedback, on silicon (vendor defect 1).** `tests/rtl/voecnt.v`: a 2-bit counter on P4/P5
@@ -420,8 +440,10 @@ signals ≤ ~20 kHz (user note).
   counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
   ground) to look at. Since 2026-12-02 `exp_verilog.py` reads the whole counter over boundary
   scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
-* Cold power-up state (needs power cycling the board); slow vs fast slew; f_max measurement (the
-  bench can clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock).
+* Cold power-up state (needs power cycling the board); f_max of whole designs (the bench can
+  clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock). Slow vs fast
+  slew on an unloaded pin and the speed of one logic level: measured with ring oscillators
+  (2026-12-03, `exp_ring.py`, journal).
 * ~~Depth: … Still to do: XOR synthesis, timing-driven choice of the cascade length, and a
   timing check (F8.5).~~ All three are in the fitter: the mapper's XOR-term mode (spec F11.4),
   its delay bound (F11.6) and the timing analysis of every fit (F8.5); `vblink` fits for

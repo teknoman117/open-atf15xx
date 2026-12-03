@@ -202,10 +202,16 @@ An open timing analyser for fitted designs shall (implemented: `atf15xx-sim timi
    its pin therefore launches a register-to-register path that is tOD + tIO longer than through
    the macrocell's feedback (at -10: 1 ns with fast slew, 5 ns with slow slew, the default). A
    pad whose output enable is not always on is also an input from outside (tIO).
-   *Inferred* from the datasheet's model (F8.2: the pad is behind the output buffer) and the
-   fuse semantics (F2.8 rule 2: the UIM line carries the pad); the delay is the datasheet's
-   35 pF figure, a loaded pin is slower. A ring oscillator through a pad against one through
-   the feedback on the bench would confirm it. Until 2026-12-02 the analyser treated every pad
+   The buffer in the path is *silicon* (2026-12-03, `tools/silicon/bench/exp_ring.py`, an
+   ATF1508AS-10: a ring oscillator through an enabled, unloaded pin changes with the pin's slew
+   fuse, 83.8 MHz slow, 92.9 MHz fast); its delay is not: on that unloaded pin the read-back
+   costs no more than the macrocell feedback (half periods 5.97 and 5.38 ns against the
+   feedback ring's 6.00: −0.03 ns slow, −0.62 ns fast), where the model adds tOD3 + tIO = 5 ns
+   and tOD1 + tIO = 1 ns. The model keeps the datasheet's figures, maxima at 35 pF (a pin
+   loaded by a board is slower; the datasheet gives no unloaded figure): for an unloaded pin
+   they are a bound, not an estimate, and the fitter's preference for feedbacks costs nothing
+   on silicon. The same experiment times the feedback loop (tUIM + tLAD + tCOMB, 8 ns at -10)
+   at 6.00 ns on that part. Until 2026-12-02 the analyser treated every pad
    as an outside input only: such paths were listed under input setup and missing from fmax
    (a 64-bit counter was reported at 100 MHz; its carry path through pads is 23 ns, 43.5 MHz).
    Test `atf15xx-fit/tests/feedback.rs`.
