@@ -15,6 +15,7 @@ pub mod cuts;
 pub mod fit;
 pub mod jed;
 pub mod logic;
+pub mod map;
 pub mod netlist;
 pub mod opt;
 pub mod order;

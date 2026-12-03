@@ -68,9 +68,18 @@ pub fn pt_demand(c: &Cell, xor: Option<&XorSplit>) -> usize {
     pt_demand_with(c, &c.data, xor)
 }
 
+/// [`pt_demand`] of a cell whose sum is not factored with foldbacks (`Design::flat_sums`).
+pub fn pt_demand_flat(c: &Cell, xor: Option<&XorSplit>) -> usize {
+    demand(c, &c.data, xor, false)
+}
+
 /// [`pt_demand`] of cell `c` with `data` in place of its own cover (the netlist passes cost a
 /// cover before they substitute it).
 pub fn pt_demand_with(c: &Cell, data: &Sop, xor: Option<&XorSplit>) -> usize {
+    demand(c, data, xor, true)
+}
+
+fn demand(c: &Cell, data: &Sop, xor: Option<&XorSplit>, factor: bool) -> usize {
     let target = if c.active_low { data.complement() } else { data.clone() };
     let mut n = target.0.len();
     if let Some(x) = xor {
@@ -85,7 +94,7 @@ pub fn pt_demand_with(c: &Cell, data: &Sop, xor: Option<&XorSplit>) -> usize {
         };
         n = n.min(alt.max(1));
     }
-    if n > 3 {
+    if n > 3 && factor {
         n = n.min(factored_len(&target));
     }
     let single_pad = |s: &Option<Sop>| s.as_ref().map_or(false, |x| matches!(x.single_literal(), Some((Signal::Pad(_), _))));

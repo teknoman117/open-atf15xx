@@ -34,7 +34,7 @@ mod positions;
 mod pts;
 mod uim;
 pub use self::bound::{block_problem, BlockItem, BlockProblem};
-pub(crate) use self::pts::factor_with_foldback;
+pub(crate) use self::pts::{factor_with_foldback, factored_size};
 pub use self::uim::{route_block, route_block_alt};
 use self::{encode::*, fold::*, nets::*, partition::*, place::*, positions::*, pts::*, uim::*};
 
@@ -668,7 +668,18 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
     for _split_round in 0..200 {
         // the product-term demand per cell (crate::capacity::pt_demand): fixed while the netlist
         // is, so computed once per round instead of in every attempt's placement
-        let demand: Vec<usize> = design.cells.iter().map(|c| pt_demand(c, design.xor.get(&c.name))).collect();
+        let demand: Vec<usize> = design
+            .cells
+            .iter()
+            .map(|c| {
+                let xor = design.xor.get(&c.name);
+                if design.flat_sums.contains(&c.name) {
+                    crate::capacity::pt_demand_flat(c, xor)
+                } else {
+                    pt_demand(c, xor)
+                }
+            })
+            .collect();
         let mut cascade_victim = None;
         let mut retry = false;
         // the register/output pairs an attempt with `extra` makes share a macrocell (logic

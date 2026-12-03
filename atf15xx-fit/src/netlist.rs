@@ -7,7 +7,7 @@
 
 use crate::logic::{Signal, Sop};
 use atf15xx_tt2::{Label, Role, Suffix, Tt2};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Storage {
@@ -103,6 +103,10 @@ pub struct Design {
     /// nodes, their sums not split below what a cascade chain holds, and their foldback hints
     /// not counted as inputs.
     pub kept_wide: Vec<String>,
+    /// Cells whose sum stays as it is (spec F11.5): the product-term planner gives them
+    /// cascade helpers and does not factor the sum with foldbacks, which would put a foldback's
+    /// delay on their paths. The mapper names the cells it chose to build that way.
+    pub flat_sums: BTreeSet<String>,
 }
 
 /// A cell's data function as `g ⊕ p`, with `p` one product (the macrocell's PT2 in XOR mode,
@@ -441,6 +445,26 @@ impl Design {
             }
             n += 1;
         }
+    }
+
+    /// Fold every register's clock enable into its data (spec F11.4): a D flip-flop's next state
+    /// `ce·D + !ce·Q`, a T flip-flop's toggle function `ce·T`. The mapper then sees the whole
+    /// next-state function and gives a register an enable again where that is its cheapest
+    /// mode. Registers with inverted data keep their enable. Returns the number merged.
+    pub fn merge_enables(&mut self) -> usize {
+        let mut n = 0;
+        for c in self.cells.iter_mut() {
+            let Some(ce) = c.ce.clone().filter(|_| !c.active_low) else { continue };
+            let q = Sop(vec![vec![(Signal::Fb(c.name.clone(), true), true)]]);
+            c.data = match c.storage {
+                Storage::Dff => ce.and(&c.data).or(&ce.complement().and(&q)).minimize(),
+                Storage::Tff => ce.and(&c.data).minimize(),
+                _ => continue,
+            };
+            c.ce = None;
+            n += 1;
+        }
+        n
     }
 
     /// Build buried combinatorial node `name` as a foldback expander instead of a macrocell, as

@@ -369,7 +369,13 @@ struct Strategy {
     flat: u8,
     /// Block-sized groups for wide cells (`opt::factor_groups`, spec F9.8a).
     groups: bool,
+    /// The mapper (spec F11, `crate::map`) in place of the inlining passes: 0 = not; k = its
+    /// cover for the delay bound k − 1 cell levels above the fastest (`passes::map_points`).
+    map: u8,
 }
+
+/// Mapper points per netlist: the fastest cover and three looser bounds.
+const MAP_POINTS: u8 = 4;
 
 /// Static timing of a fit (spec F8.5) at `grade`, 5 V outputs.
 pub fn timing_of(r: &FitResult, grade: &str) -> Result<atf15xx_sim::timing::Report, String> {
@@ -439,6 +445,7 @@ pub fn search_sharing(dev: &'static Device, mut d: Design, opts: &Options, so: &
 }
 
 type Prefix = std::sync::Arc<std::sync::OnceLock<(crate::netlist::Design, Vec<String>)>>;
+type MapSlot = std::sync::Arc<std::sync::OnceLock<Vec<(crate::netlist::Design, Vec<String>)>>>;
 type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
 
 /// The fits of a build by netlist and options ([`Shared::fit_cache`]), shared by the cell
@@ -457,6 +464,8 @@ struct Shared {
     toggle_analysis: std::sync::OnceLock<Vec<Option<opt::ToggleCand>>>,
     /// The netlist passes up to the split, by the knobs they depend on.
     prefix_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, bool, bool, u8, bool), Prefix>>,
+    /// The mapper's netlists (`passes::map_points`) by the knobs they depend on.
+    map_cache: std::sync::Mutex<std::collections::HashMap<(usize, bool, bool, u8, bool), MapSlot>>,
     /// Different strategies often hand the fitter the same netlist (their knobs change nothing
     /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
@@ -519,6 +528,7 @@ fn search_in_order(
         retime: false,
         flat: 0,
         groups: false,
+        map: 0,
     };
     // registers whose D is an input pin: only then does packing make a difference
     let packable = opts.pack_input_registers
@@ -654,6 +664,28 @@ fn search_in_order(
     for (k, r) in refinements(s(mp, true, true, false)).into_iter().chain(refinements(cut(10, mp, false))).enumerate() {
         queue.insert((1 + k).min(queue.len()), r);
     }
+    // the mapper's strategies (spec F11): per weight of the helpers (at their cost; cheap, with
+    // the wide cells over input registers) the covers of its delay bounds. `ATF15XX_MAPPER`
+    // (a test hook while the mapper is measured against the scan): `only` runs these alone,
+    // `first` puts them in front of the queue
+    let mapped = |lambda: u8, share: bool, folds: bool, k: u8| Strategy {
+        map: k,
+        special_foldback: folds,
+        mp: if so.max_products_given { mp } else { MAX_CHAIN_PTS },
+        cut_lambda: lambda,
+        share,
+        pack_inputs: packable,
+        ..base
+    };
+    let mapper: Vec<Strategy> = [(10, false, false), (10, false, true), (3, true, false), (3, true, true)]
+        .iter()
+        .flat_map(|&(l, sh, f)| (1..=MAP_POINTS).map(move |k| mapped(l, sh, f, k)))
+        .collect();
+    match std::env::var("ATF15XX_MAPPER").as_deref() {
+        Ok("only") => queue = mapper.into_iter().collect(),
+        Ok("first") => mapper.into_iter().rev().for_each(|m| queue.push_front(m)),
+        _ => {}
+    }
     let mut refined = false;
     let mut capacity_queued = false;
     let mut points: Vec<Point> = vec![];
@@ -679,7 +711,7 @@ fn search_in_order(
         trace: ([f64; 5], bool, u64),
     }
     let base = d;
-    let Shared { toggle_analysis, prefix_cache, fit_cache, fit_scope, id: search_id } = shared;
+    let Shared { toggle_analysis, prefix_cache, map_cache, fit_cache, fit_scope, id: search_id } = shared;
     // `pins`: the netlist's floating inputs and outputs bound to these pins (the pins of a fit,
     // for the refits below)
     let run = |st: Strategy, si: usize, pins: Option<&std::collections::BTreeMap<String, u16>>| -> Result<Outcome, String> {
@@ -703,6 +735,7 @@ fn search_in_order(
             retime,
             flat,
             groups,
+            map,
         } = st;
         // the netlist passes up to the split depend only on these knobs: computed once per
         // key and shared by the strategies that need them (spec F9.11)
@@ -713,11 +746,31 @@ fn search_in_order(
             .entry(key)
             .or_insert_with(|| std::sync::Arc::new(std::sync::OnceLock::new()))
             .clone();
-        let (pd, plog) = slot.get_or_init(|| {
-            crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda, groups }, toggle_analysis)
-        });
-        let mut d = pd.clone();
-        let mut log = plog.clone();
+        let (mut d, mut log) = if map > 0 {
+            // the mapper's netlists for these knobs, every delay bound at once
+            let slot =
+                map_cache.lock().expect("map cache").entry((mp, toggles, enables, cut_lambda, special_foldback)).or_default().clone();
+            let points = slot.get_or_init(|| {
+                let arch = crate::map::arch::PlaArch::atf15xx(dev.family, &so.grade).expect("the grade was checked");
+                crate::passes::map_points(
+                    base,
+                    &arch,
+                    enables,
+                    toggles,
+                    mp,
+                    cut_lambda,
+                    special_foldback,
+                    MAP_POINTS as usize,
+                    &opts.keep_nodes,
+                )
+            });
+            points[(map as usize - 1).min(points.len() - 1)].clone()
+        } else {
+            let (pd, plog) = slot.get_or_init(|| {
+                crate::passes::prepare(base, crate::passes::Knobs { mp, toggles, enables, ties, cuts, cut_lambda, groups }, toggle_analysis)
+            });
+            (pd.clone(), plog.clone())
+        };
         let s_prep = t_pass.elapsed().as_secs_f64();
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
         let s_tt2 = t_pass.elapsed().as_secs_f64() - s_prep;

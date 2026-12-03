@@ -136,6 +136,68 @@ pub fn prepare(base: &Design, k: Knobs, toggle_analysis: &std::sync::OnceLock<Ve
     (d, log)
 }
 
+/// The mapper's netlists (spec F11, [`crate::map`]) for `base`, one per delay bound: the
+/// fastest cover's delay and `points − 1` bounds a cell level apart above it, with what
+/// expansion takes weighed by `lambda` tenths. Before the mapper clock-enable recovery (with
+/// `enables`); behind it latch resets, dead cells removed and what is still over `mp` products
+/// split (as in [`prepare`]). Each netlist with its log line.
+pub fn map_points(
+    base: &Design,
+    arch: &crate::map::arch::PlaArch,
+    enables: bool,
+    toggles: bool,
+    mp: usize,
+    lambda: u8,
+    folds: bool,
+    points: usize,
+    keep: &[String],
+) -> Vec<(Design, Vec<String>)> {
+    let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() || std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
+    let t0 = std::time::Instant::now();
+    let mut d = base.clone();
+    let mut log: Vec<String> = vec![];
+    // the registers' clock enables into their data: the mapper sees every register's whole
+    // next-state function and chooses its mode (D or T, a clock enable, the XOR term) by cost
+    let merged = d.merge_enables();
+    if merged > 0 {
+        log.push(format!("{merged} clock enables merged"));
+    }
+    let _ = enables;
+    let mut o = crate::map::MapOptions::for_arch(arch);
+    o.max_terms = mp;
+    o.toggles = toggles;
+    o.keep = keep.to_vec();
+    let m = crate::map::Mapper::new(&d, arch, &o);
+    // (a foldback at a quarter of a cell: one of a cell's five terms, and a little for the
+    // block it ties its readers to)
+    let prices = crate::map::Prices { helper: lambda as f64 / 10.0, fold: folds.then_some(0.25) };
+    let fastest = m.fastest_delay(&prices);
+    if dbg {
+        eprintln!("mapper: {} cells, {} cuts, fastest {fastest:.1} ns ({:.2} s)", d.cells.len(), m.cut_count(), t0.elapsed().as_secs_f64());
+    }
+    (0..points)
+        .map(|k| {
+            let r = m.map(fastest + k as f64 * m.level(), &prices);
+            let mut log = log.clone();
+            log.push(format!(
+                "mapped for {:.0} ns: {} cells, {} helpers, {} foldbacks, {} factored sums, {} T flip-flops, {} clock enables, {} nodes absorbed",
+                r.delay, r.cells, r.helpers, r.folds, r.factored, r.toggles, r.enables, r.absorbed
+            ));
+            let mut d = r.design;
+            opt::recover_latch_resets(&mut d);
+            opt::remove_dead(&mut d);
+            let splits = opt::split_large(&mut d, mp);
+            if splits > 0 {
+                log.push(format!("{splits} OR nodes split off"));
+            }
+            if dbg {
+                eprintln!("mapper: point {k}: {} ({:.2} s)", log.last().expect("a line"), t0.elapsed().as_secs_f64());
+            }
+            (d, log)
+        })
+        .collect()
+}
+
 /// A wide cell for [`opt::factor_groups`]: more signals than half a block's inputs.
 const GROUP_THRESHOLD: usize = 20;
 /// Registers per group: a logic block's macrocells.

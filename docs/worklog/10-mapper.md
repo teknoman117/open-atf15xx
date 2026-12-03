@@ -1,0 +1,187 @@
+# Work log 10: the mapper
+
+## Status
+
+**2026-12-03 (first version, behind a test hook)** — A cut-based mapper with the macrocell's
+own cost model and a delay model (`atf15xx-fit/src/map/`, spec F11) maps every RTL test design.
+Alone, with 16 strategies per cell order in place of the scan's hundreds, it fits the same 161
+of 163 runs; by the area goal's own cost 48 runs come out better and 11 worse than the full
+scan, the geometric mean of the cost 3.3 % lower (host tools, area goal). It is not the
+default: the scan still is. Next: the runs it loses, the other two goals, the proofs of every
+mapper fit, then the scan's removal. Open issues below.
+
+## Scope and ownership
+
+* The mapper: `atf15xx-fit/src/map/` (`arch.rs` the parametric architecture, `tt.rs` truth
+  tables and irredundant covers, `cover.rs` cube covers, `mod.rs` cuts, costs, delays and the
+  cover for a delay bound, `tests.rs`).
+* Its place in the flow: `passes::map_points`, the `map` strategies of `search.rs`,
+  `Design::merge_enables`, `Design::flat_sums` and the planner's and placement's reading of it
+  (`fit/pts.rs`, `fit/mod.rs`, `capacity::pt_demand_flat`).
+* Spec: `docs/architecture/fitter/11-mapper.md` (F11).
+* The user's brief (2026-12-03): replace the strategy scan by a proper mapper, "gutting the
+  middle of the fitter"; change what the foldbacks need; use external crates where it makes
+  sense; no stopping for questions, best-effort design decisions, recorded; and make the
+  design parametric: other CPLD families have no foldbacks, other cascade structures (the
+  XC9500XL takes terms from both neighbours), 18 macrocells a block and 54 inputs.
+
+## Results
+
+Mapper alone against the full scan, every RTL test run (163), area goal, host tools (Yosys
+0.69):
+
+```
+cargo build --release
+make -s -C tests/rtl -j6 build GOAL=area OUT=$PWD/.scratch/h-off
+make -s -C tests/rtl -j6 build GOAL=area OUT=$PWD/.scratch/h-only ATF15XX_MAPPER=only
+python3 tools/flow/rtl_compare.py .scratch/h-off .scratch/h-only --list
+```
+
+| Version of the mapper | fits | macrocells | fmax geo-mean | better / same / worse by the area cost | cost ratio | suite wall time |
+|---|---|---|---|---|---|---|
+| the scan (default) | 161 | 4545 | 70.2 MHz | | 1 | 138 s |
+| cuts, polarity, T flip-flops, delay bounds | 161 | 4596 | 70.3 MHz | not ranked: 20 better, 25 traded, 19 worse | | 76 s |
+| + foldback nodes, XOR-term cost | 161 | 4500 | 69.7 MHz | 36 / 107 / 20 | 0.989 | 91 s |
+| + clock enable as a register mode | 161 | 4510 | 71.1 MHz | 38 / 111 / 14 | 0.983 | 87 s |
+| + factored sums, flat sums named, inverted products as foldbacks | 161 | 4566 | 75.5 MHz | 48 / 104 / 11 | 0.967 | 87 s |
+
+(The cost is the goal's own, `macrocells × delay^0.5`, F8.7; "better" and "worse" by more than
+0.05 %. The wall time is the whole suite with six jobs, Yosys included.)
+
+Unit tests (`cargo test --release -p atf15xx-fit --lib map`, 12): truth tables and covers
+against each other; a counter of gates becomes T flip-flops of one term (and, per
+architecture, D flip-flops with the XOR term or with a clock enable); a delay bound trades
+cells; a hold becomes a clock enable; foldbacks take the place of helpers and convert
+(`Design::node_to_foldback`) to an equivalent netlist; an inverted product is a foldback;
+random netlists for three architectures keep their function at four delay bounds.
+
+## Evidence levels
+
+* The architecture's parameters (F11.2): each from the spec section the table names
+  (*oracle-verified* there).
+* The mapper's delays against the fits: measured over the 161 fits of the third version, the
+  static timing of the chosen fit minus the mapper's bound: 0 ns in 55 runs; −8 ns in 39 (the
+  search's retiming refinement took a level off afterwards); +5 ns in 8 and +13 ns in 3
+  (register feedback routed through a pad, or a sum the planner factored: before `flat_sums`).
+  *Not* a proof of the model: the fits' timing analysis (F8.5) stays the judge.
+* Function: the mapper's own tests compare netlists by evaluation. The RTL suite proves every
+  fit against its Verilog; with the mapper alone on the host (2026-12-03, area goal) 139 of
+  163 runs pass, no fit fails its proof, and 24 fail otherwise: 12 checks ran out of time (the
+  largest designs, host under load; to be repeated in the dev image, where the recorded runs
+  are made), and 12 fits are proven but have a macrocell setting that no vendor fit and no
+  bench image has (F2.9a), see the journal.
+
+## Decisions
+
+Each with what else was on the table.
+
+* **2026-12-03: covers as cube lists, not BDDs or truth tables alone.** A cell's cost *is* the
+  size of a cover, and a cut can have 40 leaves. Truth tables (the earlier cut mapper,
+  `cuts.rs`, 12 leaves) cannot hold a decoder or a wide multiplexer; BDDs
+  (`biodivine-lib-bdd`, already a dependency) hold them but every cost needs a cover
+  extraction, and a sum of p disjoint products can take 2^p nodes in a bad variable order.
+  Chosen: both polarities as cube lists over at most 64 leaves, composed from the fanins'
+  covers; for cuts of up to 12 leaves the truth table and an irredundant cover (exact enough
+  where XOR-like functions need it). Known gap: a wide function whose cover is small only
+  after real minimisation (Open issues).
+* **2026-12-03: `volute` for the truth tables, own code for the cube covers and the ISOP.**
+  Looked on crates.io (`cargo search`: volute, quaigh, eqmap, oxidd, espresso-logic) and read
+  `volute` 1.2.1's source. Its `Lut` is a truth table of any size with the operations and
+  cofactors the mapper needs: used (`map/tt.rs`, `default-features = false`). It has no
+  irredundant cover of a table, and its cubes hold 32 variables (a cut here has up to 40, an
+  XC9500XL-like block 54): the Minato–Morreale cover and the 64-variable cube covers
+  (`map/cover.rs`) are ours, about 350 lines with their tests. `espresso-logic` (a
+  dev-dependency, the oracle of `logic.rs`) is a C library behind FFI: not for one call per
+  cut. `quaigh` and `eqmap` map to look-up tables or standard cells, not to sums of products.
+  The first version had its own truth tables; replacing them changed no result and no
+  measurable time.
+* **2026-12-03: two arrival classes** (from registers, from pins) instead of one. The rank of
+  a fit (F8.7) counts register-to-register and pin-to-pin paths; one class would make an
+  input decoder in front of a register look critical.
+* **2026-12-03: a register's mode is a cost, not a pass.** Toggle recovery, enable recovery
+  and XOR absorption were netlist passes before the mapping, each with its own heuristics
+  (and each a knob of the scan). Now the clock enables are folded into the data first, and
+  per cut the mapper prices data, toggle, XOR term and clock enable. The 16-bit loadable
+  counter is what showed it: with `load | en` as an enable term it needs a foldback, as a
+  toggle function it is 3 terms.
+* **2026-12-03: three styles of a node** (cell, factored cell, foldback), and the planner told
+  which cells stay flat (`Design::flat_sums`). The planner factored every sum that did not fit
+  its cell, so a cell the mapper meant to be fast got a foldback's delay. The alternative, a
+  global switch per strategy, cannot keep one path fast and factor the rest.
+* **2026-12-03: prices, not constraints, for helpers and foldbacks.** The block-coupled limits
+  (16 foldbacks, 40 inputs, where the helpers can go) are placement's; the mapper pays for
+  them in cells (`Prices`) and the fit refuses what does not go. Constraints inside the mapper
+  would need the placement.
+* **2026-12-03: the architecture as a value** (`PlaArch`), with two descriptions that are not
+  targets, mapped in the tests. Chosen over a trait: the mapper needs numbers and four small
+  functions of them, and a table in the spec is what a new family fills in.
+* **2026-12-03: the mapper first as strategies of the existing search**, behind
+  `ATF15XX_MAPPER`, so that every version is measured against the scan on all runs before
+  anything is deleted.
+* **2026-12-03: the release tag.** The user asked for `0.0.2`; `v0.1.0` exists (and is on the
+  remote) and the workspace version is 0.1.0. Tagged `v0.0.2` as asked, locally, and said so.
+
+## Journal
+
+* **2026-12-03** (branch `fitter-next`; the user: build the mapper) —
+  * **First version** (cuts with covers, polarity and T flip-flops, two delay classes,
+    area flow and exact area under required times, four delay bounds per enumeration): all
+    nine unit tests on the first run, among them the counter of gates as 12 T flip-flops of
+    one term. Against the scan: the same 161 fits, 51 macrocells more in all.
+  * **Foldback nodes and the XOR term's cost.** A first surprise in the tests: a counter of D
+    flip-flops is two terms a bit with the XOR term (its own Q on it, the carry on the sum);
+    the test's "flat counter needs helpers" was wrong for this cell. The mapper hands the
+    split to the fitter (`xor_given`), whose own search stops at 12 signals.
+  * **Clock enables.** `cnt16` on the ATF1504AS came out at 66.7 MHz for the scan's 100: the
+    registers kept Yosys' enable `load | en`, a sum, which the late passes made a foldback.
+    The scan's toggle pass merges the enable. Now every enable is merged first and found
+    again per cut where it is one product. Second surprise: with a clock enable a counter bit
+    is `D = !Q` enabled by the carry.
+  * **What the fits said about the delays**: 39 runs 8 ns faster than mapped (retiming, a late
+    pass), 11 slower by 5 or 13 ns. One cause of the slower ones is in the planner: it
+    factors with a foldback before it cascades. Hence `flat_sums` and the factored style.
+    The other is routing: a register read through its pad where the UIM has no feedback
+    route (`cnt16` on the ATF1504AS: three such signals); another placement avoids it.
+  * **Dead end, small**: polarity. A product of sums is two terms in the other polarity; two
+    tests that meant to force helpers did not until their functions were XOR-like.
+  * **The proofs, first run**: no fit of the mapper fails its proof. The audit of macrocell
+    settings (F2.9a) stops 12: (1) a register that always toggles came out as a T flip-flop
+    without a product term, whose macrocell then lends its terms to a cascade: 8 runs. The
+    mapper no longer makes a T flip-flop of a constant toggle function (`D = !Q` is one term).
+    (2) A lender cell in the middle of a chain with its own product inverted into a register,
+    or uninverted to a combinatorial output: 4 runs (`timer16`, `alu8`). These need bench
+    images (Open issues).
+  * **Experiments not kept as they are**: each mapper point also retimed, or also with spread
+    outputs (`ATF15XX_MAPPER_X=r|s`): one or two runs better each for half as many fits
+    again. They say what is missing (retiming as a style; a placement variant when a fit is
+    slower than mapped), not how to do it.
+
+## Open issues
+
+* **Prove the mapper's fits** in the dev image, all three goals (the host run: Evidence
+  levels).
+* **Bench images for two lender settings** the mapper's fits have and the scan's never had
+  (`cas: lends own_pts=1 Pt2Mux=1 XorB=0 x_to=D Invert=1 cas_in=1` and `… x_to=comb Invert=0
+  cas_in=1`): a lender in the middle of a chain. Until then the RTL tests fail those fits.
+* **The 11 runs worse than the scan** (area goal): `vcnt40` (100 → 55.6 MHz: the scan retimes
+  group carries; needs retiming as a style and covers of wide cuts that only come out small
+  minimised), `cnt16` on the ATF1504AS (pad feedback: a placement variant), `fifo_ctl` (the
+  scan's vendor-style collapse with foldback signals, 22 macrocells at 66.7 MHz for our 24 at
+  55.6), `pwm3`, `cmp16/22/24` (one to three macrocells), `alu8_pinned`.
+* **Density and speed goals** not measured yet.
+* **Choices**: the adder and compare forms and the Yosys mappings as choice nodes of one
+  netlist (F11.10).
+* **Retiming as a style** of a node (a register computing the node's next value), in place
+  of the late pass.
+* **Prices raised by failures**, and a placement variant when a fit is slower than mapped.
+* **Wide cuts**: a minimiser, or BDDs for their functions; the XOR-term mode.
+* **The scan's removal**: strategies, `cuts.rs`, the passes the mapper supersedes
+  (`collapse_limited`, toggle and enable recovery, `flatten_critical`), once the mapper is
+  not worse on any run under any goal.
+
+## Artifacts
+
+* Code and spec: see Scope.
+* Scratch (not committed): `.scratch/h-off`, `.scratch/h-only*` (the runs of the table),
+  `.scratch/rank.py` (runs ranked by a goal's cost), `.scratch/trace-all` (the scan's trace,
+  log 05).

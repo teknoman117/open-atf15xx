@@ -281,7 +281,7 @@ impl Planner<'_> {
         // whose remainders are single literals and use a foldback expander for the remainder
         // (`L&a # L&b # L&!c` = `L & !(!a & !b & c)`), as the vendor does
         let free: Vec<usize> = (1..=5).filter(|k| !pl.pts.contains_key(k)).collect();
-        if self.opts.foldback && pl.sum.len() > free.len() && pl.constant.is_none() {
+        if self.opts.foldback && !self.design.flat_sums.contains(&c.name) && pl.sum.len() > free.len() && pl.constant.is_none() {
             // a function of the cell and its free PTs only: memoised per thread with the
             // foldbacks it creates, which are replayed into this attempt's table
             let key = (c.data.clone(), c.active_low, pl.xor, pl.invert, free.len());
@@ -388,6 +388,38 @@ impl Planner<'_> {
         } else {
             pl.sum = mine;
         }
+    }
+}
+
+/// What [`Planner::factor_sum`] makes of a sum for `free` product terms: the products left and
+/// the foldbacks used, for `mine` (the cover of the chosen polarity) or, if that still does not
+/// fit and `other` (the other polarity's) factors to fewer, for that. For the mapper's cost of a
+/// factored cell (spec F11.5).
+pub(crate) fn factored_size(mine: &Cover, other: Option<&Cover>, free: usize) -> (usize, usize) {
+    let factor = |mut s: Cover| {
+        let mut folds = 0;
+        while s.len() > free {
+            match factor_with_foldback(&s) {
+                Some((x, _, _)) => {
+                    folds += 1;
+                    s = x
+                }
+                None => break,
+            }
+        }
+        (s.len(), folds)
+    };
+    let a = factor(mine.clone());
+    match other {
+        Some(o) if a.0 > free && !o.is_empty() && o.len() < 99 && !o.iter().any(|p| p.is_empty()) => {
+            let b = factor(o.clone());
+            if b.0 < a.0 {
+                b
+            } else {
+                a
+            }
+        }
+        _ => a,
     }
 }
 

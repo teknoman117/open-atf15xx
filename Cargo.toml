@@ -51,6 +51,8 @@ rand = "0.9"
 rayon = "1.10"
 # memoised covers (spec F9.11)
 rustc-hash = "2.1"
+# truth tables (the mapper's functions of narrow cuts)
+volute = { version = "1.2", default-features = false }
 rand_chacha = "0.9"
 # one test per RTL test design and part (atf15xx-tool/tests/rtl.rs)
 libtest-mimic = "0.8.2"

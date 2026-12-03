@@ -19,6 +19,7 @@ This part of the specification covers what happens *before* ATMISP: the Atmel fi
 | F9.14 (in F9) | adders by carry lookahead: the word-level lowering's second form |
 | F9.15 (in F9) | adders by carry lookahead over foldback propagate terms; foldback hints from the front end |
 | F10 | [10-architecture.md](10-architecture.md) | The fitter's architecture: who decides what, the levels of a build, every pass in order, the one ranking |
+| F11 | [11-mapper.md](11-mapper.md) | The mapper: the architecture as parameters, cuts and covers, a register's modes, the three ways to build a node, delay, the cover for a delay bound |
 
 Implementation:
 
