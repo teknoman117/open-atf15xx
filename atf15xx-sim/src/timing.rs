@@ -456,10 +456,12 @@ impl Report {
 }
 
 /// Macrocell -> cell name from a `map.json` (flow or fitter); empty without one.
-pub fn names_from_map(path: Option<&std::path::Path>) -> Result<BTreeMap<u16, String>, anyhow::Error> {
+pub fn names_from_map(path: Option<&std::path::Path>) -> crate::Result<BTreeMap<u16, String>> {
     let mut out = BTreeMap::new();
     if let Some(p) = path {
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+        let at = || p.display().to_string();
+        let text = std::fs::read_to_string(p).map_err(|source| crate::Error::Io { path: at(), source })?;
+        let v: serde_json::Value = serde_json::from_str(&text).map_err(|source| crate::Error::Json { path: at(), source })?;
         for c in v["cells"].as_array().into_iter().flatten() {
             if let (Some(mc), Some(n)) = (c["mc"].as_u64(), c["name"].as_str()) {
                 out.insert(mc as u16, n.to_string());

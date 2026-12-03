@@ -2,7 +2,7 @@
 //! other languages get the tables from the Rust crates instead of a copy:
 //! `atf15xx-sim device`, `fuses`, `mc`, `stats`.
 
-use anyhow::{anyhow, bail, Result};
+use crate::{Error, Result};
 use atf15xx_arch::decode::{Decoded, Literal};
 use atf15xx_arch::{block_letter, Device, Family, McBit};
 use std::fmt::Write;
@@ -96,7 +96,7 @@ pub fn fuse_lines(f: Family) -> String {
 
 /// `mc X.jed -d D --mc 16`: a macrocell's configuration bits and product terms.
 pub fn mc_lines(dec: &Decoded, dev: &Device, mc: u16) -> Result<String> {
-    let c = dec.macrocells.get(mc as usize - 1).ok_or_else(|| anyhow!("no MC{mc} in {}", dev.name))?;
+    let c = dec.macrocells.get(mc as usize - 1).ok_or_else(|| Error::Invalid(format!("no MC{mc} in {}", dev.name)))?;
     let b = (mc as usize - 1) / 16;
     let pin = dev.mc_pin(mc).map_or("-".to_string(), |p| p.to_string());
     let mut o = format!("MC{mc} (block {}, pin {pin}):\n ", block_letter(b));
@@ -327,17 +327,17 @@ pub fn combos(dec: &Decoded) -> Vec<(&'static str, String)> {
 
 /// `MC16.CasMux=1` -> (fuse address, value).
 pub fn parse_setting(f: Family, s: &str) -> Result<(usize, bool)> {
-    let bad = || anyhow!("bad setting '{s}' (want MC<n>.<Bit>=0|1)");
+    let bad = || Error::Invalid(format!("bad setting '{s}' (want MC<n>.<Bit>=0|1)"));
     let (lhs, v) = s.split_once('=').ok_or_else(bad)?;
     let (mc, bit) = lhs.strip_prefix("MC").and_then(|r| r.split_once('.')).ok_or_else(bad)?;
     let mc: usize = mc.parse().map_err(|_| bad())?;
     if !(1..=f.macrocells()).contains(&mc) {
-        bail!("no MC{mc} in the {f}");
+        return Err(Error::Invalid(format!("no MC{mc} in the {f}")));
     }
     let b = McBit::ALL
         .into_iter()
         .find(|b| b.name() == bit)
-        .ok_or_else(|| anyhow!("unknown bit {bit} (known: {})", McBit::ALL.map(|b| b.name()).join(" ")))?;
+        .ok_or_else(|| Error::Invalid(format!("unknown bit {bit} (known: {})", McBit::ALL.map(|b| b.name()).join(" "))))?;
     let v = match v {
         "0" => false,
         "1" => true,
@@ -391,7 +391,7 @@ pub fn patch_jed(text: &str, sets: &[(usize, bool)]) -> Result<String> {
     }
     out.push_str(rest);
     if let Some(j) = done.iter().position(|d| !d) {
-        bail!("fuse {} is in no L field of the file", sets[j].0);
+        return Err(Error::Invalid(format!("fuse {} is in no L field of the file", sets[j].0)));
     }
     let Some(ci) = find_c_field(&out) else { return Ok(out) };
     let end = out[ci..].find('*').map(|e| ci + e + 1).unwrap();

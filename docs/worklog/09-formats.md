@@ -105,6 +105,13 @@ Next: the handoff's next steps (§8).
 
 ## Journal
 
+* **2026-12-03** — **`atf15xx-sim`'s library errors typed** (crate hygiene,
+  `docs/plan/open-source.md` §5): `atf15xx_sim::Error` (`thiserror`: I/O, JEDEC, JSON,
+  unknown device, family mismatch, invalid argument) and `atf15xx_sim::Result` replace
+  `anyhow` in `lib.rs`, `info.rs` and `timing::names_from_map`; the binary keeps `anyhow` for
+  its context. Causes from other libraries are the error's `source`, not repeated in its
+  message (`reading /nonexistent.jed: No such file or directory (os error 2)`, once).
+
 * **2026-12-03** — **Product terms by signal name** (spec C2.2): on input a PT literal may
   name its source (`pt1 = "!MC2.pad & MC12.fb"`); the reader routes it through the block's
   UIM once the whole document is read: a mux that selects it already, else an unused mux
@@ -159,9 +166,10 @@ Next: the handoff's next steps (§8).
 * ~~That ATMISP reads our JED layout is inferred (C3.1)~~: confirmed 2026-12-03, 16 of 16
   cases (`verify_jeds.py --instr pv,load` on eight fits of the RTL tests, three families;
   journal).
-* Crate hygiene (`docs/plan/open-source.md` §5): `atf15xx-sim`'s library returns
-  `anyhow::Result`; `jedec` 0.1.0 mis-reads default-only files (worked around in
-  `atf15xx_arch::jedec::read_bytes`); fixing it upstream needs the user's go-ahead.
+* Crate hygiene (`docs/plan/open-source.md` §5): ~~`atf15xx-sim`'s library returns
+  `anyhow::Result`~~ (a typed `atf15xx_sim::Error` since 2026-12-03; journal); `jedec` 0.1.0
+  mis-reads default-only files (worked around in `atf15xx_arch::jedec::read_bytes`); fixing
+  it upstream needs the user's go-ahead.
 
 * Which F3.5 rules the vendor fitter enforces (see Evidence levels).
 * Suffixes CUPL may write for other devices or features (`.SP`, `.SR`, `.IO`, …) are read as

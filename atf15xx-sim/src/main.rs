@@ -64,7 +64,7 @@ impl ModelArgs {
         }
     }
     fn load(&self, jed: &std::path::Path) -> Result<Model> {
-        atf15xx_sim::load(jed, &self.device, self.options())
+        Ok(atf15xx_sim::load(jed, &self.device, self.options())?)
     }
 }
 
@@ -344,7 +344,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             if !set.is_empty() {
                 let out = output.ok_or_else(|| anyhow::anyhow!("--set needs -o OUT.jed"))?;
-                let sets = set.iter().map(|s| info::parse_setting(dev.family, s)).collect::<Result<Vec<_>>>()?;
+                let sets = set.iter().map(|s| info::parse_setting(dev.family, s)).collect::<atf15xx_sim::Result<Vec<_>>>()?;
                 let raw = std::fs::read(&jed).with_context(|| format!("reading {}", jed.display()))?;
                 let text: String = raw.iter().map(|&b| b as char).collect();
                 let patched = info::patch_jed(&text, &sets)?;
