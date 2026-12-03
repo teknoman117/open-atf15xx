@@ -131,6 +131,16 @@ In order:
    `T = Q ? !D'|Q=1 : D'|Q=0`. If T has fewer products than D′, the cell becomes `Storage::Tff`
    (the macrocell XOR with Q) and loses its CE. T may still read Q (synchronous load:
    `T = load·(d⊕Q) + !load·carry`). counter16: 48 → 16 MCs.
+   Nodes with a keep mark (the front end's foldback hints and carries, F9.15) are signals to
+   this analysis and to the other analyses that flatten, not logic to substitute: flattened,
+   an adder's kept carries are covers of hundreds of products (a 16-bit accumulator's analysis
+   took minutes).
+   **From the cover** (`Design::toggles_from_covers`, 2026-12-02, pass 10a of F10.3, in the
+   strategies with toggles): a D flip-flop whose cover, as it stands after the passes, is
+   `Q ⊕ T` (every product has `Q` or `!Q`, the two halves complementary) with `T` in fewer
+   products becomes a T flip-flop. The analysis above prices `T` on the flattened function
+   and so cannot take `D = Q ⊕ n` with `n` a node the mapper kept; this does, `T = n`. A
+   24-bit accumulator fits the ATF1504AS only with it (61 macrocells, 20 such flip-flops).
 2. **Clock-enable recovery** (`recover_enables`). `dfflegalize` turns enables and synchronous
    resets into multiplexers in front of a plain DFF, which makes every bit pay for the hold path.
    Take `D0`/`D1`, the cofactors on Q, through the nodes on Q's path only. Q is held where

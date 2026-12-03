@@ -2,6 +2,14 @@
 
 ## Status
 
+**2026-12-02 (a model error).** The bench contradicted a proven fit: a T flip-flop has no
+product term on its XOR (spec F2.8 row 6a). The simulators had it wrong and the fitter had
+used it since 2026-11-24: 15 of 161 RTL runs per goal were PROVEN and would not have worked
+(accumulators, a FIFO controller, a quadrature counter). Corrected in the simulators, the
+timing analysis and the fitter, with a bench experiment and tests (logs 06, 04, 02). A design
+built from Verilog since 2026-11-24 should be rebuilt; a `.tt2` fit is affected only if it
+was given `xor_split`. Then: adders over foldback propagate terms (spec F9.15, logs 05, 02).
+
 **2026-12-02.** Fitter: one cost-ranked scan for the three goals, helpers on register
 macrocells, feedback-first routing, retiming, flattening and block-sized groups (logs 02, 05);
 the timing analysis now counts paths through an output's pad (log 04: earlier fmax figures are
@@ -389,6 +397,10 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
 ## Open issues
 
 Project level (the workstreams' own are in their logs):
+* **PROVEN is equal to the model, and the model has inferred rows** (2026-12-02): the T
+  flip-flop XOR error passed every proof for eight days. To do (log 06): list the rows of
+  spec F2.8 the fitter can produce that neither the vendor corpus nor the bench covers, and
+  give each a bench experiment; make that a rule for every new fuse combination.
 * **Upstream contributions**, each only with the user's go-ahead: prjbureau (the ATF1508AS
   database and `.tt2` route of the fork's branch `atf1508as`, BE programming, silicon facts; log
   03), an OpenOCD `atf15xx` PLD driver (log 08), a fix for `jedec` 0.1.0's default-only files

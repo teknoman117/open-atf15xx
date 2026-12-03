@@ -253,6 +253,9 @@ impl Ctx<'_> {
             None
         } else if c.a_is_one {
             pt2
+        } else if c.storage == Storage::TFlipFlop {
+            // (F2.8 row 6a: PT2 does not reach a T flip-flop's XOR)
+            self.sum(mc)
         } else {
             Arrival::later(self.sum(mc), pt2)
         };

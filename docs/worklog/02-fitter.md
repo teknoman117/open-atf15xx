@@ -2,6 +2,16 @@
 
 ## Status
 
+**2026-12-02 (T flip-flop XOR; foldbacks per block)** — A correction first: since
+2026-11-24 the XOR split was applied to T flip-flops, which have no product term on their XOR
+(spec F2.8 row 6a, found on the chip, log 06). 15 of 161 RTL runs per goal were PROVEN and
+wrong; **the fmax and macrocell figures of those runs in the entries below (`acc*`,
+`fifo_ctl`, `nco12`, `quadpos`) are of fits that do not work.** Fixed, with tests. New: XOR
+operand absorption (F4.6b), a block's foldbacks kept within its hosts in the placement (F4.5
+rule 8), and with them adders over foldback propagate terms (F9.15, log 05). 162 runs, no run
+worse than the corrected fitter under any goal, 157 PROVEN per goal as before. Journal
+2026-12-02.
+
 **2026-12-02 (pinouts)** — A design bound to pins fits as well as with its pins free in all but
 one known case: shared helpers over pinned inputs (rule 7c), a deliberate choice between
 cascade and foldbacks (7d, which also improved 9 free fits), and refits from the best fit's
@@ -144,6 +154,68 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
+  **A model error in the XOR split, XOR operand absorption, foldbacks per block** (spec F2.8
+  row 6a, F4.6b, F4.5 rule 8, F7.4, F10.3; the front end's side in log 05, the bench in log 06).
+  1. *The error.* `Design::find_xor_splits` (general split, 2026-11-24) took any cell, T
+     flip-flops included, and the planner put the split's product on PT2 with `XorB` = 1. The
+     chip has Q on that XOR input: PT2 is then on nothing. Found when the accumulator form
+     built on it failed on the bench (log 06). Fixed in three places: `find_xor_splits` and
+     the absorption skip T flip-flops, the planner (`pts.rs`) does, and the encoder asserts
+     that `Pt2Mux` and `XorB` are never both set for a cell's own XOR. Tests
+     `atf15xx-fit/tests/tff_xor.rs`: the simulator against the chip's table for all 8 fuse
+     combinations; a T flip-flop with a 3-input parity as its T keeps four products in the
+     sum. Both fail on the code before.
+  2. *What the correction costs* (161 runs, the tools of commit `73e1ad8` → corrected, without
+     the new forms; these are not regressions, the earlier fits did not work): area 5 runs
+     with more macrocells or less fmax (`acc16` 46 → 48 macrocells, `acc32` 98 → 104, `acc8`
+     55.6 → 43.5 MHz), 2 traded; density 4 and 4; speed 6 and 2. Totals: area 4593 → 4599
+     macrocells, 71.0 → 70.6 MHz.
+  3. *XOR operand absorption* (`Design::absorb_xor_nodes`, pass 10a): a cell that is
+     `P ⊕ node`, `P` one product and the node read by nobody else, takes the node's products
+     as its sum and `P` as PT2; the split is recorded (`Design::xor_given`) for cells the
+     general search skips (more than 12 signals, foldback readers). Alone (before the
+     correction was known): `par32` 43 → 42 macrocells, `parity` 90.9 → 100 MHz, no run worse.
+     Which of two XOR-ed nodes goes in matters (`parity` 100 or 90.9 MHz): the candidates are
+     taken in the order of the cover's literals.
+  4. *Toggle flip-flops from the cover* (`Design::toggles_from_covers`, pass 10a): `D = Q ⊕ T`
+     as the cover stands, with nodes the mapper kept. Ablated on four designs it changed
+     nothing and was removed; the next full run had `acc24` on the ATF1504AS not fitting at
+     all (it fits only with 20 such flip-flops, 61 macrocells), so it is back. An ablation on
+     a handful of designs is not one.
+  5. *The flattening analyses leave kept nodes alone* (`opt::substitutable`): the toggle
+     analysis flattened a 16-bit accumulator's kept carries into covers of hundreds of
+     products and took 5 minutes (76 % of it in `logic::merge`); now 7 s.
+  6. *Question the placement: foldbacks per block* (`place::BlockFolds`, F4.5 rule 8). Traced
+     (`ATF_FIT_DEBUG`) why every strategy with foldback signals failed on a 16-bit adder over
+     foldbacks: outputs take pins in block order whatever they read, so block A held bits of
+     all four groups and wanted 13 foldbacks on 9 hosts. A block now takes a cell only while
+     `foldbacks + cascade helpers + cells with five own product terms <= 16`. With it the
+     strategy fits (`acc16` 35 macrocells). Test `atf15xx-fit/tests/fold_blocks.rs`; designs
+     without netlist foldbacks are untouched.
+  7. *Dead ends.* (a) Foldback hosts on macrocells whose PT1 reads a foldback or that have a
+     cascade helper (`fit::fold_movable` relaxed): helped the T flip-flop form before rule 8
+     (`acc8` 19 → 17), nothing after it; not kept. (b) The two earlier accumulator forms
+     (log 05).
+  8. *Measured* (162 runs, dev image, against the corrected fitter without the new forms):
+     area 3 better, 6 traded, 0 worse (4607 → 4534 macrocells, 70.5 → 69.7 MHz); density 9, 6,
+     0 (4408 → 4371, 61.5 → 63.5 MHz); speed 3, 0, 0 (4623 → 4614, 71.4 → 71.5). 157 of 162
+     PROVEN per goal (the others: `latchsr` ×3 simulated, a known harness limit; 2 designs
+     that do not fit their part). Workspace tests: 111.
+  9. *Against the vendor fitter on the same netlists* (the 162 runs' `.tt2`,
+     `tools/fuzzers/fitter-conformance/vendor_oracle.sh` and `coverage.py`): no run worse
+     than the vendor under any goal, none that only the vendor fits. Where both fit (127 /
+     129 / 123 runs under area / density / speed): ours smaller in 63 / 69 / 62, the same in
+     62 / 60 / 57, larger and faster in 2 / 0 / 4; macrocells 2956 against 3249, 2975 against
+     3389, 2791 against 3034.
+  ```
+  cargo test --release --workspace
+  cargo test --release -p atf15xx-fit --test tff_xor --test fold_blocks
+  docker run --rm -u $(id -u):$(id -g) -v $PWD:/work -w /work open-atf150x-dev \
+      cargo test --release -p atf15xx-tool --test rtl -- --ignored
+  python3 tools/flow/rtl_compare.py BASE NEW --list
+  ```
 
 * **2026-12-02** (branch `fitter-next`) — **The partitioner before the greedy placement:
   worse** (the user: always question the placement algorithm). The buried cells are placed
@@ -1007,16 +1079,21 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   planning comes after it). To try: an estimate of each block's foldbacks before the buried
   cells are placed, or the partitioner's cost extended by it.
 
-* **Arithmetic: propagate terms as foldbacks** (2026-12-02). Adders by carry lookahead are
-  in, with a propagate node per bit (spec F9.14, log 05): `add16` 55.6 MHz. What is left of
-  `docs/plan/density-speed.md` B: the node-free form for accumulators (`acc16` 38.5 MHz, a
-  level behind the adders): the sum bit a T flip-flop `T = b ⊕ c` with `b` on the XOR's product
-  term, the propagate `a + b` a foldback (its complement is one product). It saves a macrocell
-  per bit and a level. The fitter lacks: (1) an XOR operand given by the netlist
-  (`Design::xor` is the carrier) for cells of more than 12 signals and cells that read
-  foldbacks (`find_xor_splits` skips both); (2) foldbacks hosted on cascade helpers' PT1, and
-  chains planned so that a block keeps hosts free (the 2026-12-01 experiment failed on this);
-  (3) the block assignment counting a block's 16 foldbacks.
+* **Foldback adders: speed, and where they are offered** (2026-12-02; spec F9.15). (1) The
+  forms over foldbacks are denser and slower than the lookahead with propagate nodes
+  (`acc16` 35 macrocells at 25.6 MHz against 48 at 38.5): tSEXP on every carry and, in
+  `FOLD4`, a ripple of group carries. To try: group generate and propagate as nodes
+  (`G`, `P` per group; the group carries flat over those, no foldbacks outside their block).
+  (2) They are offered only where the sum goes straight into registers or pins
+  (`wordmap::has_direct_adder`); through a load or up/down multiplexer the sum bit is inlined
+  and the form is a third larger. To try: the multiplexer's select in the sum bit's own
+  products. (3) Rule 8 of F4.5 counts hosts by a bound (five own product terms = no host);
+  the planner could instead leave PT1 free where a block is short of hosts.
+* **Candidates share the fit time** (2026-12-02): two more candidates made `alu8` lose a
+  macrocell under density while none of them was its best (they ran out of fit time side by
+  side). The forms are now offered more narrowly; the cause stands: a candidate that is far
+  behind the others after its first fits could be stopped. See also *builds that use up the
+  fit time* below.
 * **Retiming in front of input registers and input setup** (2026-12-02): the rank does not
   count tSU unless a `tsu` target is given. To consider: a default bound on the setup time a
   retimed fit may add, or reporting the setup time next to fmax in the trade-off list.

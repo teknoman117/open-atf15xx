@@ -2,6 +2,9 @@
 
 ## Status
 
+**2026-12-02**: the XOR model corrected for T flip-flops after the chip disagreed with a
+proven fit (F2.8 row 6a; Journal 2026-12-02).
+
 **2026-11-24**: time-bounded Verilator engine done (`tools/sim/vcompare.py`, also
 `equiv.py --sim-engine verilator`; docs/architecture/sim/06-verilator.md). Verilator 5.054 is
 built from source in `docker/sim/`. Every stage runs under a hard budget (`--budget`, default
@@ -195,6 +198,19 @@ equivalent to their `.tt2`.
   power-up value (0 [I]), idle MCs hold their register (jedsim).
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`) — **The XOR of a T flip-flop: Q has the input PT2
+  would take** (spec F2.8 row 6a, sim spec 01 row 4; silicon, log 06). Both simulators
+  (`sim.rs`, the Verilog emitter) computed `x` by row 6 and then `D = x ⊕ Q` for a T
+  flip-flop, so a T flip-flop with `Pt2Mux` = 1 toggled on `sum ⊕ pt2`. The chip toggles on
+  `sum ⊕ Invert`: PT2 is not on the XOR at all. Changed in `sim.rs`, `verilog.rs` and the
+  timing analysis (`timing.rs`: PT2's arrival no longer counts for a T flip-flop). A lender
+  (`CasMux` = 1) was already right (`x = P ⊕ Invert`). The emitted Verilog is unchanged for
+  every macrocell that is not a T flip-flop with `Pt2Mux` = 1. Test
+  `atf15xx-fit/tests/tff_xor.rs::simulator_matches_the_chip_for_a_t_flip_flop`: the bench's
+  design with MC16 patched to all 8 fuse combinations, against the chip's table; it fails
+  with the old model. What this means for the guarantee levels: PROVEN was and is "equal to
+  the model"; 15 of 161 RTL runs per goal were PROVEN and wrong on the chip (log 06).
 
 * **2026-12-02** (branch `fitter-next`) — **Timing: a pad the device drives is not an outside
   input** (spec F8.5 item 2, F8.4.1).

@@ -2,6 +2,13 @@
 
 ## Status
 
+**2026-12-02 (T flip-flop XOR).** The chip showed a model error that every proof had passed:
+a T flip-flop has no product term on its XOR (the register's Q is on that input; spec F2.8 row
+6a, `bench/exp_txor.py`, 8 fuse combinations). The fitter had used the combination since
+2026-11-24. Simulators and fitter corrected; an accumulator built three ways is 41/41 each.
+Periodic check with the corrected tools: 27 of 27 (11 images proven, 16 bench checks, the
+T flip-flop experiment and two accumulator builds among them). Journal 2026-12-02.
+
 **2026-12-02.** Periodic check 19/19 with retimed counters (`vcnt40`: two group registers) and
 feedback-first routing on the chip. Journal 2026-12-02.
 
@@ -98,6 +105,48 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
+  **A T flip-flop has no product term on its XOR** (spec F2.8 row 6a, F2.9).
+  * *How it showed.* The new accumulator form put the addend bit on the XOR's product term of
+    a T flip-flop (`T = b ⊕ carry`). It was PROVEN against the source. As a new fuse
+    combination it got a bench design before being committed: `tests/rtl/vacc8.v`, an 8-bit
+    accumulator whose addend is made of two pins, all registers read back over boundary scan
+    (`bench/exp_vacc8.py`). On the chip: 8 of 41 checks right.
+  * *Narrowing it down.* 60 single steps recorded; the wrong bits were always the same two,
+    both T flip-flops with `Pt2Mux` = 1. For the one whose terms were all visible (MC15:
+    PT2 = b0, sum = b1·q0) the next state over (sum, pt2, Q) was `Q ⊕ !sum` whatever PT2 was:
+    the chip toggled as if PT2 were 1.
+  * *The experiment.* `designs/txor.tt2`: MC16 a T flip-flop with PT1 = e·a, PT2 = d·b on
+    GCLK2; `bench/exp_txor.py` patches `Pt2Mux`, `CasMux` and `Invert` to all 8 combinations
+    (`atf15xx-sim mc --set`), programs each and clocks it through 96 random input steps,
+    tabulating the next state over (pt1, pt2, Q). All 8 are
+    `next = (CasMux ? P : sum) ⊕ Invert ⊕ Q` (P = PT2 if `Pt2Mux` else 1): the register's Q has
+    the XOR's B input, where row 6 has `Invert ∧ P`. `Pt2Mux` = 1, `CasMux` = 0, `Invert` = 1
+    rules out the simulators' reading (row 6, then `⊕ Q`). prjbureau says it (`xor_b_mux`,
+    values `VCC_pt12` and `ff_qn`: whether the XOR's second input is driven by the storage
+    element), and the fitter's own lender rule did ("not a T flip-flop, whose XOR input reads
+    Q", F4.3, 2026-11-29); the XOR split of 2026-11-24 did not ask.
+  * *What had been wrong, and for how long.* Since 2026-11-24 the general XOR split was applied
+    to T flip-flops too. In the day's RTL runs: 35 macrocells in 15 of 161 runs per goal
+    (`acc8` to `acc32`, `fifo_ctl`, `nco12`, `quadpos` and their pinned versions), every one
+    PROVEN, because both simulators had the same reading. None of the bench designs had the
+    combination, so no silicon check had seen it. With the corrected model the earlier
+    `acc8` image is FAIL against its source, as on the chip. `.tt2` fits were not affected
+    (the general split is the Verilog flow's default only).
+  * *After the correction* (log 02, log 04): `vacc8` as the fitter builds it (8 T flip-flops,
+    6 foldbacks), as D flip-flops with the XOR term, and as a lookahead adder over foldbacks
+    (spec F9.15: D flip-flops, `fold·fold` on the XOR term, foldbacks in the sum, 13
+    foldbacks): 41/41 each. `tools/silicon/check.sh` now runs `exp_txor.py` and two of the
+    `vacc8` builds, and checks that no T flip-flop of `vacc8` has PT2 on its XOR.
+  * *Periodic check*, the final tools: 27 of 27.
+    ```
+    tools/silicon/check.sh
+    python3 tools/silicon/bench/exp_txor.py
+    ```
+  * *Lesson for the process.* PROVEN means equal to the model. A fuse combination the vendor
+    never writes and the bench has never seen is *inferred* however many proofs pass; such
+    combinations get a bench experiment before the fitter may use them.
 
 * **2026-12-02** (branch `fitter-next`, the day's final tools: lookahead adders, pinout
   refits, cascade-or-foldback choice) — **Periodic check: 19 of 19**, after a run with 18
@@ -224,6 +273,14 @@ signals ≤ ~20 kHz (user note).
   verified, and ran a verify negative control.
 
 ## Open issues
+
+* **Fuse combinations the fitter uses that only the model vouches for** (2026-12-02, after
+  the T flip-flop XOR): go through spec F2.8 row by row and list, for each row the fitter can
+  produce, whether the vendor corpus or the bench covers it; give the others a bench
+  experiment. Known not covered: the combinatorial output and feedback of a macrocell with
+  `XorB` = 1 (the fitter does not use it); a T flip-flop as a cascade lender's own cell.
+  Also to count in the vendor corpus: macrocells with `XorB` = `Pt2Mux` = 1 (does the vendor's
+  `-XOR_Synthesis` ever touch a T flip-flop?).
 
 * **The Verilog-flow check inside `check.sh`** (2026-12-02): failed in 2 of 4 full runs of the
   day, passed in 5 of 5 direct runs of `exp_verilog.py` on the same images. Read

@@ -27,7 +27,8 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
 * The silicon bench's Verilog designs (`SILICON` in the Makefile, `v*.v`): what
   `tools/silicon/check.sh` programs and exercises on the chip, and the designs of the bench
   experiments. Their pins are the bench's wiring (`LOC` attributes), their part the
-  ATF1508AS-PLCC84. JTAG stays enabled in all of them.
+  ATF1508AS-PLCC84. JTAG stays enabled in all of them. `vacc8` (an 8-bit accumulator) is
+  the design on which the chip contradicted a proven fit (spec F2.8 row 6a).
 * Designs with a fixed pinout (`PINNED` in the Makefile): eight designs above built a second
   time with every port bound to a pin. The Verilog is the same file; the two runs differ in
   their constraints file only: `NAME.acf` without pins (the run `NAME`) and `NAME_pinned.acf`

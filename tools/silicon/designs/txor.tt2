@@ -1,0 +1,17 @@
+#$ DEVICE  f1508plcc84
+#$ PINS  7 ck+:2 d+:80 e+:81 a+:84 b+:1 Y+:4 Z+:5
+# T flip-flop and the XOR's product term (spec F2.8 row 6a): Y on P4 (MC16) is a T flip-flop
+# clocked by GCLK2 with two products, e & a and d & b. bench/exp_txor.py patches MC16's
+# Pt2Mux/CasMux/Invert and records the next state for every input and state. Z = d on P5.
+.i 6
+.o 3
+.type f
+.ilb ck d e a b Y.Q
+.ob Y.T Y.C Z
+.phase 111
+.p 4
+--11-- 100
+-1--1- 100
+1----- 010
+-1---- 001
+.e

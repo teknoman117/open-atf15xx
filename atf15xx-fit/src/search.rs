@@ -694,7 +694,7 @@ fn search_in_order(
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
         let s_tt2 = t_pass.elapsed().as_secs_f64() - s_prep;
         let flat_products = if so.max_products_given { mp } else { MAX_CHAIN_PTS };
-        let late = crate::passes::Late { retime, mp, flat, flat_products, keep: &opts.keep_nodes };
+        let late = crate::passes::Late { retime, mp, flat, flat_products, keep: &opts.keep_nodes, toggles };
         log.extend(crate::passes::finish(&mut d, vcollapse, special_foldback, fold_one_level, late, si));
         // the placement order from the netlist the fitter gets (the passes add and merge cells)
         order_cells(&mut d, order);
@@ -798,6 +798,7 @@ fn search_in_order(
     // scan ended when its first N fits all gave the same fuses (the strategies change nothing).
     let same_fuses: usize = std::env::var("ATF15XX_SAME_FUSES").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut first_fuses: std::collections::BTreeSet<u64> = Default::default();
+    let only_strategy: Option<usize> = std::env::var("ATF15XX_ONLY_STRATEGY").ok().and_then(|v| v.parse().ok());
     let mut fits_seen = 0usize;
     while let Some(st) = queue.pop_front().or_else(|| {
         // when everything is fitted, the best strategy unpacked once more (the plain strategies
@@ -853,6 +854,10 @@ fn search_in_order(
         }
         let si = tried.len();
         tried.push(st);
+        // (a test hook, `ATF15XX_ONLY_STRATEGY=N`: only the scan's strategy N is fitted)
+        if only_strategy.is_some_and(|k| k != si) {
+            continue;
+        }
         let Strategy { ties, enables, spread, seed, toggles, special_foldback, fold_one_level, order, .. } = st;
         // the fit time ends the scan once there is a fit; without one the search goes on, up to
         // NO_FIT_TIME (a design that only a late strategy fits)

@@ -308,6 +308,8 @@ pub(super) fn encode_logic(c: &Cell, pl: &PtPlan, pad_used: bool, _bonded: bool,
     // power the PTs down only if none is used: a constant output can still have a PT clock,
     // reset or output enable (e.g. an open-drain `assign irq_n = irq ? 1'b0 : 1'bz`)
     set(PtPowerOff, pl.constant.is_some() && pl.pts.is_empty() && pl.helper_pts.is_empty());
+    // (never both: a T flip-flop's Q takes the XOR input PT2 would have, spec F2.8 row 6a)
+    assert!(!(pl.xor && c.storage == crate::netlist::Storage::Tff), "{}: T flip-flop with PT2 on the XOR", c.name);
     set(Pt2Mux, pl.xor);
     set(XorB, c.storage == crate::netlist::Storage::Tff);
     set(Pt5Mux, !pl.in_sum.contains(&5));

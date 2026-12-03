@@ -111,7 +111,7 @@ $(foreach d,$(MIXED),$(eval $(d)_PARTS := ATF1504AS-TQFP100 ATF1508AS-TQFP100))
 # the Verilog designs of the silicon bench (tools/silicon: check.sh programs five of them and
 # exercises them on the chip; the experiments in tools/silicon/bench use the others). Their pins
 # are the bench's wiring (LOC attributes), their part the bench's.
-SILICON := vblink vblink_slow vcnt20 vcnt40 vcount vedges vinreg voe1 vpol vxor
+SILICON := vacc8 vblink vblink_slow vcnt20 vcnt40 vcount vedges vinreg voe1 vpol vxor
 $(foreach d,$(SILICON),$(eval $(d)_PARTS := ATF1508AS-PLCC84))
 # vedges (a register on each edge of one clock pin): proven by the formal engine only. Both
 # simulation engines start a register on an inverted clock net with a false edge at the first

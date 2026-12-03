@@ -320,6 +320,19 @@ seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths
    41 macrocells at 100 MHz with its pins free, and 66.7 MHz once its pins were bound and the
    foldbacks found hosts. Test `cascade_over_a_register_instead_of_foldbacks`.
 
+8. **Foldback hosts per block** (ours, 2026-12-02, `place::BlockFolds`; only for netlists
+   with foldback signals, `Design::folds`). Every foldback the cells of a block read, also
+   through other foldbacks, needs the PT1 of a macrocell of that block (F4.6a); a cascade
+   helper and a macrocell with five product terms in its own sum have none to give. A block
+   takes a floating output or a buried cell only while
+   `foldbacks + cascade helpers + cells with five own product terms <= 16`, counted with the
+   new cell; an output that fits no block this way is placed as in rule 3. Before, the blocks
+   were filled in order whatever their cells read: a 16-bit adder over foldbacks (F9.15: 7
+   foldbacks per group of 4 bits) had the bits of all four groups in block A, 13 foldbacks
+   wanted there, and every strategy with foldback signals failed for lack of a host. Test
+   `atf15xx-fit/tests/fold_blocks.rs` (three groups of five full cells, five foldbacks each:
+   15 macrocells; without the rule the foldbacks fall back to 15 more macrocells).
+
 If routing fails, placement is retried with smaller fan-in budgets (40, 36, …, 20). The UIM
 repair (`fit_design_with`) moves one floating node out of the failing block per retry (an `avoid`
 entry: that node may not take that block): first the block's buried nodes with the most inputs,
@@ -464,6 +477,23 @@ non-identical 1508 output (**open**).
     cover. The PT-demand estimate uses the split.
   Not with logic doubling (PT2 carries the hosted register's D), fast input registers, foldback
   readers or constants. Silicon: `designs/vxor.v` (16/16, `bench/exp_vxor.py`).
+  * **Never on a T flip-flop** (2026-12-02): its Q has the XOR input PT2 would take (F2.8 row
+    6a, silicon). `find_xor_splits` skips T flip-flops, the planner does, and the encoder
+    refuses the combination. From 2026-11-24 to then the general split was applied to T
+    flip-flops as well: 35 macrocells in 15 of the 161 RTL runs per goal, all accumulators'
+    and counters' result bits, PROVEN against simulators that had the same wrong reading and
+    wrong on the chip. Test `atf15xx-fit/tests/tff_xor.rs`.
+  * **XOR operand absorption** (`Design::absorb_xor_nodes`, ours, 2026-12-02; pass 10a of
+    F10.3): a cell that is not a T flip-flop and whose function is `P ⊕ N` as it stands, `P`
+    one product (`P·!N + !l1·N + !l2·N + …` for the literals `l` of `P`; one literal: a
+    two-literal XOR or XNOR) and `N` a buried combinatorial node that only this cell reads,
+    takes the node in: the node's products are the sum, `P` is PT2. The node's macrocell and
+    its level of logic are gone. The cell's cover becomes the full function (the node's
+    complement within 16,384 cubes and 1024 products, else the node stays) and the split is
+    recorded (`Design::xor_given`); `find_xor_splits` uses it while the cover is still that
+    function, also for cells of more than 12 signals and for cells that read foldbacks, which
+    the general search skips. A node later made a foldback (F9.15) is substituted in the
+    recorded split too. Test `netlist::tests::xor_operand_absorbed`.
 * **Shared foldback signals** (`Design::nodes_to_foldbacks`, from reading the vendor's
   SELFPROGRAMBOARD fit: its `XXL_` nodes). A shared combinatorial node of 2–4 products that
   feeds control functions becomes a foldback signal: `N` = the outer foldback of the products'

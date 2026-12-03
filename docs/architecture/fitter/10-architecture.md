@@ -38,8 +38,9 @@ render the kept fit (outputs) ◄───────────────�
    `--map auto`: gates and words (`flow::auto_modes`; `density` and `speed` add `abc-lut4` and
    `abc-lut6`); when none fits, the goal's fallback mappings (`flow::fallback_modes`: `abc-lut4`,
    `abc-lut6` for `area`). A netlist with word-level cells is lowered once per form
-   (`wordmap::CHUNK_XOR4`; `CHUNK_FLAT3` when it has a wide compare; `LOOKAHEAD4` when it has
-   an adder, F9.14). Each lowering is
+   (`wordmap::CHUNK_XOR4`; `CHUNK_FLAT3` when it has a wide compare; when it has an adder
+   `LOOKAHEAD4`, F9.14, and, where a sum goes straight into registers or pins, `FOLD4` and
+   `FOLD8`, F9.15). Each lowering is
    imported and prepared (power-up policy, part, options, constraints, pins, timing targets) as a
    `search::Candidate`.
 2. **Candidate search** (`search::search_all`): every candidate searched side by side; a
@@ -132,6 +133,8 @@ In this order (`search::search`, `passes`; the cache key of passes 2–7 is `pas
 | 8b | the longest paths flattened by one level, or as far as they go (strategies with `flat`) | `opt::flatten_critical` | F4.2c |
 | 9 | output registers absorbed into their pins' cells | `Design::absorb_output_registers` | F4.2 |
 | 10 | special functions legalised (foldback or helper node) | `Design::legalize_special_functions_with` | F4.2 |
+| 10a | toggle flip-flops read off the covers (strategies with toggles); XOR operands absorbed: a cell that is `product ⊕ node` takes the node into its macrocell | `Design::toggles_from_covers`, `Design::absorb_xor_nodes` | F7.4, F4.6b |
+| 10b | the front end's foldback hints made foldbacks (strategies with foldback signals), readers first | `Design::node_to_foldback` over `Design::fold_hints` | F9.15 |
 | 11 | the placement order of the strategy; its shuffle (seed); output pins spread by fan-in (spread) | `order::*`, `search::spread_pins` | F9.13, F4.5 |
 
 Passes 2–7 are `passes::prepare`, 8–10 `passes::finish` (its knobs for 8a and 8b:

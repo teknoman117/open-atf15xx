@@ -91,6 +91,14 @@ pub struct Design {
     /// XOR decompositions found by [`Design::find_xor_splits`]: cell -> split. The cell's `data`
     /// stays the full function; the fitter implements it as `g ⊕ p` (PT2 to the XOR).
     pub xor: BTreeMap<String, XorSplit>,
+    /// XOR decompositions the netlist passes give ([`Design::absorb_xor_nodes`], spec F4.6b):
+    /// cell -> (the cell's `data` when the split was made, the split). [`Design::find_xor_splits`]
+    /// takes one for a cell whose `data` still is that function's cover.
+    pub xor_given: BTreeMap<String, (Sop, XorSplit)>,
+    /// Nodes the front end suggests as foldbacks (spec F9.15): each a sum whose complement is one
+    /// product. The strategies with foldback signals turn them into foldbacks
+    /// ([`Design::node_to_foldback`]); elsewhere they are macrocell nodes.
+    pub fold_hints: Vec<String>,
 }
 
 /// A cell's data function as `g ⊕ p`, with `p` one product (the macrocell's PT2 in XOR mode,
@@ -109,10 +117,23 @@ impl Design {
     /// any cell of 3 or more products (support up to 12), the product `p` (a literal, or a
     /// product of the cover of the function or its complement) that minimises `1 + |g|`,
     /// `g = f ⊕ p`, kept when that beats the best plain cover. Constant, fast-input and
-    /// foldback-reading cells are left alone.
+    /// foldback-reading cells are left alone, and so is every T flip-flop: its Q takes the XOR's
+    /// second input, PT2 cannot be there too (spec F2.8 row 6a, silicon 2026-12-02; until then
+    /// T flip-flops were split as well, and those fits were wrong on the chip).
     pub fn find_xor_splits(&mut self, pattern: bool, general: bool) {
         let mut out = BTreeMap::new();
         for c in &self.cells {
+            if c.storage == Storage::Tff {
+                continue;
+            }
+            // a split the netlist passes gave (also for cells that read foldbacks or many
+            // signals), while the cell still is the function it was made for
+            if let Some((full, x)) = self.xor_given.get(&c.name) {
+                if general && *full == c.data {
+                    out.insert(c.name.clone(), x.clone());
+                    continue;
+                }
+            }
             if c.data.is_zero() || c.data.is_one() || c.data.0.iter().flatten().any(|(s, _)| matches!(s, Signal::Fold(_))) {
                 continue;
             }
@@ -461,6 +482,23 @@ impl Design {
                 *p = r;
             }
         }
+        // the given XOR splits read the node as their cells do
+        for (cell, (full, x)) in self.xor_given.iter_mut() {
+            let reads = |f: &Sop| f.signals().contains(&s);
+            if reads(full) || reads(&x.g) || reads(&x.gbar) || x.p.iter().any(|(y, _)| *y == s) {
+                *full = full.substitute(&s, &pos, &neg).minimize();
+                x.g = x.g.substitute(&s, &pos, &neg).minimize();
+                x.gbar = x.gbar.substitute(&s, &pos, &neg).minimize();
+                let ps = Sop(vec![x.p.clone()]).substitute(&s, &pos, &neg);
+                match ps.0.as_slice() {
+                    [one] => x.p = one.clone(),
+                    // (the XOR's product no longer is one product: the split is dropped below)
+                    _ => full.0.clear(),
+                }
+            }
+            let _ = cell;
+        }
+        self.xor_given.retain(|_, (full, _)| !full.is_zero());
         for o in self.cells.iter_mut() {
             for f in [Some(&mut o.data), o.clk.as_mut(), o.ce.as_mut(), o.ar.as_mut(), o.ap.as_mut(), o.oe.as_mut()].into_iter().flatten() {
                 if f.signals().contains(&s) {
@@ -469,6 +507,144 @@ impl Design {
             }
         }
         true
+    }
+
+    /// Toggle flip-flops read off the cover (spec F7.4, 2026-12-02): a D flip-flop whose data is
+    /// `Q ⊕ T` as it stands (every product has `Q` or `!Q`, and the two halves are each other's
+    /// complement), with `T` in fewer products than the data, becomes a T flip-flop with data
+    /// `T`. Unlike the flow's toggle recovery (`opt::toggle_analysis`), which prices `T` on the
+    /// flattened next-state function, this keeps the nodes `T` reads: `D = Q ⊕ n` with `n` a
+    /// node the mapper kept (a carry) becomes `T = n`, one product. Returns the number converted.
+    pub fn toggles_from_covers(&mut self) -> usize {
+        const COMPLEMENT_CUBES: usize = 4096;
+        let mut n = 0;
+        for c in self.cells.iter_mut() {
+            if c.storage != Storage::Dff || c.active_low || c.data.0.len() < 2 {
+                continue;
+            }
+            let q = Signal::Fb(c.name.clone(), true);
+            let mut t = Sop::zero();
+            let mut h = Sop::zero();
+            let mut all = true;
+            for p in &c.data.0 {
+                let rest: Vec<(Signal, bool)> = p.iter().filter(|(s, _)| *s != q).cloned().collect();
+                match p.iter().find(|(s, _)| *s == q) {
+                    Some((_, false)) => t.push(rest),
+                    Some((_, true)) => h.push(rest),
+                    None => all = false,
+                }
+            }
+            if !all || t.0.is_empty() || h.0.is_empty() || t.0.len() >= c.data.0.len() {
+                continue;
+            }
+            // h = !t: disjoint, and together everything
+            if !t.and(&h).is_zero() || !t.or(&h).complement_within(COMPLEMENT_CUBES).is_some_and(|x| x.is_zero()) {
+                continue;
+            }
+            c.storage = Storage::Tff;
+            c.data = t.minimize();
+            n += 1;
+        }
+        n
+    }
+
+    /// XOR operand absorption (spec F4.6b, ours, 2026-12-02): a cell whose data is the XOR (or
+    /// XNOR) of a product `s` (one signal, or several: `s·!node + !s1·node + !s2·node + …`) with
+    /// a buried combinatorial node that only this cell reads takes the node into its own
+    /// macrocell: the node's products in the sum, the product on the XOR's product term
+    /// (`f = node ⊕ s`). The node and its level of logic are gone; the cell needs one product
+    /// term more than the node did. Not for T flip-flops (spec F2.8 row 6a).
+    ///
+    /// The cell's `data` becomes the full cover (`s·!node + !s·node`), which needs the node's
+    /// complement (within 16,384 cubes and 1024 products; a node beyond that is left), and the split
+    /// is recorded in [`Design::xor_given`] for the fitter. `keep`: nodes never absorbed. Returns
+    /// the number of nodes absorbed.
+    pub fn absorb_xor_nodes(&mut self, keep: &[String]) -> usize {
+        // (a carry flat over 7 bits has 8 products and a complement of about 250: the cell's
+        // cover is only the record of its function, the fitter builds the split)
+        const COMPLEMENT_CUBES: usize = 1 << 14;
+        const MAX_COVER: usize = 1024;
+        let mut n = 0;
+        while let Some((ci, ni, full, split)) = self.find_xor_absorption(keep, COMPLEMENT_CUBES, MAX_COVER) {
+            let cname = self.cells[ci].name.clone();
+            self.cells[ci].data = full.clone();
+            self.xor_given.insert(cname, (full, split));
+            self.cells.remove(ni);
+            n += 1;
+        }
+        n
+    }
+
+    /// The next absorption of [`Design::absorb_xor_nodes`]: (cell, node, the cell's new cover, the split).
+    fn find_xor_absorption(&self, keep: &[String], complement_cubes: usize, max_cover: usize) -> Option<(usize, usize, Sop, XorSplit)> {
+        for (ci, c) in self.cells.iter().enumerate() {
+            // (not a T flip-flop: no PT2 on its XOR, spec F2.8 row 6a)
+            if c.storage == Storage::Tff || c.data.0.len() < 2 {
+                continue;
+            }
+            // (candidates in the order of the cover's literals: with two nodes XOR-ed, which one
+            // goes in decides the result; a 9-input parity 100 MHz or 90.9)
+            let mut cands: Vec<Signal> = vec![];
+            for (s, _) in c.data.0.iter().flatten() {
+                if !cands.contains(s) {
+                    cands.push(s.clone());
+                }
+            }
+            for node_sig in cands {
+                let Signal::Fb(name, false) = &node_sig else { continue };
+                if keep.contains(name) || name == &c.name {
+                    continue;
+                }
+                // f = P ⊕ N, P one product and N the node or its complement: the product
+                // `P·!N` and one product `!l·N` for every literal l of P
+                let Some((prod, negated)) = product_xor_signal(&c.data, &node_sig) else { continue };
+                let Some(ni) = self.cell_index(name) else { continue };
+                let node = &self.cells[ni];
+                if node.is_output
+                    || node.storage != Storage::Comb
+                    || node.pin.is_some()
+                    || node.oe.is_some()
+                    || node.node.is_some_and(|k| k != 0)
+                    || node.data.is_zero()
+                    || node.data.is_one()
+                    || node.inputs().contains(&node_sig)
+                {
+                    continue;
+                }
+                // only this cell reads the node, and only in its data
+                let read_elsewhere = self.cells.iter().enumerate().any(|(j, o)| {
+                    let fs = [o.clk.as_ref(), o.ce.as_ref(), o.ar.as_ref(), o.ap.as_ref(), o.oe.as_ref()];
+                    fs.into_iter().flatten().any(|f| f.signals().contains(&node_sig)) || (j != ci && o.data.signals().contains(&node_sig))
+                }) || self.folds.values().any(|p| p.iter().any(|(s, _)| *s == node_sig));
+                if read_elsewhere {
+                    continue;
+                }
+                let g = node.data.minimize();
+                let Some(gbar) = g.complement_within(complement_cubes) else { continue };
+                if g.0.len() + gbar.0.len() > max_cover {
+                    continue;
+                }
+                // N = g ⊕ k with k = active_low ⊕ negated: f = P ⊕ g ⊕ k. A one-literal P takes
+                // k as its polarity; a longer product cannot, there the sum is the complement
+                let k = node.active_low ^ negated;
+                let (prod, g, gbar) = match (k, prod.len()) {
+                    (false, _) => (prod, g, gbar),
+                    (true, 1) => (vec![(prod[0].0.clone(), !prod[0].1)], g, gbar),
+                    (true, _) => (prod, gbar, g),
+                };
+                if g.0.len() + 1 > crate::capacity::MAX_CHAIN_PTS {
+                    continue;
+                }
+                // P true -> !g, P false (one of its literals false) -> g
+                let not_p = Sop(prod.iter().map(|(s, v)| vec![(s.clone(), !v)]).collect());
+                let full = Sop(vec![prod.clone()]).and(&gbar).or(&not_p.and(&g));
+                if full.signals().len() > 40 {
+                    continue;
+                }
+                return Some((ci, ni, full, XorSplit { p: prod, g, gbar }));
+            }
+        }
+        None
     }
 
     pub fn legalize_special_functions(&mut self) {
@@ -793,4 +969,145 @@ fn two_literal_xor(f: &Sop) -> Option<XorSplit> {
     let g = Sop(vec![vec![(a.clone(), true)]]);
     let gbar = Sop(vec![vec![(a.clone(), false)]]);
     Some(XorSplit { p: vec![(b.clone(), pa != pb)], g, gbar })
+}
+
+/// `f = P ⊕ n` (returns `(P, false)`) or `f = P ⊕ !n` (`(P, true)`) for a signal `n` and one
+/// product `P` that does not read it, as the cover stands: the product `P·!n` and one product
+/// `!l·n` for every literal `l` of `P` (a two-literal XOR or XNOR when `P` is one literal).
+fn product_xor_signal(f: &Sop, n: &Signal) -> Option<(Vec<(Signal, bool)>, bool)> {
+    for negated in [false, true] {
+        // with (n, negated): the product P; with (n, !negated): the single literals
+        let mut big: Vec<Vec<(Signal, bool)>> = vec![];
+        let mut small: Vec<(Signal, bool)> = vec![];
+        let mut ok = true;
+        for p in &f.0 {
+            let rest: Vec<(Signal, bool)> = p.iter().filter(|(s, _)| s != n).cloned().collect();
+            match p.iter().find(|(s, _)| s == n) {
+                Some((_, v)) if *v == negated => big.push(rest),
+                Some(_) if rest.len() == 1 => small.push(rest[0].clone()),
+                _ => ok = false,
+            }
+        }
+        let [prod] = big.as_slice() else { continue };
+        if !ok || prod.is_empty() || small.len() != prod.len() || !prod.iter().all(|(s, v)| small.contains(&(s.clone(), !v))) {
+            continue;
+        }
+        return Some((prod.clone(), negated));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pad(n: &str, v: bool) -> (Signal, bool) {
+        (Signal::Pad(n.into()), v)
+    }
+    fn cell(name: &str, storage: Storage, data: Sop) -> Cell {
+        Cell { storage, data, is_output: storage != Storage::Comb, ..Cell::new(name) }
+    }
+    fn eval(f: &Sop, v: &dyn Fn(&Signal) -> bool) -> bool {
+        f.0.iter().any(|p| p.iter().all(|(s, pos)| v(s) == *pos))
+    }
+
+    /// XOR operand absorption (spec F4.6b): `t <= b ⊕ n` (a D flip-flop) with
+    /// `n = a·c + d·e + !a·!d`, read by nobody else. The node goes into the cell: its three
+    /// products as the sum, `b` on the XOR term; the cell's cover is the same function, for all
+    /// 32 input values; an XNOR and an inverted node give the other polarity of `b`.
+    #[test]
+    fn xor_operand_absorbed() {
+        let n_data =
+            Sop(vec![vec![pad("a", true), pad("c", true)], vec![pad("d", true), pad("e", true)], vec![pad("a", false), pad("d", false)]]);
+        let nlit = |v: bool| (Signal::Fb("n".into(), false), v);
+        for (xnor, active_low) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut d = Design::default();
+            d.cells.push(Cell { node: Some(0), active_low, ..cell("n", Storage::Comb, n_data.clone()) });
+            let t = Sop(vec![vec![pad("b", true), nlit(xnor)], vec![pad("b", false), nlit(!xnor)]]);
+            d.cells.push(cell("t", Storage::Dff, t.clone()));
+            let before = d.clone();
+            assert_eq!(d.absorb_xor_nodes(&[]), 1);
+            assert_eq!(d.cells.len(), 1);
+            let (full, x) = &d.xor_given["t"];
+            assert_eq!(full, &d.cells[0].data);
+            assert_eq!(x.g.0.len(), 3);
+            assert_eq!(x.p, vec![pad("b", !(xnor ^ active_low))]);
+            for m in 0u32..32 {
+                let val = |s: &Signal| match s {
+                    Signal::Pad(k) => m >> (k.as_bytes()[0] - b'a') & 1 == 1,
+                    Signal::Fb(_, _) => {
+                        eval(&before.cells[0].data, &|s| matches!(s, Signal::Pad(k) if m >> (k.as_bytes()[0] - b'a') & 1 == 1))
+                            != active_low
+                    }
+                    _ => unreachable!(),
+                };
+                let want = eval(&t, &val);
+                assert_eq!(eval(&d.cells[0].data, &val), want, "cover, inputs {m:05b}");
+                // the split: g ⊕ p
+                let p = x.p.iter().all(|(s, pos)| val(s) == *pos);
+                assert_eq!(eval(&x.g, &val) != p, want, "split, inputs {m:05b}");
+                assert_eq!(eval(&x.gbar, &val), !eval(&x.g, &val));
+            }
+            // found again by the fitter's pass, and dropped when the cell changes
+            d.find_xor_splits(true, true);
+            assert!(d.xor.contains_key("t"));
+            d.cells[0].data = Sop(vec![vec![pad("b", true)]]);
+            d.find_xor_splits(true, true);
+            assert!(!d.xor.contains_key("t"));
+        }
+        // a D flip-flop that is Q ⊕ b ⊕ n as its cover stands becomes a T flip-flop with
+        // T = b ⊕ n; and a T flip-flop takes nothing in: its Q has the XOR input PT2 would use
+        // (spec F2.8 row 6a), so it is neither given an operand nor split
+        let mut d = Design::default();
+        d.cells.push(Cell { node: Some(0), ..cell("n", Storage::Comb, n_data.clone()) });
+        let ql = |v: bool| (Signal::Fb("t".into(), true), v);
+        let mut x3 = Sop::zero();
+        for m in 0u32..8 {
+            if m.count_ones() % 2 == 1 {
+                x3.push(vec![ql(m & 1 == 1), pad("b", m & 2 == 2), nlit(m & 4 == 4)]);
+            }
+        }
+        d.cells.push(cell("t", Storage::Dff, x3));
+        assert_eq!(d.toggles_from_covers(), 1);
+        assert_eq!((d.cells[1].storage, d.cells[1].data.0.len()), (Storage::Tff, 2));
+        assert_eq!(d.absorb_xor_nodes(&[]), 0);
+        let parity = |names: &str| {
+            Sop((0u32..8)
+                .filter(|m| m.count_ones() % 2 == 1)
+                .map(|m| names.chars().enumerate().map(|(i, k)| pad(&k.to_string(), m >> i & 1 == 1)).collect())
+                .collect())
+        };
+        d.cells[1].data = parity("abc");
+        d.find_xor_splits(true, true);
+        assert!(d.xor.is_empty());
+        d.cells[1].storage = Storage::Dff;
+        d.find_xor_splits(true, true);
+        assert!(d.xor.contains_key("t"));
+        // a product on the XOR term: u = (b·f) ⊕ n as b·f·!n + !b·n + !f·n
+        let mut d = Design::default();
+        d.cells.push(Cell { node: Some(0), ..cell("n", Storage::Comb, n_data.clone()) });
+        let u = Sop(vec![
+            vec![pad("b", true), pad("f", false), nlit(false)],
+            vec![pad("b", false), nlit(true)],
+            vec![pad("f", true), nlit(true)],
+        ]);
+        d.cells.push(cell("u", Storage::Dff, u.clone()));
+        assert_eq!(d.absorb_xor_nodes(&[]), 1);
+        let (full, x) = &d.xor_given["u"];
+        assert_eq!((x.p.clone(), x.g.0.len()), (vec![pad("b", true), pad("f", false)], 3));
+        for m in 0u32..64 {
+            let val = |s: &Signal| matches!(s, Signal::Pad(k) if m >> (k.as_bytes()[0] - b'a') & 1 == 1);
+            let n = eval(&n_data, &val);
+            let want = (val(&Signal::Pad("b".into())) && !val(&Signal::Pad("f".into()))) != n;
+            assert_eq!(eval(full, &val), want, "product on the XOR term, inputs {m:06b}");
+            assert_eq!(eval(&x.g, &val), n);
+            assert_eq!(eval(&x.gbar, &val), !n);
+        }
+        // a node with a second reader stays
+        let mut d = Design::default();
+        d.cells.push(Cell { node: Some(0), ..cell("n", Storage::Comb, n_data.clone()) });
+        d.cells.push(cell("t", Storage::Dff, Sop(vec![vec![pad("b", true), nlit(false)], vec![pad("b", false), nlit(true)]])));
+        d.cells.push(cell("u", Storage::Dff, Sop(vec![vec![nlit(true)]])));
+        assert_eq!(d.absorb_xor_nodes(&[]), 0);
+    }
 }

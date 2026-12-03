@@ -153,6 +153,8 @@ pub struct Late<'a> {
     pub flat_products: usize,
     /// Nodes the design asks to keep (`Options::keep_nodes`).
     pub keep: &'a [String],
+    /// Toggle recovery is on (the strategy's `toggles`).
+    pub toggles: bool,
 }
 
 /// A strategy's passes after [`prepare`] (spec F10.3, passes 8–10): with `vcollapse` the
@@ -238,6 +240,36 @@ pub fn finish(d: &mut Design, vcollapse: bool, special_foldback: bool, fold_one_
     d.legalize_special_functions_with(special_foldback);
     if timing {
         eprintln!("pass absorb: {ta:.2} s, legalize: {:.2} s", tq.elapsed().as_secs_f64() - ta);
+    }
+    // 10a. toggle flip-flops read off the covers (spec F7.4), then XOR operands absorbed (spec
+    // F4.6b): a cell that is `product ⊕ node` takes the node's products into its sum, the
+    // product onto the XOR's product term
+    if late.toggles {
+        let n = d.toggles_from_covers();
+        if n > 0 {
+            log.push(format!("{n} T flip-flops from their covers"));
+        }
+    }
+    let n = d.absorb_xor_nodes(late.keep);
+    if n > 0 {
+        log.push(format!("{n} XOR operands absorbed"));
+    }
+    // 10b. the front end's foldback hints (spec F9.15), in the strategies with foldback signals:
+    // readers first, so that a hinted node read by another stays a foldback of a foldback
+    if special_foldback {
+        let mut todo: Vec<String> = d.fold_hints.iter().filter(|n| d.cell(n).is_some()).cloned().collect();
+        let mut made = 0;
+        while !todo.is_empty() {
+            let reads = |a: &str, b: &str| {
+                d.cell(a).is_some_and(|c| c.inputs().iter().any(|s| matches!(s, crate::logic::Signal::Fb(n, _) if n == b)))
+            };
+            let pick = (0..todo.len()).find(|&i| !todo.iter().any(|r| *r != todo[i] && reads(r, &todo[i]))).unwrap_or(0);
+            let name = todo.remove(pick);
+            made += usize::from(d.node_to_foldback(&name));
+        }
+        if made > 0 {
+            log.push(format!("{made} hinted nodes as foldbacks"));
+        }
     }
     log
 }

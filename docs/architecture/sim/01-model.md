@@ -39,7 +39,7 @@ Per step, with all signals settled:
 | 1 | `pt_k` = AND of its literals; a PT with no literals (all fuses blown) = 1; an unprogrammed PT (`None`) = 0 | [O] |
 | 2 | foldback line of host MC h = ¬`pt1(h)` if `Pt1Mux` (PT1 → foldback), else 1 | [O] |
 | 3 | `sum` = OR of the PTs whose use is `Sum`, OR the cascade from MC−1 (same block) if MC−1 has `CasMux` and at least one PT | [O] (PT condition: option) |
-| 4 | `x = sum ⊕ B ⊕ ¬Invert`, B = `pt2` if PT2 is in XOR mode (`Pt2Mux`), else 1; a lender (`CasMux`) with no PTs has `x` = 1 | [O] |
+| 4 | the XOR (fitter spec F2.8 rows 6 and 6a): P = `pt2` if PT2 is in XOR mode (`Pt2Mux`), else 1; `x = A ⊕ B` with A = `CasMux` ? P : `sum` and B = `Invert` ∧ (`CasMux` ? 1 : P); for a T flip-flop Q has the B input and PT2 is not there: `x = A ⊕ Invert`; a lender (`CasMux`) with no PTs has `x` = 1 | silicon (F2.9: 2026-11-24, T flip-flop 2026-12-02) |
 | 5 | register D = `x` (`DMux` = 1; T flip-flop: `x ⊕ Q`), `pt2` (fast path, `DMux` = 0, `OMux` = 1), or the MC's pad (fast input register) | [O] |
 | 6 | clock: GCLK1/2/3 (`GCLKn = pin ⊕ invert`; GCLK3 is the pad of the GCLK3 pin's MC), or `pt4` (`Pt4Mux` ∧ `Pt4Func`), or tied high (`Pt4Func` ∧ ¬`Pt4Mux`: a latch is transparent, a flip-flop never loads) | [O] |
 | 7 | clock enable = `pt4` when PT4 is `ClockEnable`, else 1 | [O] |

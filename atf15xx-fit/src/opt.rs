@@ -543,9 +543,13 @@ struct BddNet<'a> {
 /// Nodes a [`BddNet`] BDD may have before its analysis is given up.
 const BDD_NODES: usize = 1 << 18;
 
+/// (A node with a keep mark is structure the front end gave on purpose, e.g. the carries of an
+/// accumulator, spec F9.15: the analyses that flatten treat it as a signal. Flattened, such
+/// carries are covers of hundreds of products; a 16-bit accumulator's toggle analysis took
+/// minutes.)
 fn substitutable<'a>(d: &'a Design, s: &Signal) -> Option<&'a Cell> {
     match s {
-        Signal::Fb(n, false) => d.cell(n).filter(|c| !c.is_output && c.storage == Storage::Comb && c.oe.is_none()),
+        Signal::Fb(n, false) => d.cell(n).filter(|c| !c.is_output && c.storage == Storage::Comb && c.oe.is_none() && c.node.is_none()),
         _ => None,
     }
 }
@@ -787,12 +791,7 @@ fn flatten(d: &Design, f: &Sop, budget: usize) -> Option<Sop> {
     }
     let mut f = f.clone();
     for _ in 0..64 {
-        let node = f.signals().into_iter().find_map(|s| match &s {
-            Signal::Fb(n, false) => {
-                d.cell(n).filter(|c| !c.is_output && c.storage == Storage::Comb && c.oe.is_none()).map(|c| (s.clone(), c))
-            }
-            _ => None,
-        });
+        let node = f.signals().into_iter().find_map(|s| substitutable(d, &s).map(|c| (s.clone(), c)));
         let Some((s, c)) = node else { return Some(f) };
         let (fv, fnot) = if c.active_low { (c.data.complement(), c.data.minimize()) } else { (c.data.minimize(), c.data.complement()) };
         f = f.substitute(&s, &fv, &fnot).minimize();

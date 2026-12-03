@@ -598,7 +598,10 @@ benchmark's 61 area and 61 density builds, against `main` before the change):
   `ATF15XX_SEARCH_TRACE=1` writes a line per strategy run (its time by part, cache hit, result;
   read by `tools/flow/search_trace.py`); `ATF15XX_EARLY_STOP=N` ends an order's scan after N
   strategies without a better fit, `ATF15XX_SAME_FUSES=N` when its first N fits gave the same
-  fuses (F10.2: both measured, not used).
+  fuses (F10.2: both measured, not used); `ATF15XX_FORMS=ripple,lookahead,fold4,fold8` keeps
+  only the named word-level forms among the candidates (F9.14, F9.15) and
+  `ATF15XX_ONLY_STRATEGY=N` fits only the scan's strategy N: together they show what one form
+  or one strategy yields by itself (the silicon check builds its foldback adder with them).
 
 ## F9.14 Adders by carry lookahead (2026-12-02)
 
@@ -648,8 +651,85 @@ accumulator 23.8 MHz for 29.4). (b) Generate as `a_i·b_i`: three signals per bi
 then no longer take the XOR nodes into the pieces. The compares (F9.12) already are flat over
 the XOR nodes and reach one level behind input registers with retiming; they are unchanged.
 
-**Not built: propagate terms as foldbacks.** An accumulator's sum bit could be a T flip-flop
-with `b_i` on the XOR and no propagate node at all, the propagate `a + b` being a foldback
-(its complement is one product). That saves a macrocell per bit. It needs an XOR operand given
-by the netlist for cells of more than 12 signals and cells that read foldbacks
-(`Design::find_xor_splits` skips both), and foldback hosts planned per block (log 02).
+## F9.15 Adders over foldback propagate terms (2026-12-02)
+
+`wordmap::add_fold`, the lowering's third form for `$add`, `$sub` and `$neg` (forms `FOLD4`
+and `FOLD8`): two more candidate netlists. The lookahead form (F9.14) spends a macrocell per
+bit on the propagate node `a_i ⊕ b_i`; here the propagate terms are foldbacks, which cost a
+product term of some macrocell in the block and tSEXP.
+
+**Offered where** an adder's or subtractor's result goes straight into registers or to output
+pins, at most through the multiplexer of a synchronous reset (`wordmap::has_direct_adder`:
+most of the result's bits). Where the sum feeds other logic (an ALU's result multiplexer, an
+up/down counter's, a loadable counter's) it is inlined into that logic and the form came out
+a third larger than the others, while its two candidates took fit time from them: offered for
+every adder, an 8-bit ALU lost a macrocell under density (60 for 59) and three when bound to
+pins (65 for 62). Test `wordmap::tests::direct_adders_are_told_apart`.
+
+1. **Two nodes per bit whose complement is one product**, so each can be a foldback:
+   `p_i = a_i + b_i` (the foldback of `!a_i·!b_i`) and `n_i = !a_i + !b_i` (the foldback of
+   `a_i·b_i`). Then `a_i ⊕ b_i = p_i·n_i` is **one product**, and a carry needs positive
+   literals only: `c_i = Σ_m a_m·b_m·p_(m+1)…p_(i-1) + p_s…p_(i-1)·C_s`.
+2. **Groups of 4 bits**, the carry into a group a node, as in F9.14. `FOLD4`: a group carry
+   reads the group below it and that group's carry (5 products, one macrocell: a ripple of
+   group carries). `FOLD8`: it is flat over the two groups below (9 products; half the carry
+   levels).
+3. **A sum bit** is `(p_i·n_i) ⊕ c_i`, the carry into the bit (at most 4 products) a node of
+   its own, written `p_i·n_i·!c_i + !p_i·c_i + !n_i·c_i`. The fitter's XOR operand absorption
+   (F4.6b) takes the carry node into the sum bit's macrocell: `p_i·n_i` on the XOR's product
+   term, the carry's products in the sum. So a sum bit is **one macrocell**, with no node in
+   front of it but its group's carry, and it needs neither the carry's complement nor an XOR
+   node. A group's first bit is the 3-input XOR of `a_i`, `b_i` and the group carry.
+4. **A registered sum stays a D flip-flop.** A T flip-flop (`T = b_i ⊕ c_i` for an
+   accumulator) cannot have a product term on its XOR (F2.8 row 6a), so it would need the
+   carry in both polarities in its sum.
+5. **Hints.** The front end marks the `$sop` cells of `p_i` and `n_i` with the attribute
+   `atf15xx_fold` and the carries with `atf15xx_keep`. The importer keeps both kinds as nodes
+   (no pass inlines or flattens them) and lists the first in `Design::fold_hints`; pass 10b of
+   F10.3 turns the hinted nodes into foldback signals (`Design::node_to_foldback`, readers
+   first) in the strategies with foldback signals. In the other strategies they stay
+   macrocells and the form loses to the others. The placement keeps a block's foldbacks within
+   its hosts (F4.5 rule 8): a group of 4 bits has 7.
+6. **Cost.** Per group of 4 bits: 4 sum bits and a group carry, 5 macrocells (F9.14: 9), and
+   7 foldbacks to host, on the sum bits with a free product term, on input registers (which
+   use none) or on free macrocells. Slower than F9.14 by tSEXP and, with `FOLD4`, by the
+   ripple of group carries.
+
+**Measured** (the 162 RTL runs, dev image; against the same fitter without the two forms,
+which is the corrected one of F4.6b; every fit PROVEN as before, 157 of 162 per goal):
+
+| goal | better | traded | worse | fmax, geometric mean | macrocells |
+|---|---|---|---|---|---|
+| area | 3 | 6 | 0 | 70.5 → 69.7 MHz | 4607 → 4534 |
+| density | 9 | 6 | 0 | 61.5 → 63.5 MHz | 4408 → 4371 |
+| speed | 3 | 0 | 0 | 71.4 → 71.5 MHz | 4623 → 4614 |
+
+A form over foldbacks is the kept fit in 9 builds under area, 14 under density, 3 under
+speed (`acc8` to `acc24`, `add8` to `add20`, `nco12`); `FOLD4` in 4, 11 and 2 of them. E.g.
+`acc8` 19 → 17 macrocells at the same 43.5 MHz under every goal (8 result bits, 8 input
+registers that host the foldbacks, one group carry); under density `acc16` on the ATF1508AS
+41 at 21.3 MHz → 35 at 25.6, `add12` 42 at 21.3 → 40 at 43.5, `add16` 59 at 18.2 → 52 at
+25.6, `add20` 74 at 15.9 → 70 at 21.3; under area the trades go the other way round (`acc16`
+48 at 38.5 MHz → 35 at 25.6, `add12` 52 at 55.6 → 40 at 43.5): the area metric (F8.7) takes
+a quarter fewer macrocells for a third less fmax, the speed goal keeps F9.14. Sum of build
+times +13 % (area), +10 % (density), +7 % (speed); builds over 20 s 10 → 12, 24 → 33, 22 → 27.
+
+Test: `wordmap::tests::fold_adder_adds` (14 bits against integer addition; the hinted nodes
+are two-literal ORs, a sum bit is three products). Silicon: `tests/rtl/vacc8.v` built in this
+form, D flip-flops with `fold·fold` on the XOR term and foldbacks in the sum, 41/41
+(`bench/exp_vacc8.py`, in `tools/silicon/check.sh`).
+
+**How it came about, and what was wrong first.** The first design had the sum bit as a T
+flip-flop with `b_i` on the XOR's product term and the carry in the sum: one macrocell per
+bit and one foldback per bit. It was PROVEN, measured (an 8-bit accumulator 16 macrocells at
+66.7 MHz for 19 at 55.6) and wrong on the chip: 8 of 41 checks right. The chip has Q on that
+XOR input (F2.8 row 6a); both simulators had it wrong, and so had the fitter since 2026-11-24
+(F4.6b). The second design, T flip-flops with the carry in both polarities over `p` and `n`
+(2(j + 1) products for the bit j of a group), was correct and no better than F9.14 (a 16-bit
+accumulator 45 macrocells at 25.6 MHz for 48 at 38.5). The third is the one above.
+
+**Tried and left out.** (a) A group carry flat over 12 bits, as in F9.14: 13 products that
+read 12 foldbacks, a 16-bit accumulator 48 macrocells where `FOLD8` has 39. (b) Foldback
+hosts on macrocells whose PT1 product reads a foldback, or that have a cascade helper
+(`fit::fold_movable`): no run different once the placement kept the foldbacks within the
+hosts.

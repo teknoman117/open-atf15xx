@@ -139,12 +139,16 @@ impl<'m> Sim<'m> {
             let mut x = vec![false; n];
             for (i, mc) in m.mcs.iter().enumerate() {
                 // XOR (F2.8 row 6, silicon 2026-11-24): P = PT2 if Pt2Mux else 1; CasMux swaps
-                // the inputs: A = CasMux ? P : sum, B = Invert & (CasMux ? 1 : P)
+                // the inputs: A = CasMux ? P : sum, B = Invert & (CasMux ? 1 : P).
+                // T flip-flop (row 6a, silicon 2026-12-02): Q takes the B input, so PT2 is not
+                // there: x = A ⊕ Invert (and D = x ⊕ Q, see d_of)
                 let p = if mc.xor_pt2 { self.pt(mc, 1) } else { true };
                 x[i] = if mc.const_one {
                     true
                 } else if mc.a_is_one {
                     p ^ mc.invert
+                } else if mc.storage == Storage::TFlipFlop {
+                    sums[i] ^ mc.invert
                 } else {
                     sums[i] ^ (mc.invert && p)
                 };

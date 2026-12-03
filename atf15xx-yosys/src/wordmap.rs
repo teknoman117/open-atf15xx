@@ -8,7 +8,8 @@
 //!   compare with constants are single products;
 //! * `x + 1` carries are products of the lower bits (no ripple chain: toggle recovery and carry
 //!   chains, F9.8, take it from there); general adders ripple with majority carries, or, as a
-//!   second form the fitter ranks, by carry lookahead over propagate nodes (F9.14);
+//!   second form the fitter ranks, by carry lookahead over propagate nodes (F9.14), and where
+//!   the sum goes straight into registers or pins a third, over foldback propagate terms (F9.15);
 //! * variable shifts / `$shiftx` (`in[s]`) and `$pmux` become one product per case.
 //!
 //! The result is the fine-cell form the importer already reads (`$sop`, flip-flops, `$_TBUF_`),
@@ -119,6 +120,11 @@ impl Ctx {
     /// Emit `f` (a sum of products) as a `$sop` cell; constants and single positive literals
     /// need no cell.
     fn emit(&mut self, f: Vec<Prod>) -> Lb {
+        self.emit_marked(f, None)
+    }
+
+    /// [`Ctx::emit`], the cell (if one is made) carrying the attribute `mark`.
+    fn emit_marked(&mut self, f: Vec<Prod>, mark: Option<&str>) -> Lb {
         let mut prods: Vec<Prod> = vec![];
         'p: for p in f {
             let mut q: Prod = vec![];
@@ -182,7 +188,7 @@ impl Ctx {
                     ("DEPTH".to_string(), Const::Int(prods.len() as i64)),
                     ("TABLE".to_string(), Const::Str(tstr)),
                 ]),
-                attributes: BTreeMap::new(),
+                attributes: mark.map(|k| (k.to_string(), Const::Int(1))).into_iter().collect(),
                 port_directions: Some(BTreeMap::from([("A".to_string(), "input".to_string()), ("Y".to_string(), "output".to_string())])),
                 connections: BTreeMap::from([("A".to_string(), a), ("Y".to_string(), vec![Bit::Net(y)])]),
             },
@@ -309,14 +315,27 @@ pub struct ChunkForm {
     /// adders by carry lookahead ([`add_lookahead`], spec F9.14) instead of a ripple of majority
     /// carries
     pub lookahead: bool,
+    /// adders by carry lookahead over propagate terms hinted as foldbacks ([`add_fold`], spec
+    /// F9.15): the lower bits a group carry is flat over, 0 = not this form
+    pub fold: usize,
 }
 
 /// XOR nodes per bit, 4-bit pieces (the default).
-pub const CHUNK_XOR4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: false };
+pub const CHUNK_XOR4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: false, fold: 0 };
 /// Flat 3-bit pieces.
-pub const CHUNK_FLAT3: ChunkForm = ChunkForm { xor_nodes: false, bits: 3, lookahead: false };
+pub const CHUNK_FLAT3: ChunkForm = ChunkForm { xor_nodes: false, bits: 3, lookahead: false, fold: 0 };
 /// As [`CHUNK_XOR4`], adders by carry lookahead.
-pub const LOOKAHEAD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true };
+pub const LOOKAHEAD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 0 };
+/// As [`LOOKAHEAD4`] over foldback propagate terms, the group carries a ripple (one macrocell
+/// each: the dense form).
+pub const FOLD4: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 4 };
+/// As [`FOLD4`], a group carry flat over the two groups below it (half the carry levels).
+pub const FOLD8: ChunkForm = ChunkForm { xor_nodes: true, bits: CHUNK, lookahead: true, fold: 8 };
+
+/// Cell attribute: the fitter may build this node as a foldback (`Design::fold_hints`).
+pub const ATTR_FOLD: &str = "atf15xx_fold";
+/// Cell attribute: the netlist passes keep this node (the fitter absorbs it, spec F4.6b).
+pub const ATTR_KEEP: &str = "atf15xx_keep";
 
 /// `a == b` over a chunk as a flat cover of its bits: Π (a_i·b_i + !a_i·!b_i), expanded.
 fn eq_flat(a: &[Lb], b: &[Lb]) -> Vec<Prod> {
@@ -496,6 +515,9 @@ fn add(ctx: &mut Ctx, a: &[Lb], b: &[Lb], cin: Lb) -> Vec<Lb> {
             return out;
         }
     }
+    if ctx.form.fold > 0 && n > 2 {
+        return add_fold(ctx, a, b, cin);
+    }
     if ctx.form.lookahead && n > 2 {
         return add_lookahead(ctx, a, b, cin);
     }
@@ -582,6 +604,73 @@ fn add_lookahead(ctx: &mut Ctx, a: &[Lb], b: &[Lb], cin: Lb) -> Vec<Lb> {
                 prods.push(p);
             }
             out.push(ctx.emit(prods));
+        }
+    }
+    out
+}
+
+/// `a + b + cin` by carry lookahead over foldback propagate terms (spec F9.15; LSB first). Two
+/// nodes per bit whose complement is one product, so that the fitter can build them as
+/// foldbacks (no macrocell, tSEXP instead of a logic level), marked [`ATTR_FOLD`]:
+///
+/// * `p_i = a_i + b_i` (the foldback of `!a_i·!b_i`), the carry's propagate:
+///   `c_i = Σ_m a_m·b_m·p_(m+1)…p_(i-1) + p_s…p_(i-1)·c_s`, positive literals only;
+/// * `n_i = !a_i + !b_i` (the foldback of `a_i·b_i`): `a_i ⊕ b_i = p_i·n_i`, one product.
+///
+/// Groups of [`LOOKAHEAD_GROUP`] bits as in [`add_lookahead`], the carry into a group a node
+/// flat over the `ChunkForm::fold` bits below it (every bit it reads is a foldback its block
+/// has to host: 4 and 8 are offered, see [`FOLD4`]). Within a group the carry into each bit is a node of at
+/// most four products, marked [`ATTR_KEEP`], and the sum bit is `(p_i·n_i) ⊕ c_i` written as
+/// `p_i·n_i·!c_i + !p_i·c_i + !n_i·c_i`: the fitter's XOR operand absorption (spec F4.6b) takes
+/// the carry node into the sum bit's macrocell, `p_i·n_i` on the XOR's product term. So a sum
+/// bit is one macrocell with no node in front of it but its group's carry, and needs neither
+/// the carry's complement nor an XOR node, where [`add_lookahead`] has an XOR node per bit.
+/// (A registered sum stays a D flip-flop: a T flip-flop's XOR has no product term, spec F2.8
+/// row 6a.) Without foldbacks (the strategies that do not make them) the hinted nodes are
+/// macrocells, and the form loses to the others.
+fn add_fold(ctx: &mut Ctx, a: &[Lb], b: &[Lb], cin: Lb) -> Vec<Lb> {
+    let n = a.len();
+    let span = ctx.form.fold;
+    let first = |i: usize| i % LOOKAHEAD_GROUP == 0;
+    // n_i for the bits with a carry node; p_i for those and for every bit a carry reads
+    let p: Vec<Option<Lb>> = (0..n)
+        .map(|i| (!first(i) || i + 1 < n).then(|| ctx.emit_marked(vec![vec![(a[i], true)], vec![(b[i], true)]], Some(ATTR_FOLD))))
+        .collect();
+    let nn: Vec<Option<Lb>> =
+        (0..n).map(|i| (!first(i)).then(|| ctx.emit_marked(vec![vec![(a[i], false)], vec![(b[i], false)]], Some(ATTR_FOLD)))).collect();
+    // the carry into bit `to`, flat over the bits from `from`, given the carry `c` into `from`
+    let carry = |from: usize, to: usize, c: Lb| -> Vec<Prod> {
+        let chain = |lo: usize| (lo..to).map(|l| (p[l].expect("propagate"), true));
+        let mut prods: Vec<Prod> = vec![];
+        for m in from..to {
+            let mut q: Prod = vec![(a[m], true), (b[m], true)];
+            q.extend(chain(m + 1));
+            prods.push(q);
+        }
+        let mut q: Prod = chain(from).collect();
+        q.push((c, true));
+        prods.push(q);
+        prods
+    };
+    let mut out = vec![];
+    let mut group_carry: BTreeMap<usize, Lb> = BTreeMap::from([(0, cin)]);
+    for s in (0..n).step_by(LOOKAHEAD_GROUP) {
+        let c_in = if s == 0 {
+            cin
+        } else {
+            let base = if s <= span { 0 } else { (s - 1) / span * span };
+            let c = ctx.emit_marked(carry(base, s, group_carry[&base]), Some(ATTR_KEEP));
+            group_carry.insert(s, c);
+            c
+        };
+        for i in s..(s + LOOKAHEAD_GROUP).min(n) {
+            if i == s {
+                out.push(ctx.xor_small(&[a[i], b[i], c_in]));
+                continue;
+            }
+            let c = ctx.emit_marked(carry(s, i, c_in), Some(ATTR_KEEP));
+            let (pi, ni) = (p[i].expect("propagate"), nn[i].expect("dual"));
+            out.push(ctx.emit(vec![vec![(pi, true), (ni, true), (c, false)], vec![(pi, false), (c, true)], vec![(ni, false), (c, true)]]));
         }
     }
     out
@@ -877,6 +966,46 @@ pub fn has_adder(netlist: &Netlist) -> bool {
     netlist.modules.values().any(|m| m.cells.values().any(|c| matches!(c.ty.as_str(), "$add" | "$sub" | "$neg") && param(c, "Y_WIDTH") > 2))
 }
 
+/// Does the netlist have an adder or subtractor of more than two bits whose result goes
+/// straight into registers or to output ports (most of its bits), at most through the
+/// multiplexer of a synchronous reset (its other input constant)? Those are the adders the
+/// forms over foldbacks ([`FOLD4`], [`FOLD8`], spec F9.15) are offered for: a sum bit that
+/// feeds other logic (the result multiplexer of an ALU, an up/down counter) is inlined into
+/// it, and the form came out a third larger than the others while its two candidates took
+/// fit time from them (an 8-bit ALU 60 macrocells for 59, bound to pins 65 for 62).
+pub fn has_direct_adder(netlist: &Netlist) -> bool {
+    netlist.modules.values().any(|m| {
+        let mut sinks: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
+        for c in m.cells.values().filter(|c| c.connections.contains_key("D") && c.connections.contains_key("Q")) {
+            sinks.extend(c.port("D").iter().filter_map(|b| if let Bit::Net(n) = b { Some(*n) } else { None }));
+        }
+        for p in m.ports.iter().flat_map(|p| p.values()).filter(|p| p.direction == "output") {
+            sinks.extend(p.bits.iter().filter_map(|b| if let Bit::Net(n) = b { Some(*n) } else { None }));
+        }
+        // through a multiplexer between a constant and the sum (a synchronous reset or preset)
+        for _ in 0..2 {
+            for c in m.cells.values().filter(|c| matches!(c.ty.as_str(), "$mux" | "$_MUX_")) {
+                let (a, b, y) = (c.port("A"), c.port("B"), c.port("Y"));
+                for i in 0..y.len().min(a.len()).min(b.len()) {
+                    if !matches!(y[i], Bit::Net(n) if sinks.contains(&n)) {
+                        continue;
+                    }
+                    match (&a[i], &b[i]) {
+                        (Bit::Net(n), Bit::Const(_)) | (Bit::Const(_), Bit::Net(n)) => {
+                            sinks.insert(*n);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        m.cells.values().filter(|c| matches!(c.ty.as_str(), "$add" | "$sub") && param(c, "Y_WIDTH") > 2).any(|c| {
+            let y = c.port("Y");
+            2 * y.iter().filter(|b| matches!(b, Bit::Net(n) if sinks.contains(n))).count() > y.len()
+        })
+    })
+}
+
 /// Lower every module of a netlist, wide compares and adders in the given form.
 pub fn lower(netlist: &mut Netlist, form: ChunkForm) -> Result<usize, String> {
     let mut n = 0;
@@ -949,5 +1078,93 @@ mod tests {
         }
         // one propagate node per bit, a group carry for the groups at 4, 8 and 12, and no ripple
         assert!(ctx.out.len() <= N + 3 + N, "{} cells", ctx.out.len());
+    }
+
+    /// The forms over foldbacks are offered where a sum goes straight into registers or to
+    /// output ports, not where it feeds other logic.
+    #[test]
+    fn direct_adders_are_told_apart() {
+        let net = |sink: &str| -> Netlist {
+            serde_json::from_str(&format!(
+                r#"{{"modules": {{"top": {{"ports": {{"y": {{"direction": "output", "bits": [20, 21, 22, 23]}}}},
+                "cells": {{
+                  "add": {{"type": "$add", "parameters": {{"Y_WIDTH": 4}}, "connections": {{"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "Y": [10, 11, 12, 13]}}}},
+                  {sink}
+                }}, "netnames": {{}}}}}}}}"#
+            ))
+            .unwrap()
+        };
+        let ff = r#""ff": {"type": "$dff", "connections": {"CLK": [30], "D": [10, 11, 12, 13], "Q": [20, 21, 22, 23]}}"#;
+        let mux = r#""mux": {"type": "$mux", "connections": {"A": [10, 11, 12, 13], "B": [2, 3, 4, 5], "S": [31], "Y": [20, 21, 22, 23]}}"#;
+        assert!(has_adder(&net(ff)) && has_direct_adder(&net(ff)));
+        assert!(has_adder(&net(mux)) && !has_direct_adder(&net(mux)));
+        // through a synchronous reset's multiplexer it still is direct
+        let rst = r#""mux": {"type": "$mux", "connections": {"A": [10, 11, 12, 13], "B": ["0", "0", "0", "0"], "S": [31], "Y": [40, 41, 42, 43]}},
+                  "ff": {"type": "$dff", "connections": {"CLK": [30], "D": [40, 41, 42, 43], "Q": [20, 21, 22, 23]}}"#;
+        assert!(has_direct_adder(&net(rst)));
+        let mut out = net(mux);
+        out.modules.get_mut("top").unwrap().ports.as_mut().unwrap().get_mut("y").unwrap().bits =
+            vec![Bit::Net(10), Bit::Net(11), Bit::Net(12), Bit::Net(13)];
+        assert!(has_direct_adder(&out));
+    }
+
+    /// The lookahead adder over foldback propagate terms against integer addition: 14 bits
+    /// (four groups, two spans of the carry chain) with carry in, 4000 random operand pairs and
+    /// the corners; its hinted nodes are the foldbacks they are meant to be (two literals OR-ed:
+    /// the complement is one product), its carries are marked to be kept, and a sum bit is the
+    /// three products the fitter's XOR operand absorption takes.
+    #[test]
+    fn fold_adder_adds() {
+        const N: usize = 14;
+        let mut ctx = Ctx {
+            next: 1000,
+            n: 0,
+            alias: BTreeMap::new(),
+            out: BTreeMap::new(),
+            xors: BTreeMap::new(),
+            chunk_eq: BTreeMap::new(),
+            form: FOLD8,
+        };
+        let a: Vec<Lb> = (0..N as u64).map(Lb::Net).collect();
+        let b: Vec<Lb> = (0..N as u64).map(|i| Lb::Net(100 + i)).collect();
+        let sum = add(&mut ctx, &a, &b, Lb::Net(200));
+        assert_eq!(sum.len(), N);
+        let mask = (1u64 << N) - 1;
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut cases: Vec<(u64, u64, bool)> =
+            vec![(0, 0, false), (mask, 0, true), (mask, mask, true), (0x1555, 0x2aaa, true), (mask, 1, false)];
+        for _ in 0..4000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            cases.push((seed & mask, (seed >> 20) & mask, seed >> 60 & 1 == 1));
+        }
+        for (x, y, c) in cases {
+            let mut inputs: BTreeMap<u64, bool> = BTreeMap::from([(200, c)]);
+            for i in 0..N as u64 {
+                inputs.insert(i, x >> i & 1 == 1);
+                inputs.insert(100 + i, y >> i & 1 == 1);
+            }
+            let want = (x + y + u64::from(c)) & mask;
+            let got = (0..N).fold(0u64, |acc, i| acc | u64::from(eval(&ctx, sum[i], &inputs)) << i);
+            assert_eq!(got, want, "{x:#x} + {y:#x} + {c}");
+        }
+        let marked = |k: &str| ctx.out.values().filter(|c| c.attributes.contains_key(k)).collect::<Vec<_>>();
+        let groups = N.div_ceil(LOOKAHEAD_GROUP);
+        // p for every bit, n for the bits behind their group's first
+        assert_eq!(marked(ATTR_FOLD).len(), N + (N - groups));
+        for c in marked(ATTR_FOLD) {
+            assert_eq!((&c.parameters["WIDTH"], &c.parameters["DEPTH"]), (&Const::Int(2), &Const::Int(2)));
+        }
+        // a carry node for every bit behind its group's first, and the group carries
+        assert_eq!(marked(ATTR_KEEP).len(), (N - groups) + (groups - 1));
+        // a sum bit: the three-input XOR at a group's first bit, else three products
+        let sums: Vec<i64> = ctx
+            .out
+            .values()
+            .filter(|c| c.attributes.is_empty())
+            .map(|c| if let Const::Int(d) = c.parameters["DEPTH"] { d } else { panic!() })
+            .collect();
+        assert_eq!((sums.iter().filter(|&&d| d == 3).count(), sums.iter().filter(|&&d| d == 4).count()), (N - groups, groups));
     }
 }

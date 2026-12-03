@@ -2,6 +2,14 @@
 
 ## Status
 
+**2026-12-02 (adders over foldbacks)** — A third word-level form for adders (spec F9.15,
+forms `FOLD4` and `FOLD8`): the propagate terms as foldbacks, a sum bit one macrocell with
+`fold·fold` on the XOR term and the carry in the sum. 162 RTL runs against the same fitter
+without it: density 9 better, 6 traded, none worse; area 3, 6, 0; speed 3, 0, 0. The first
+design (T flip-flops with the addend on the XOR term) was proven and wrong on the chip: a
+model error that had been in the fitter since 2026-11-24 (logs 02, 06); the accumulator
+figures of the entry below are affected. Journal 2026-12-02.
+
 **2026-12-02 (arithmetic)** — Adders by carry lookahead as a second word-level form (spec
 F9.14): three levels at any width up to 16 bits instead of one per bit, no fitter change.
 161 RTL runs: fmax (geometric mean) 67.0 → 71.0 MHz under area, 68.3 → 71.9 under speed;
@@ -213,6 +221,50 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-02** (branch `fitter-next`; the user: do the foldback form for accumulators) —
+  **Adders over foldback propagate terms, at the third attempt** (spec F9.15, F10.2).
+  * *First form: the plan's.* Sum bit a T flip-flop, `T = b ⊕ c`, `b` on the XOR's product
+    term, the carry flat over propagate foldbacks `a + b`. Built with hints from the front
+    end (`atf15xx_fold`, `atf15xx_keep` on the `$sop` cells; `Design::fold_hints`) and the
+    fitter's XOR operand absorption (log 02). `acc8` 19 → 16 macrocells and 55.6 → 66.7 MHz,
+    `acc16` 46 → 44, all PROVEN. Before committing a new fuse combination: a bench design.
+    It added wrongly (8 of 41 checks). A T flip-flop has no product term on its XOR (log 06);
+    the lookahead adders' accumulator results of the entry below rested on the same error
+    (3 result bits per accumulator were such cells).
+  * *Second form: T flip-flops, honestly.* `T = b·!c + !b·c` needs the carry in both
+    polarities; both flat over two foldbacks per bit, `p = a + b` and its dual `n = !a + !b`
+    (`!c` is the same sum with kill for generate and `n` for `p`). 2(j + 1) products for the
+    bit j of a span. Correct, and no better than the lookahead: `acc16` 45 macrocells at
+    25.6 MHz against 48 at 38.5; spans of 3, 4, 5 and 8 bits and carries skipping one or two
+    spans tried, none wins both ways.
+  * *Third form: `a ⊕ b = p·n`.* With both foldbacks the exclusive propagate is one
+    product, so a D flip-flop (or a combinatorial cell) can have it on the XOR term and the
+    carry, positive literals only, in the sum: one macrocell per bit, no complement of the
+    carry, and not only for accumulators. `acc16` 35 macrocells at 25.6 MHz with the group
+    carries rippled (`FOLD4`), 39 at 32.3 with a group carry flat over two groups (`FOLD8`),
+    48 with one flat over three (left out).
+  * *What it needed in the fitter* (log 02): the absorption for a product on the XOR term,
+    and the placement keeping a block's foldbacks within its hosts; until then every strategy
+    with foldback signals failed on it.
+  * *Where it is offered.* For every adder at first: `alu8` then lost a macrocell under
+    density and `alu8_pinned` three (the forms are a third larger where the sum feeds a
+    result multiplexer, and their candidates took fit time). Now where the sum goes straight
+    into registers or pins, at most through a synchronous reset
+    (`wordmap::has_direct_adder`): `acc*`, `add*`, `nco12`, `pwm3` of the tests.
+  * *Measured* (162 runs, dev image, against the corrected fitter without the forms): area
+    3 better (`acc8` 19 → 17 macrocells on both parts, `add16` on the ATF1504AS 62 at 25.6 MHz
+    → 57 at 32.3), 6 traded, 0 worse; density 9 better (`acc16` 41 → 35 and 38, `add12`
+    42 at 21.3 → 40 at 43.5, `add16` 59 → 52, `add20` 74 → 70), 6 traded, 0 worse; speed 3
+    better, 0 worse. A form over foldbacks is kept in 9, 14 and 3 builds. Build times +13 %,
+    +10 %, +7 %. Tests `wordmap::tests::{fold_adder_adds, direct_adders_are_told_apart}`;
+    silicon 41/41 (log 06).
+  ```
+  ATF15XX_FORMS=fold4 target/release/atf15xx-tool build tests/rtl/acc16.v --top acc16 \
+      -d ATF1508AS-TQFP100 --map words --optimize density -o out/
+  python3 tools/sim/equiv.py out/acc16.jed --device P1508T100 --verilog tests/rtl/acc16.v \
+      --top acc16 --fit out/acc16.fit --budget 60
+  ```
 
 * **2026-12-02** (branch `fitter-next`; `docs/plan/density-speed.md` steps B and C; the user:
   lookahead as an implementation detail of the word mode) — **Adders by carry lookahead**

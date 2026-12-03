@@ -370,6 +370,32 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
         if wordmap::has_coarse(n) && wordmap::has_adder(n) {
             forms.push(Some(wordmap::LOOKAHEAD4));
         }
+        // and by carry lookahead over foldback propagate terms (spec F9.15), where a sum goes
+        // straight into registers or to pins
+        if wordmap::has_coarse(n) && wordmap::has_direct_adder(n) {
+            forms.push(Some(wordmap::FOLD4));
+            forms.push(Some(wordmap::FOLD8));
+        }
+        // test hook: only the forms named (ATF15XX_FORMS=ripple,lookahead,fold4,fold8)
+        if let Ok(only) = std::env::var("ATF15XX_FORMS") {
+            let name = |f: &wordmap::ChunkForm| {
+                if f.fold == 4 {
+                    "fold4"
+                } else if f.fold > 0 {
+                    "fold8"
+                } else if f.lookahead {
+                    "lookahead"
+                } else {
+                    "ripple"
+                }
+            };
+            let named: Vec<Option<wordmap::ChunkForm>> =
+                forms.iter().copied().filter(|f| f.as_ref().map_or(true, |f| only.split(',').any(|o| o == name(f)))).collect();
+            // (a netlist without any of the named forms keeps its own)
+            if !named.is_empty() {
+                forms = named;
+            }
+        }
         let nf = forms.len();
         jobs.extend(forms.into_iter().map(|f| (k, f, nf)));
     }
@@ -463,7 +489,12 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
             "word-level cells lowered with {} compare pieces of {} bits, adders by {} (of {} forms fitted)",
             if f.xor_nodes { "XOR-node" } else { "flat" },
             f.bits,
-            if f.lookahead { "carry lookahead" } else { "ripple" },
+            match (f.lookahead, f.fold) {
+                (_, 4) => "carry lookahead over foldback propagate terms (group carries rippled)",
+                (_, 1..) => "carry lookahead over foldback propagate terms",
+                (true, _) => "carry lookahead",
+                _ => "ripple",
+            },
             jobs[j].2
         ));
     }

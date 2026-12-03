@@ -132,7 +132,10 @@ pub fn emit(m: &Model, o: &EmitOptions) -> String {
             writeln!(v, "  assign x_{i} = 1'b1; // CasMux without PTs").unwrap();
         } else if mc.a_is_one {
             writeln!(v, "  assign x_{i} = {p} ^ {};", b(mc.invert)).unwrap();
-        } else if mc.invert {
+        } else if mc.storage == Storage::TFlipFlop && mc.invert {
+            // row 6a (silicon 2026-12-02): Q takes the XOR's B input, PT2 is not there
+            writeln!(v, "  assign x_{i} = sum_{i} ^ 1'b1;").unwrap();
+        } else if mc.invert && mc.storage != Storage::TFlipFlop {
             writeln!(v, "  assign x_{i} = sum_{i} ^ {p};").unwrap();
         } else {
             writeln!(v, "  assign x_{i} = sum_{i};").unwrap();

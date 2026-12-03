@@ -121,7 +121,9 @@ impl Planner<'_> {
             pl.sum.clear();
             pl.invert = false;
             pl.constant = None;
-        } else if let Some(x) = self.design.xor.get(&c.name).filter(|_| pl.constant.is_none() && !hosting) {
+        } else if let Some(x) =
+            self.design.xor.get(&c.name).filter(|_| pl.constant.is_none() && !hosting && c.storage != crate::netlist::Storage::Tff)
+        {
             // XOR mode: sum = g, PT2 = p, x = g ⊕ p; the Invert fuse is the XOR's B enable, so
             // the polarity comes from the cover (`!f = !g ⊕ p`)
             let g = if !c.active_low { &x.g } else { &x.gbar };

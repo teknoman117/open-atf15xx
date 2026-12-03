@@ -662,6 +662,17 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
             done.insert(b.clone());
             let mut cell = new_cell(&n);
             cell.data = ctx.sop(&b)?;
+            // the word-level lowering's marks (spec F9.15): a node to keep for the fitter, and
+            // one it may build as a foldback
+            if let Some(dc) = ctx.driver.get(&b).map(|(cn, _)| &cells[cn]) {
+                let marked = |k: &str| dc.attributes.contains_key(k);
+                if marked(crate::wordmap::ATTR_FOLD) {
+                    design.fold_hints.push(n.clone());
+                }
+                if marked(crate::wordmap::ATTR_FOLD) || marked(crate::wordmap::ATTR_KEEP) {
+                    cell.node = Some(0);
+                }
+            }
             design.cells.push(cell);
         }
     }
@@ -699,6 +710,44 @@ mod tests {
         assert_eq!(sanitize("q[3]"), "q3");
         assert_eq!(sanitize("\\a.b"), "a_b");
         assert_eq!(sanitize("3x"), "N3x");
+    }
+
+    /// The word-level lowering's marks reach the fitter's netlist (spec F9.15): a 6-bit adder
+    /// lowered over foldback propagate terms; the nodes marked `atf15xx_fold` are the foldback
+    /// hints and are kept, each the OR of two signals (its complement one product); the carries
+    /// marked `atf15xx_keep` are kept and not hinted.
+    #[test]
+    fn foldback_hints_are_imported() {
+        let bits = |from: u64| (from..from + 6).collect::<Vec<u64>>();
+        let mut n: Netlist = serde_json::from_value(serde_json::json!({ "modules": { "top": {
+            "attributes": { "top": "00000000000000000000000000000001" },
+            "ports": {
+                "a": { "direction": "input", "bits": bits(2) },
+                "b": { "direction": "input", "bits": bits(8) },
+                "y": { "direction": "output", "bits": bits(14) }
+            },
+            "cells": { "add": {
+                "type": "$add",
+                "parameters": { "A_WIDTH": 6, "B_WIDTH": 6, "Y_WIDTH": 6, "A_SIGNED": 0, "B_SIGNED": 0 },
+                "port_directions": { "A": "input", "B": "input", "Y": "output" },
+                "connections": { "A": bits(2), "B": bits(8), "Y": bits(14) }
+            } },
+            "netnames": {}
+        } } }))
+        .unwrap();
+        assert!(crate::wordmap::has_direct_adder(&n));
+        crate::wordmap::lower(&mut n, crate::wordmap::FOLD4).unwrap();
+        let d = import_netlist(&n, None).unwrap().design;
+        // p for every bit that is read (bit 0's is not: there is no carry in), n for the bits
+        // behind their group's first
+        assert_eq!(d.fold_hints.len(), 5 + 4);
+        for h in &d.fold_hints {
+            let c = d.cell(h).unwrap();
+            assert_eq!((c.node, c.data.0.len(), c.data.complement().0.len()), (Some(0), 2, 1), "{h}");
+        }
+        // the carries: one into the second group and one per bit behind a group's first
+        let kept = d.cells.iter().filter(|c| c.node == Some(0) && !d.fold_hints.contains(&c.name)).count();
+        assert_eq!(kept, 1 + 4);
     }
 
     /// A `$lut` (`abc -lut K`) becomes one product per true row of its table, input 0 the

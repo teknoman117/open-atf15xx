@@ -1160,3 +1160,64 @@ than the ripple and at 55.6 MHz instead of 29.4. The limit had been the forty in
 block all along. Trying the same rewrite on the compares made them worse, and trying the
 partitioner ahead of the greedy placement made eight designs worse and none better; both went
 into the log and out of the code.
+
+## Chapter 34: Proven, and wrong (2026-12-02)
+
+The request was one line: do the foldback form for accumulators. The plan had it sketched for
+a week. A register that adds into itself is a T flip-flop per bit, toggling when `b ⊕ carry`;
+put `b` on the macrocell's XOR, the carry's products in the sum, the propagate terms `a + b`
+in foldbacks, and a bit costs one macrocell with nothing in front of it. Three pieces went in:
+a pass that pulls an XOR operand into the cell that reads it, hints from the front end saying
+which nodes should become foldbacks, and the form itself. An 8-bit accumulator went from 19
+macrocells at 55.6 MHz to 16 at 66.7. Every fit was proven equivalent to its Verilog.
+
+A T flip-flop with a product term on its XOR was a fuse combination no bench design had, so
+before committing there was one more step: an 8-bit accumulator with its addend made of two
+pins, every register read back over boundary scan. On the chip it got 8 of 41 checks right.
+
+Sixty single steps showed the same two bits wrong every time, both of them T flip-flops with
+the XOR term in use. For one of them every term was visible, and its next state did not
+depend on that term at all: it toggled as if the term were 1. A second design, one T
+flip-flop with two product terms, patched through all eight settings of the three fuses
+around the XOR, gave the rule in a few minutes: the XOR has two inputs, and in a T flip-flop
+the register's own output has the second one. There is nowhere for a product term to go. The
+fuse is called `xor_b_mux` in prjbureau, its two values `VCC_pt12` and `ff_qn`, and its
+documentation says in so many words that it chooses whether the XOR's second input is driven
+by the storage element. The fitter's rule for
+lender cells, written three days earlier, says in a parenthesis "not a T flip-flop, whose XOR
+input reads Q".
+
+So the new form was wrong. The worse news was a grep away: the general XOR split, in the
+fitter since 2026-11-24, had never asked whether its cell was a T flip-flop. In the day's
+test runs, 35 macrocells in 15 of 161 builds were such cells: the accumulators, a FIFO
+controller, a quadrature counter. All proven, because the simulator that the proofs compare
+against had the same reading of the fuse. None on the bench, because none of the bench
+designs happened to have one. The lookahead adders of the chapter before had part of their
+accumulator numbers from it.
+
+The correction was small: a line in each simulator, three guards in the fitter, two tests
+that fail on the old code, the experiment added to the periodic silicon check. With it the
+old accumulator image fails its proof, as it fails on the chip. Five runs per goal got a
+little larger or slower, which is to say honest.
+
+The form took three attempts. A T flip-flop without the XOR term needs the carry in both
+polarities, which works with a second foldback per bit, `!a + !b`, the dual of the propagate;
+it was correct and no better than what was there. The third attempt came from looking at the
+two foldbacks side by side: `(a + b)·(!a + !b)` is `a ⊕ b`, one product. A D flip-flop can
+have that on its XOR term and the plain carry in its sum: one macrocell per bit after all,
+and for any adder, not only accumulators. It then failed to fit, in every strategy, and the
+trace showed why: the placement fills blocks in order without asking what the cells read, so
+block A held bits of all four groups of a 16-bit adder and wanted thirteen foldbacks on nine
+hosts. A count per block fixed that. The 16-bit accumulator: 35 macrocells where the
+corrected fitter had 41 under density. On the chip: 41 of 41.
+
+Two smaller lessons on the way. A pass that turned out to change nothing on four designs was
+removed, and the next full run had a 24-bit accumulator that no longer fitted its part at
+all; it went back in. And offering the new form for every adder cost an ALU a macrocell,
+not because the form was chosen but because two more candidates shared its fit time; it is
+now offered where a sum goes straight into registers or pins.
+
+For the blog: "proven" had been printed on every one of those builds, and it was true. The
+proof says the fuses compute the Verilog under the model. The model was a table with a
+column saying how each row is known, and this row said "oracle, by simulation". The one
+instrument that does not share the model's assumptions is the chip.

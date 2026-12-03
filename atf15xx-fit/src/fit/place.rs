@@ -327,6 +327,8 @@ impl<'a> PlaceState<'a> {
                         && !self.reserved_mcs.contains(&m)
                         && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
                 };
+                // a block takes the output only while its foldbacks still find hosts (rule 9a)
+                let folds = BlockFolds::new(design, &self.demand, c);
                 // block order: the vendor's lowest block first, or (spread_outputs) the block
                 // whose distinct UIM inputs stay fewest with this output added
                 let blocks: Vec<u16> = if self.opts.spread_outputs {
@@ -348,7 +350,20 @@ impl<'a> PlaceState<'a> {
                         .collect::<BTreeSet<_>>()
                         .into_iter()
                         .map(|(std::cmp::Reverse(m), p)| (m, p))
-                        .find(|&(m, p)| free(m, p))
+                        .find(|&(m, p)| free(m, p) && folds.ok(&self.place_of, b))
+                });
+                // (no block has the room: as before, and the hosting decides)
+                let slot = slot.or_else(|| {
+                    blocks.iter().find_map(|&b| {
+                        self.dev
+                            .io_pins()
+                            .filter(|&(_, m)| (m - 1) / 16 == b)
+                            .map(|(p, m)| (std::cmp::Reverse(m), p))
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .map(|(std::cmp::Reverse(m), p)| (m, p))
+                            .find(|&(m, p)| free(m, p))
+                    })
                 });
                 // no free pin left: a one-product output can still take the pin of a cascade
                 // helper's macrocell (a lender cell, spec F4.3)
@@ -654,6 +669,7 @@ impl<'a> PlaceState<'a> {
             let d = self.demand[design.cell_index(&c.name).unwrap()];
             let occ = occupied_mcs(&self.place_of);
             let fan = BlockFanin::new(design, c);
+            let folds = BlockFolds::new(design, &self.demand, c);
             let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
             let pick = order.iter().copied().find(|&m| {
                 dev.mc_pin(m).map_or(true, |p| self.reserved_pins.contains(&p))
@@ -661,6 +677,7 @@ impl<'a> PlaceState<'a> {
                     && !self.reserved_mcs.contains(&m)
                     && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
                     && fan.count(&self.place_of, (m - 1) / 16) <= self.fanin_limit
+                    && folds.ok(&self.place_of, (m - 1) / 16)
                     && !avoided[((m - 1) / 16) as usize]
                     && self.in_assigned(&c.name, m)
             });
@@ -1170,6 +1187,7 @@ impl<'a> PlaceState<'a> {
             let d = self.demand[design.cell_index(&c.name).unwrap()];
             let occ = occupied_mcs(&self.place_of);
             let fan = BlockFanin::new(design, c);
+            let folds = BlockFolds::new(design, &self.demand, c);
             let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
             let ok = |m: u16| {
                 !avoided[((m - 1) / 16) as usize]
@@ -1177,6 +1195,7 @@ impl<'a> PlaceState<'a> {
                     && !self.reserved_mcs.contains(&m)
                     && helpers_free(m, d, &occ, &self.reserved_mcs, &self.share)
                     && fan.count(&self.place_of, (m - 1) / 16) <= self.fanin_limit
+                    && folds.ok(&self.place_of, (m - 1) / 16)
             };
             let pad_used = |m: u16| self.uses[m as usize].pad_used;
             let pick = order
@@ -1475,6 +1494,61 @@ impl<'a> BlockFanin<'a> {
     pub(super) fn count(&self, place_of: &BTreeMap<String, Place>, b: u16) -> usize {
         let mut c = self.counts.borrow_mut();
         *c[b as usize].get_or_insert_with(|| fanin_count(self.design, place_of, b, self.cell))
+    }
+}
+
+/// Whether a block still has hosts for its foldbacks with one more cell (spec F4.6a rule 9a,
+/// 2026-12-02), computed once per block like [`BlockFanin`]. Every foldback a block's cells
+/// read (also through other foldbacks) needs the PT1 of a macrocell of that block; a cascade
+/// helper and a macrocell whose own five product terms are in the sum have none to give. So a
+/// block of 16 macrocells takes a cell while `foldbacks + helpers + full cells <= 16`. Without
+/// it the placement filled a block with cells of several foldback groups and the hosting
+/// failed (a 16-bit accumulator's four spans, 7 foldbacks each: 13 wanted in block A).
+/// Designs without netlist foldbacks are not affected.
+pub(super) struct BlockFolds<'a> {
+    design: &'a Design,
+    demand: &'a [usize],
+    cell: &'a Cell,
+    ok: std::cell::RefCell<Vec<Option<bool>>>,
+}
+
+impl<'a> BlockFolds<'a> {
+    pub(super) fn new(design: &'a Design, demand: &'a [usize], cell: &'a Cell) -> Self {
+        BlockFolds { design, demand, cell, ok: std::cell::RefCell::new(vec![None; 8]) }
+    }
+    pub(super) fn ok(&self, place_of: &BTreeMap<String, Place>, b: u16) -> bool {
+        if self.design.folds.is_empty() {
+            return true;
+        }
+        let mut ok = self.ok.borrow_mut();
+        *ok[b as usize].get_or_insert_with(|| {
+            let mut folds: BTreeSet<&str> = BTreeSet::new();
+            let mut no_host = 0;
+            for (i, o) in self.design.cells.iter().enumerate() {
+                let here = std::ptr::eq(o, self.cell)
+                    || matches!(place_of.get(&o.name), Some(Place::Pin { mc, .. } | Place::Node { mc }) if (mc - 1) / 16 == b);
+                if !here {
+                    continue;
+                }
+                let mut todo: Vec<&str> = vec![];
+                let fs = [Some(&o.data), o.clk.as_ref(), o.ce.as_ref(), o.ar.as_ref(), o.ap.as_ref(), o.oe.as_ref()];
+                for (s, _) in fs.into_iter().flatten().flat_map(|f| f.0.iter().flatten()) {
+                    if let Signal::Fold(k) = s {
+                        todo.push(k);
+                    }
+                }
+                while let Some(k) = todo.pop() {
+                    if folds.insert(k) {
+                        if let Some(p) = self.design.folds.get(k) {
+                            todo.extend(p.iter().filter_map(|(s, _)| if let Signal::Fold(k) = s { Some(k.as_str()) } else { None }));
+                        }
+                    }
+                }
+                let h = helpers_for(self.demand[i]);
+                no_host += h + usize::from(self.demand[i] - PTS_PER_MC * h >= PTS_PER_MC);
+            }
+            folds.len() + no_host <= 16
+        })
     }
 }
 
