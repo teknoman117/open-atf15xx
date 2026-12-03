@@ -1362,3 +1362,42 @@ Removing the scan also removed its brakes, and two remedies the mapper's search 
 away on the routing-stress designs: 1461 strategy runs for one build when every failure
 asked for more. Capped, 530; the whole suite builds in under a minute, where the scan took
 more than two.
+
+## Chapter 36: Settling what was only believed (2026-12-03)
+
+With the mapper on `main` and 0.0.2 tagged, the work turned to the open issues, and most of
+them were not about building anything new. They were claims the project had been carrying at
+the wrong evidence level.
+
+**ATMISP reads our files.** Every JEDEC file the fitter writes had been assumed readable by
+the vendor's programming tool because the format rules said so. Eight fits, three families,
+three packages, through ATMISP under wine: sixteen of sixteen cases came back identical, the
+programming SVF byte for byte and ATMISP's own rewrite of the file fuse for fuse. A line in
+the spec moved from *inferred* to *oracle-verified*; nothing else changed, which is the point.
+
+**The vendor's bug, on the chip.** Since the second week the vendor fitter had been suspected
+of a bug: a register whose output has an enable is fed back through its pin, so while the
+output is off the logic reads whatever is on the wire. Our model said so, and our proofs failed
+the vendor's files for it, but the model was built partly from the same labels that called
+that multiplexer input "the pad". A two-bit counter settled it: count to some value with the
+outputs on, turn them off, let the Arduino drive the pins to something else, clock once, look.
+The vendor's image counted from the pins in all 32 rounds; ours counted from its registers in
+all 32. The counter now runs in every periodic check (45 of 45 the day it joined).
+
+**Two small tools of the trade.** The text form of a configuration got a one-line account of
+each macrocell ("D flip-flop (GCLK1), pin Q on, feedback x"), and writing it showed that the
+spec's own example was a flip-flop whose clock was tied high: the default of one field means
+"PT4 is the clock" and the example never set it. The example was wrong for months and
+round-tripped perfectly, because a round trip checks the format, not the meaning. The same
+form now accepts product terms by signal name; the reader routes them through the block's
+multiplexers by a bipartite matching, since routing them one at a time can leave a later
+literal with no multiplexer that a different first choice would have left free.
+
+**What did not help.** Three fitter ideas were measured and dropped. Output pins chosen by
+the signals they read (outputs that share inputs in one block) gave one run one macrocell, and
+stayed, cheaply. Offering the foldback adder forms through multiplexers changed nothing: the
+mapper already gets there from the plain forms. The XOR term on wide cuts made four runs better
+and six worse. And an assignment of the multiplexers that routes the most register feedbacks
+(a textbook weighted matching) changed eight fuse maps and no result: the run it was aimed at
+has its critical paths through pads whatever the assignment, and the vendor cannot fit that run
+at all. Each is now a paragraph in a log instead of a question.
