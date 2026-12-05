@@ -273,7 +273,9 @@ fn synth_and_fit(mut design: Pin<&mut Design>, a: &FitArgs) -> Result<String, St
             if k > 0 {
                 ffi::run_pass(design.as_mut(), "design -load atf15xx_rtl");
             }
-            for line in flow::synth_script(InitPolicy::Error, mode).lines() {
+            let pmux_z = std::path::Path::new(&a.out_dir).join(flow::PMUX_Z_FILE);
+            std::fs::write(&pmux_z, flow::PMUX_Z_MAP).map_err(|e| format!("{}: {e}", pmux_z.display()))?;
+            for line in flow::synth_script_with(InitPolicy::Error, mode, Some(&format!("\"{}\"", pmux_z.display()))).lines() {
                 let cmd = line.split('#').next().unwrap_or("").trim();
                 if !cmd.is_empty() {
                     ffi::run_pass(design.as_mut(), cmd);

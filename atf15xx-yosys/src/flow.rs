@@ -64,8 +64,65 @@ pub fn auto_modes(goal: Goal) -> Vec<MapMode> {
 }
 
 /// The synthesis script for an initial-value policy and a logic mapping.
+/// The techmap rule of the scripts' `#@PMUXZ@` line (a `$pmux` with a constant `'z` input as a
+/// chain of two-way multiplexers, spec F7.4.2a): Yosys reads it from a file.
+pub const PMUX_Z_MAP: &str = include_str!("../data/pmux_z.v");
+/// The file name the scripts expect it under when no path is given ([`synth_script`]).
+pub const PMUX_Z_FILE: &str = "atf15xx_pmux_z.v";
+
+/// The synthesis script, the rule for `'z` in `case` statements read from [`PMUX_Z_FILE`] in
+/// Yosys's working directory (`atf15xx-tool yosys-script`; write [`PMUX_Z_MAP`] there).
 pub fn synth_script(init: InitPolicy, map: MapMode) -> String {
+    synth_script_with(init, map, Some(PMUX_Z_FILE))
+}
+
+/// Does Verilog text have a `'z` in a literal (`1'bz`, `8'hzz`, `'z`, `4'b?1z0`)? Comments are
+/// left out; a string that looks like one counts (the rule is then run for nothing).
+pub fn has_z_literal(verilog: &str) -> bool {
+    let mut text = String::with_capacity(verilog.len());
+    let mut rest = verilog;
+    // comments out
+    while let Some(i) = rest.find('/') {
+        text.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail.starts_with("//") {
+            rest = tail.find('\n').map_or("", |j| &tail[j..]);
+        } else if tail.starts_with("/*") {
+            rest = tail[2..].find("*/").map_or("", |j| &tail[j + 4..]);
+        } else {
+            text.push('/');
+            rest = &tail[1..];
+        }
+    }
+    text.push_str(rest);
+    let b = text.as_bytes();
+    (0..b.len()).filter(|&i| b[i] == b'\'').any(|i| {
+        // the base letter (after an optional `s`), then digits up to the literal's end
+        let mut j = i + 1;
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j < b.len() && (b[j] == b's' || b[j] == b'S') {
+            j += 1;
+        }
+        if j < b.len() && matches!(b[j], b'b' | b'B' | b'o' | b'O' | b'd' | b'D' | b'h' | b'H') {
+            j += 1;
+        }
+        while j < b.len() && b[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        b[j..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_' || **c == b'?').any(|c| matches!(c, b'z' | b'Z' | b'?'))
+    })
+}
+
+/// [`synth_script`] with the path of the file that holds [`PMUX_Z_MAP`], or without the rule
+/// (`None`: `synth` runs the rule in its own step before the script, and only for designs
+/// with a `'z`; the rule's bookkeeping moves the numbers in Yosys's automatic names, on whose
+/// order a fit depends).
+pub fn synth_script_with(init: InitPolicy, map: MapMode, pmux_z: Option<&str>) -> String {
     let base = if map == MapMode::Words { SYNTH_SCRIPT_WORDS } else { SYNTH_SCRIPT };
+    let rule = pmux_z.map_or(String::new(), |p| format!("techmap -autoproc -map {p} t:$pmux"));
+    let base = base.replace("#@PMUXZ@", &rule);
     let s = match init {
         InitPolicy::Invert => base.replace(" 01 ", " 0 ").replace(" 01\n", " 0\n"),
         _ => base.to_string(),
@@ -219,7 +276,7 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
         _ => "",
     };
     let script = out.join(format!("synth_atf15xx{tag}.ys"));
-    std::fs::write(&script, synth_script(init, map)).map_err(|e| e.to_string())?;
+    std::fs::write(&script, synth_script_with(init, map, None)).map_err(|e| e.to_string())?;
     let json = out.join(format!("netlist{tag}.json"));
     let reads: Vec<String> = files.iter().map(|f| format!("read_verilog -sv {};", shell_word(f))).collect();
     let hier = match top {
@@ -233,19 +290,63 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
     let rtl = out.join(format!("rtl{tag}.il"));
     let readable = if rtlil_readable(yosys) { " -readable" } else { "" };
     let canon = format!("write_rtlil -sort{readable} {0}; design -reset; read_rtlil {0};", shell_word(&rtl));
-    let cmd =
-        format!("{} {hier} {canon} script {}; stat; write_json -compat-int {}", reads.join(" "), shell_word(&script), shell_word(&json));
-    let st = Command::new(yosys)
-        .current_dir(&base)
-        .args(["-q", "-l"])
-        .arg(out.join(format!("yosys{tag}.log")))
-        .arg("-p")
-        .arg(&cmd)
-        .status()
-        .map_err(|e| format!("cannot run {yosys}: {e} (install Yosys 0.33 to 0.71, or pass --yosys)"))?;
-    if !st.success() {
-        return Err(format!("yosys failed (see {})", out.join("yosys.log").display()));
+    let run = |cmd: &str, log: &str| -> Result<(), String> {
+        let st = Command::new(yosys)
+            .current_dir(&base)
+            .args(["-q", "-l"])
+            .arg(out.join(log))
+            .arg("-p")
+            .arg(cmd)
+            .status()
+            .map_err(|e| format!("cannot run {yosys}: {e} (install Yosys 0.33 to 0.71, or pass --yosys)"))?;
+        if st.success() {
+            Ok(())
+        } else {
+            Err(format!("yosys failed (see {})", out.join(log).display()))
+        }
+    };
+    // Tri-states (spec F7.4.2a). Where a source has a `'z`, the design is looked at right
+    // after elaboration: if some tri-state is not one buffer straight on a pin (several
+    // drivers, a `'z` behind a multiplexer or in a `case`, a tri-state net without a pin),
+    // the drivers are made regular there, before any optimisation or mapping can take a
+    // multiplexer of a tri-state value apart, and the script runs on that netlist. A design
+    // whose tri-states are regular already (or that has none) goes the one way it always did.
+    let mut regular: Option<PathBuf> = None;
+    if files_abs.iter().any(|f| std::fs::read_to_string(f).is_ok_and(|t| has_z_literal(&t))) {
+        let rule = out.join(PMUX_Z_FILE);
+        std::fs::write(&rule, PMUX_Z_MAP).map_err(|e| e.to_string())?;
+        let early = out.join(format!("tristate{tag}.json"));
+        let cmd = format!(
+            "{} {hier} {canon} tribuf; proc; techmap -autoproc -map {} t:$pmux; flatten; tribuf; opt_clean; write_json {}",
+            reads.join(" "),
+            shell_word(&rule),
+            shell_word(&early)
+        );
+        run(&cmd, &format!("yosys{tag}-tristate.log"))?;
+        // (written without -compat-int: a parameter that goes out as a number comes back 32
+        // bits wide, and a flip-flop's reset value of another width crashes later passes)
+        let text = std::fs::read_to_string(&early).map_err(|e| format!("{}: {e}", early.display()))?;
+        let mut n = crate::ynet::Netlist::from_json(&text)?;
+        // the top module alone: the others are flattened into it
+        let tops: Vec<String> = n.modules.iter().filter(|(_, m)| m.attributes.contains_key("top")).map(|(k, _)| k.clone()).collect();
+        if let [t] = &tops[..] {
+            n.modules.retain(|k, _| k == t);
+        }
+        let (pins, inside) = crate::tristate::normalize(&mut n).map_err(|e| format!("tri-states: {e}"))?;
+        if pins + inside > 0 {
+            std::fs::write(&early, n.to_json()).map_err(|e| e.to_string())?;
+            regular = Some(early);
+        }
     }
+    let cmd = match &regular {
+        Some(j) => {
+            format!("read_json {}; script {}; stat; write_json -compat-int {}", shell_word(j), shell_word(&script), shell_word(&json))
+        }
+        None => {
+            format!("{} {hier} {canon} script {}; stat; write_json -compat-int {}", reads.join(" "), shell_word(&script), shell_word(&json))
+        }
+    };
+    run(&cmd, &format!("yosys{tag}.log"))?;
     Ok(json)
 }
 
@@ -422,6 +523,25 @@ pub fn fit_netlists(netlists: &[(MapMode, crate::ynet::Netlist)], o: &FlowOption
     use crate::wordmap;
     use atf15xx_fit::search::{best, search_all, Candidate};
     use rayon::prelude::*;
+    // tri-state drivers have to be regular here (spec F7.4.2a): one buffer straight on each
+    // tri-state pin. `synth` makes them so right after elaboration; a netlist that comes
+    // another way (`fit-json`, the Yosys plugin) with another shape is refused, since
+    // synthesis may already have taken a multiplexer of a tri-state value apart (its enable
+    // would be lost without a trace)
+    for (mode, n) in netlists {
+        let shape = crate::tristate::normalize(&mut n.clone()).and_then(|(pins, inside)| {
+            if pins + inside > 0 {
+                Err("tri-states that are not one buffer on a pin each (several drivers, a 'z behind a multiplexer or in a case, \
+                     or a tri-state net without a pin) are made regular before synthesis: build from the Verilog with `atf15xx-tool build`"
+                    .to_string())
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = shape {
+            return Err(Unfitted { notes: vec![format!("mapping {mode:?}: tri-states: {e}")], errors: vec![format!("tri-states: {e}")] });
+        }
+    }
     // the candidates: (netlist, its form or none, its number of forms)
     let mut jobs: Vec<(usize, Option<wordmap::ChunkForm>, usize)> = vec![];
     for (k, (_, n)) in netlists.iter().enumerate() {

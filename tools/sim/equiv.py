@@ -52,6 +52,12 @@ def ports(vtext, module):
     return ins, outs
 
 
+def has_no_conflict(vtext):
+    """Does gold have the output `no_conflict` (vsplit: 0 while two tri-state drivers of a net
+    are on with different data, an X in the source)?"""
+    return re.search(r'\boutput\s+(?:wire\s+)?no_conflict\b', module_body(vtext, 'gold')) is not None
+
+
 def module_body(vtext, module):
     a = re.search(r'^module %s\b' % module, vtext, re.M).start()
     return vtext[a:vtext.index('endmodule', a)]
@@ -144,8 +150,12 @@ def miter(gold_v, gate_v, assume_v, reset, ignore, skip, single_change=False):
         m.append('  wire g_p%d_oe, g_p%d_out;' % (p, p))
     for p in to:
         m.append('  wire t_p%d_oe, t_p%d_out;' % (p, p))
+    nc = has_no_conflict(gold_v)
+    if nc:
+        m.append('  wire g_no_conflict;')
     m.append('  gold g (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in gi] +
-                                          ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go]))
+                                          ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go] +
+                                          (['.no_conflict(g_no_conflict)'] if nc else [])))
     m.append('  gate t (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(t_p%d_oe), .p%d_out(t_p%d_out)' % (p, p, p, p) for p in to]))
     terms = []
@@ -157,6 +167,10 @@ def miter(gold_v, gate_v, assume_v, reset, ignore, skip, single_change=False):
         terms.append('(%s ^ %s) | (%s ^ %s)' % (goe, toe, gout, tout))
     m.append('  wire mism = %s;' % (' | '.join(terms) if terms else "1'b0"))
     conds = [assume_v] if assume_v else []
+    if nc:
+        # a trace is followed only while no tri-state net has a driver conflict (the source's
+        # value is X there; what a register loads from it differs from then on)
+        conds.append('g_no_conflict')
     if single_change and pins_in:
         # at most one input pin changes per step (from step 1 on), like the simulation stimulus:
         # excludes races between a clock edge and the data it samples
@@ -285,6 +299,14 @@ def formal(work, init_free, timeout, depth, B=None, engines=('dprove', 'pdr', 'b
         # combinational networks
         if re.search(r'^UNSATISFIABLE', out, re.M) and miter_latches(work) == 0:
             return 'PROVEN', 'combinational miter unsatisfiable (ABC dprove, SAT)', None
+        # the same answer for a miter whose registers are only the harness's own (the step
+        # counter, the assumptions' history: a design without registers under an assumption):
+        # if ABC's sequential cleanup, which removes only registers that no output depends on,
+        # leaves none, the miter output is a function of this step's inputs alone
+        if re.search(r'^UNSATISFIABLE', out, re.M):
+            st = abc_run(work, 'read_aiger miter.aig; strash; scleanup; print_stats; dprove -T %d' % max(1, int(t)), t, 'dprove_comb.log')
+            if re.search(r'lat\s*=\s*0\b', st) and re.search(r'^UNSATISFIABLE', st, re.M):
+                return 'PROVEN', 'the miter output depends on no register and is unsatisfiable (ABC scleanup, dprove, SAT)', None
         f = failed(out, 'dprove')
         if f:
             return f
@@ -471,7 +493,8 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
     t += ['  wire g_p%d_oe, g_p%d_out;' % (p, p) for p in go]
     t += ['  wire t_p%d_oe, t_p%d_out;' % (p, p) for p in to]
     t.append('  gold g (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in gi] +
-                                          ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go]))
+                                          ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go] +
+                                          (['.no_conflict()'] if has_no_conflict(gold_v) else [])))
     t.append('  gate u (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(t_p%d_oe), .p%d_out(t_p%d_out)' % (p, p, p, p) for p in to]))
     t.append('  reg [%d:0] stim [0:%d];' % (len(spins) - 1, steps - 1))
@@ -644,6 +667,10 @@ def main():
     extra = sorted(set(to) - set(go) - set(a.ignore_pin))
     if extra:
         print('  note: the JED can drive pins the source does not: %s (compared as "never driven")' % extra)
+    if has_no_conflict(gold):
+        print('  note: the source has tri-state nets with several drivers. Two of them on at once with different data are a '
+              'conflict (X in the source): the formal result holds for runs without one; the simulation takes the OR of the '
+              'enabled drivers there')
     fail = False
     rep = {'jed': a.jed, 'device': a.device, 'work': os.path.relpath(work, ROOT), 'pins_compared': cmp,
            'source_drives': go, 'options': {'init': a.init, 'power_up': a.power_up or '0', 'assume': a.assume,

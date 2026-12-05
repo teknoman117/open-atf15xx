@@ -30,8 +30,10 @@
 * Loops force the slower `sat` path, which is usually bounded only; PDR cannot handle loops.
 * `--assume` is trusted: a wrong constraint can hide real differences.
 * `vsplit.py` handles what Yosys elaborates to flip-flops, latches, logic, `$tribuf` and
-  memories mapped to registers. Multiple drivers on one port bit (other than the merged tri-states)
-  and `inout` ports that are not driven by a tri-state are unsupported. X/Z constants in logic
+  memories mapped to registers. Tri-states in any shape since 2026-12-04 (03-equivalence.md
+  §E1a): several drivers on a net, multiplexers of tri-state values, a `'z` in a `case`,
+  internal tri-state nets, `inout` ports driven without a tri-state. A proof of a design whose
+  nets can have a driver conflict holds for the runs without one. X/Z constants in logic
   become 0 (`setundef -zero`).
 * `tt2v.py` implements the documented `.tt2` subset (03-equivalence.md §E2). Unknown suffixes are
   ignored silently. Check new CUPL features before trusting a PASS.

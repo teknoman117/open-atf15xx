@@ -3,15 +3,25 @@
 
   python3 tools/sim/vsplit.py --top T [--fit design.fit] [--acf design.acf] [--pin PORT=N ...] -o gold.v a.v [b.v ...]
 
-Yosys reads and elaborates the design (`tribuf; proc; flatten; tribuf -logic; opt; memory`;
+Yosys reads and elaborates the design (`tribuf; proc; techmap pmux_z; flatten; tribuf; opt; memory`;
 tribuf first because proc's opt_expr folds a constant-z mux arm as a don't-care), so the
 gold model is the *Verilog semantics* of the source, not anything a fitter did. Then every bit
 of every top-level port is bound to a device pin:
   input  bit            -> pN_in drives it;
   output bit            -> pN_oe = 1, pN_out = the bit;
-  tri-state output/inout bit (a $tribuf with enable E and data D drives it)
+  tri-state output/inout bit, enabled when E with data D
                         -> pN_oe = E, pN_out = E & D, and every reader of the bit inside the
                            design sees the pad: E ? D : pN_in.
+Tri-state values (E, D) are worked out here, on the elaborated netlist, for any shape of the
+source (spec sim/03 §E1a; not by Yosys's `tribuf -logic`, which gives a `'z` behind a
+multiplexer a driven value):
+  one $tribuf           -> E its enable, D its data;
+  several on one net    -> E = any enable, D = the OR of the enabled data; two enabled with
+                           different data are a conflict (X in the source);
+  a $mux of such values -> E and D selected by the multiplexer (a plain input: E = 1);
+  a net without a pin   -> its readers get D ('z reads as a don't-care).
+If a conflict is possible, gold gets an output `no_conflict` (0 while some tri-state net has
+one): tools/sim/equiv.py proves under the assumption that it stays 1 and says so.
 Registers without an initial value get 0 (`setundef -zero -init`, the device's power-up
 value) unless --init free, where they stay undefined (X in simulation, free in formal).
 
@@ -21,8 +31,8 @@ port attributes (`LOC`, `PIN` or `CHIP_PIN`, one pin per bit, lowest index first
 atf15xx-yosys reads them), `set_io` lines of a constraints file (--acf, spec F7.5), the .fit
 placement lines (`NAME is placed at pin N`, `NAME assigned to pin N`), and --pin PORT=N
 (PORT = name, name[i] or namei). A .fit placement that contradicts an attribute or --acf pin is
-an error (the fitter ignored a constraint). Unmapped output bits are an error; unmapped unused
-inputs are dropped.
+an error (the fitter ignored a constraint). Unmapped output bits are an error, and so are
+unmapped inputs that the elaborated design reads; unmapped unused inputs are dropped.
 """
 import argparse, json, os, re, subprocess, sys
 
@@ -31,6 +41,7 @@ import argparse, json, os, re, subprocess, sys
 # read Verilog alike (async-reset latches, tri-states; the dev image's is the flow's pinned one);
 # $ATF_ELAB_YOSYS overrides.
 ELAB_YOSYS = os.environ.get('ATF_ELAB_YOSYS') or 'yosys'
+PMUX_Z = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'atf15xx-yosys', 'data', 'pmux_z.v')
 
 
 def sanitize(n):
@@ -103,7 +114,11 @@ def main():
         given[sanitize(k)] = int(v)
     pre = os.path.join(a.work, 'vsplit_pre.json')
     ys = ['read_verilog -sv %s' % ' '.join('"%s"' % s for s in a.sources),
-          'hierarchy -check -top %s' % a.top, 'tribuf', 'proc', 'flatten', 'tribuf -logic', 'opt -keepdc', 'memory', 'opt_clean']
+          'hierarchy -check -top %s' % a.top, 'tribuf', 'proc',
+          # a `case` with a 'z branch: its $pmux (constant 'z input) as two-way multiplexers, which
+          # tribuf turns into tri-state buffers (the rewrite is a `case` written as nested `?:`)
+          'techmap -autoproc -map "%s" t:$pmux' % PMUX_Z,
+          'flatten', 'tribuf', 'opt -keepdc', 'memory', 'opt_clean']
     if a.init == 'zero':
         ys.append('setundef -zero -init')
     else:
@@ -139,16 +154,110 @@ def main():
         nxt[0] += 1
         return nxt[0]
 
-    tri = {}                      # bit -> (cell name, enable bit, data bit)
-    for cn, c in mod['cells'].items():
-        if c['type'] == '$tribuf':
-            en = c['connections']['EN'][0]
-            for d, y in zip(c['connections']['A'], c['connections']['Y']):
-                tri[y] = (cn, en, d)
-    new_ports, missing = {}, []
     cells = mod['cells']
-    drop_tri = set()
+    # tri-state values: the drivers of each net, and the multiplexers that may select them
+    drivers, muxes = {}, {}       # bit -> [(enable, data)]; bit -> (a, b, select)
+    for cn, c in cells.items():
+        k = c['connections']
+        if c['type'] == '$tribuf':
+            for d, y in zip(k['A'], k['Y']):
+                drivers.setdefault(y, []).append((k['EN'][0], d))
+        elif c['type'] == '$mux':
+            for x, y, z in zip(k['A'], k['B'], k['Y']):
+                muxes[z] = (x, y, k['S'][0])
+    made = [0]
+
+    def gate(kind, **conn):
+        made[0] += 1
+        y = new_bit()
+        par = {'WIDTH': 1} if kind == '$mux' else {'A_SIGNED': 0, 'A_WIDTH': 1, 'Y_WIDTH': 1}
+        if kind in ('$and', '$or', '$xor'):
+            par.update({'B_SIGNED': 0, 'B_WIDTH': 1})
+        dirs = {p: 'input' for p in conn}
+        dirs['Y'] = 'output'
+        cells['vsplit_tri_%d' % made[0]] = {'hide_name': 0, 'type': kind, 'parameters': par, 'attributes': {},
+                                            'port_directions': dirs, 'connections': dict({p: [b] for p, b in conn.items()}, Y=[y])}
+        return y
+
+    def g_and(x, y):
+        return '0' if '0' in (x, y) else y if x == '1' else x if y == '1' or x == y else gate('$and', A=x, B=y)
+
+    def g_or(x, y):
+        return '1' if '1' in (x, y) else y if x == '0' else x if y == '0' or x == y else gate('$or', A=x, B=y)
+
+    def g_xor(x, y):
+        return '0' if x == y else gate('$xor', A=x, B=y)
+
+    def g_mux(x, y, s):
+        return x if x == y else gate('$mux', A=x, B=y, S=s)
+
+    tri_memo, value = {}, {}
+
+    port_bits = {b for p in mod['ports'].values() for b in p['bits']}
+
+    def is_tri(b):
+        if b not in tri_memo:
+            tri_memo[b] = False            # (a loop through multiplexers is not a tri-state)
+            tri_memo[b] = b in drivers or (b in muxes and (carries(muxes[b][0]) or carries(muxes[b][1])))
+        return tri_memo[b]
+
+    def carries(b):
+        """Does the bit hand a tri-state value to its readers? Not a port: its readers see the pad."""
+        return b not in port_bits and is_tri(b)
+
+    def tri_input(b):
+        """(enable, data, conflict) of a bit as an input of a driver or multiplexer."""
+        return tri_value(b) if carries(b) else ('1', b, '0')
+
+    def tri_value(b):
+        """(enable, data, conflict) of a bit; a plain bit is always enabled."""
+        if not is_tri(b):
+            return ('1', b, '0')
+        if b in value:
+            if value[b] is None:
+                sys.exit('vsplit: a tri-state value that depends on itself')
+            return value[b]
+        value[b] = None
+        if b in drivers:
+            if b in muxes:
+                sys.exit('vsplit: a net with a tri-state driver and another driver')
+            ds = [(e,) + tri_input(d)[1:] for e, d in drivers[b]]
+            en, data, conflict = '0', '0', '0'
+            for i, (e, d, x) in enumerate(ds):
+                en, data = g_or(en, e), g_or(data, g_and(e, d))
+                conflict = g_or(conflict, g_and(e, x))
+                for e2, d2, _ in ds[:i]:
+                    conflict = g_or(conflict, g_and(g_and(e, e2), g_xor(d, d2)))
+            if len(ds) == 1:
+                en, data = ds[0][0], ds[0][1]
+        else:
+            x, y, s = muxes[b]
+            (ex, dx, cx), (ey, dy, cy) = tri_input(x), tri_input(y)
+            en, data, conflict = g_mux(ex, ey, s), g_mux(dx, dy, s), g_mux(cx, cy, s)
+        value[b] = (en, data, conflict)
+        return value[b]
+
+    tri = {}                      # bit -> (enable bit, data bit)
+    conflicts = []
+    for b in list(drivers) + [z for z in list(muxes) if is_tri(z)]:
+        en, data, conflict = tri_value(b)
+        tri[b] = (en, data)
+        if conflict != '0':
+            conflicts.append(conflict)
+    # the old drivers off their nets, and the readers of a tri-state net without a pin onto its data
+    for cn in [cn for cn, c in cells.items() if c['type'] == '$tribuf']:
+        del cells[cn]
+    for cn, c in cells.items():
+        k = c['connections']
+        if c['type'] == '$mux' and not cn.startswith('vsplit_tri_') and any(y in tri for y in k['Y']):
+            k['Y'] = [new_bit() if y in tri else y for y in k['Y']]
+        for p, d in c['port_directions'].items():
+            if d == 'input':
+                k[p] = [tri[b][1] if b in tri and b not in port_bits else b for b in k[p]]
+    new_ports, missing = {}, []
     used = {}
+    read_bits = {b for c in cells.values() for p, d in c['port_directions'].items() if d == 'input' for b in c['connections'][p]}
+    unread = []
     for pn, p in mod['ports'].items():
         # Verilog bit index: Yosys lists bits LSB first; `offset`/`upto` give the declared range
         # (e.g. `input [15:10] a` -> offset 10), so bit k of the list is a[offset + k]
@@ -161,6 +270,8 @@ def main():
             if pin is None:
                 if p['direction'] != 'input':
                     missing.append(nm)
+                elif b in read_bits:
+                    unread.append(nm)
                 continue
             if pin in used:
                 sys.exit('vsplit: %s and %s are both on pin %d' % (used[pin], nm, pin))
@@ -171,8 +282,7 @@ def main():
             pin_in = new_bit()
             new_ports['p%d_in' % pin] = {'direction': 'input', 'bits': [pin_in]}
             if b in tri:
-                cn, en, d = tri[b]
-                drop_tri.add(cn)
+                en, d = tri[b]
                 o = new_bit()
                 cells['vsplit_out_%d' % pin] = {
                     'hide_name': 0, 'type': '$and', 'parameters': {'A_SIGNED': 0, 'B_SIGNED': 0, 'A_WIDTH': 1, 'B_WIDTH': 1, 'Y_WIDTH': 1},
@@ -189,14 +299,16 @@ def main():
                 new_ports['p%d_out' % pin] = {'direction': 'output', 'bits': [b]}
     if missing:
         sys.exit('vsplit: no pin for output(s) %s (give --fit or --pin)' % ', '.join(missing))
-    for cn in drop_tri:
-        c = cells[cn]
-        left = [y for y in c['connections']['Y'] if y not in {b for b in tri if tri[b][0] == cn and
-                                                             any(b in np['bits'] for np in new_ports.values())}]
-        del cells[cn]
-        if left:
-            pass  # bits of a tri-state bus that are not on a pin: undriven (Z) inside the design
-    mod['ports'] = dict(sorted(new_ports.items(), key=lambda kv: (int(re.match(r'p(\d+)', kv[0]).group(1)), kv[0])))
+    if unread:
+        # (an input the fit report does not place is one the fitted design does not read)
+        sys.exit('vsplit: the design reads input(s) %s, which have no pin: the fit does not use them (or give --pin)' % ', '.join(unread))
+    if conflicts:
+        # 0 while two drivers of some tri-state net are on with different data
+        bad = '0'
+        for c in conflicts:
+            bad = g_or(bad, c)
+        new_ports['no_conflict'] = {'direction': 'output', 'bits': [gate('$not', A=bad)]}
+    mod['ports'] = dict(sorted(new_ports.items(), key=lambda kv: (int(re.match(r'p(\d+)', kv[0]).group(1)) if kv[0][0] == 'p' else 10 ** 6, kv[0])))
     for nn in mod['netnames'].values():
         nn['hide_name'] = nn.get('hide_name', 0)
     for pn, p in mod['ports'].items():

@@ -199,6 +199,18 @@ equivalent to their `.tt2`.
 
 ## Journal
 
+* **2026-12-04** — **The Verilog reference model's tri-states** (sim/03 §E1a; log 05 has the
+  flow's side). `vsplit.py` no longer uses Yosys's `tribuf -logic` (which gives a `'z` behind
+  a multiplexer a driven value, and whose merged drivers are a `parallel_case` function that
+  stops the simulation when two are on): it derives (enable, data, conflict) of every
+  tri-state net itself. New output `no_conflict` where a conflict is possible: assumed by
+  the formal miter, noted in the report. A design without registers under such an assumption
+  left only the harness's registers in the miter, and ABC's `dprove` answered UNSATISFIABLE,
+  which the harness took only for register-free miters: it now asks ABC's sequential cleanup
+  whether any register is left (PROVEN "depends on no register"). An input that the design
+  reads but the fit does not place is an error (it was left at 0, which hid a dropped
+  tri-state driver from the simulation).
+
 * **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) — **False
   paths through pins** (spec F8.5 item 3a). `tribus` (an 8-bit bus: registers driven onto it
   on `rd & !wr`, loaded from it on `wr`) was reported at 43.5 MHz against the mapper's 10 ns:
@@ -458,8 +470,8 @@ equivalent to their `.tt2`.
 - Designs with combinational loops through their own pins get only BOUNDED results (sat
   induction does not converge). A loop-cutting transformation that is sound under the given
   `--assume` would allow PDR.
-- `vsplit.py`: Verilog designs with `inout` ports not driven by a tri-state, or multiple drivers,
-  are unsupported (04-limitations.md).
+- ~~`vsplit.py`: Verilog designs with `inout` ports not driven by a tri-state, or multiple drivers,
+  are unsupported (04-limitations.md).~~ Supported since 2026-12-04 (sim/03 §E1a).
 
 ## Artifacts
 

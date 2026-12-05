@@ -237,6 +237,47 @@ is green.
 
 ## Journal
 
+* **2026-12-04** (branch `fitter-next`; the user: "also implement inout support",
+  unsupervised) — **Tri-states in any shape** (spec F7.4.2a, sim/03 §E1a). One tri-state
+  buffer straight on a port worked (`tribus`, `spi`). Ten small designs with the other
+  shapes, built and checked: an always-driven inout, a Z from an `always` block, inouts
+  through a submodule and a pin read while its registered enable is off built and were
+  PROVEN; the rest showed three defects.
+  1. **Two drivers on one pin: one was dropped.** The importer kept one `$_TBUF_` per port
+     bit in a map, so the second replaced the first; the build said "input a is unused" and
+     fitted. The check ended in an error, not a FAIL (the reference model lost the input's
+     pin).
+  2. **A Z behind another branch** (`s0 ? a : s1 ? b : 'z`): "unsupported cell `$_TBUF_`".
+  3. **A Z in a `case`**: built, with the pin driven always. Yosys's `tribuf` reads two-way
+     multiplexers only; the `$pmux` kept its constant `'z` until a later pass folded it. The
+     reference model lost it the same way, so the check would have passed.
+  `atf15xx-yosys/src/tristate.rs`: every net's (data, enable), several drivers OR-ed, a
+  multiplexer selecting both, one `$_TBUF_` left on each tri-state port bit; the importer
+  refuses a second driver instead of dropping it; a tri-state port read by the design reads
+  the pin. For the `case`, a techmap rule (`data/pmux_z.v`).
+  **Where the pass runs, found the hard way.** First on the final netlists, before the
+  importer: the nine designs were PROVEN on the host under the area goal, and in the dev
+  image `iocase` FAILED under density and speed, its pins driven where the source has Z.
+  Those goals also fit ABC's LUT mappings, in which the multiplexer that selects the
+  tri-state value is inside a LUT and the enable is gone; plain `opt` can do the same
+  (`s ? 1 : t` → OR). So the pass moved to right after elaboration, as a Yosys run of its
+  own up to `tribuf` whose JSON the pass rewrites and the synthesis script reads back, and
+  only for designs with a `'z` literal whose tri-states are not regular already; the other
+  designs are built in one run as before (two dead ends on the way: the rule's line in the
+  script moved Yosys's automatic name numbers and with them `spi`'s fuse map; a JSON
+  written with `-compat-int` came back with a 32-bit reset value and crashed Yosys). The
+  netlists that reach the fitter are checked, and `fit-json` and the plugin refuse an
+  irregular tri-state. The
+  reference model (`tools/sim/vsplit.py`) derives its pairs with its own code and reports a
+  possible driver conflict as `no_conflict`, which the formal miter assumes (a PROVEN then
+  holds for runs without a conflict, and `equiv.py` says so). Nine designs in the RTL tests
+  (`tests/rtl/io*.v`), all PROVEN; the released flow's fit of the two-driver bus FAILs the
+  new check in one step. All 165 earlier runs keep their fuse map (host, area goal).
+  ```
+  target/release/atf15xx-tool build tests/rtl/iobus2.v -d ATF1504AS-PLCC44 -o out/
+  python3 tools/sim/equiv.py out/iobus2.jed --device P1504C44 --verilog tests/rtl/iobus2.v --top iobus2 --fit out/iobus2.fit --budget 60
+  ```
+
 * **2026-12-03** (branch `fitter-next`; the user: "perform step 1", of the plan to replace
   the strategy scan by a mapper) — **The parts of the queue that never matter, removed.**
   A trace of full scans of every RTL design under the density goal (163 builds; the default

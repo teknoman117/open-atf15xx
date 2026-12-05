@@ -13,6 +13,7 @@ pub mod constraints;
 pub mod flow;
 #[cfg(feature = "yosys")]
 pub mod plugin;
+pub mod tristate;
 pub use atf15xx_arch::part;
 pub mod wordmap;
 pub mod ynet;

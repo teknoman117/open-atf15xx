@@ -17,6 +17,13 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
   products over many inputs, so that the blocks run short of UIM inputs).
   * Each on the smallest part whose I/O pins hold its ports and the next larger one.
   * Fitter changes are compared on it under the default goal and under `GOAL=density`.
+* Tri-states in every shape (`TRISTATE` in the Makefile, `io*.v`; spec F7.4.2a): an inout
+  that is always driven, two drivers on one inout bus and on one output, a Z behind another
+  branch of a conditional, in a `case` and from an `always` block, an internal tri-state
+  bus, inouts through a submodule, a pin read while its registered enable is off.
+  * On the ATF1504AS-PLCC44 (the two-driver bus on the ATF1502AS-PLCC44 too).
+  * The proof of a design with several drivers on a net holds for runs without a driver
+    conflict (`tools/sim/equiv.py` says so in its note).
 * Mixed designs (`MIXED` in the Makefile): a UART transmitter and receiver, a 16-bit timer,
   three PWM channels, an ALU slice, FIFO control, an oscillator, a stepper controller, a serial
   CRC, a BCD display clock, a quadrature decoder. Counters, compares, arithmetic, shifters,

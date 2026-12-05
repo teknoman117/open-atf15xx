@@ -20,8 +20,35 @@ compared, so any correct fit is accepted.
 | source | converter | semantics |
 |---|---|---|
 | `.tt2` (CUPL netlist) | `tools/sim/tt2v.py` | CUPL meaning of `X`, `X.D/.REG/.T/.L`, `.C/.LE/.CE/.AR/.AP/.OE`, `.Q/.PIN` feedback, `-` and `.phase` complements; empty OE cover = always on; open-collector outputs from the `.fit` command line; registers power up 0 |
-| Verilog | `tools/sim/vsplit.py` (Yosys `tribuf; proc; flatten; tribuf -logic; opt; memory`, with the flow's Yosys 0.71 as atf15xx-yosys reads Verilog; latches written with non-blocking assignments like the JED emitter's) | the Verilog semantics of the source. Each top-level port bit is bound to a pin (from `LOC`/`PIN`/`CHIP_PIN` attributes, `--acf` `set_io`, `--fit`, `--pin`; a `--fit` placement that contradicts a constraint is an error). An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
+| Verilog | `tools/sim/vsplit.py` (Yosys `tribuf; proc; techmap pmux_z; flatten; tribuf; opt; memory`, tri-states by §E1a, with the flow's Yosys 0.71 as atf15xx-yosys reads Verilog; latches written with non-blocking assignments like the JED emitter's) | the Verilog semantics of the source. Each top-level port bit is bound to a pin (from `LOC`/`PIN`/`CHIP_PIN` attributes, `--acf` `set_io`, `--fit`, `--pin`; a `--fit` placement that contradicts a constraint is an error). An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
 | another JED | `atf15xx-sim verilog` | the model of that JED (e.g. vendor vs. our fitter, when both use the same pins) |
+
+### E1a Tri-states of a Verilog source (2026-12-04)
+
+`vsplit.py` works out, on the elaborated netlist and with its own code (not the flow's
+`tristate.rs`, and not Yosys's `tribuf -logic`, which gives a `'z` behind a multiplexer a
+driven value), the pair (enable E, data D) of every tri-state net: one `$tribuf`: its enable
+and data; several on one net: E = any enable, D = the OR of the enabled data; a `$mux` of
+such values: E and D selected by it, a plain input counting as always enabled. A tri-state
+port bit becomes `pN_oe = E`, `pN_out = E & D`, and its readers see `E ? D : pN_in`; a
+tri-state net without a pin gives its readers D.
+
+Two drivers of a net enabled at once with different data are a **conflict**: the source's
+value is X, and no fuse map can be compared with it. If the netlist has a net that could
+have one, gold gets an output `no_conflict` (0 while any net does). The formal miter follows
+a trace only while it is 1, like `--assume` (the registers may have loaded an X afterwards),
+so a PROVEN then means: equal for every run without a conflict; `equiv.py` prints that note.
+The simulation engines compare everything and take the OR of the enabled drivers during a
+conflict, which is what the flow's fits drive (F7.4.2a). A design without registers under an
+assumption has only the harness's registers in its miter; when ABC's sequential cleanup
+leaves none, an UNSATISFIABLE of `dprove` is a proof (PROVEN, "depends on no register").
+
+A `'z` in a `case` statement reaches this as a chain of two-way multiplexers: `vsplit.py`
+runs the flow's techmap rule for `$pmux` cells with a constant `'z` (`atf15xx-yosys/data/
+pmux_z.v`, F7.4.2a; the one piece the two share: a `case` rewritten as nested `?:`).
+
+An input that the elaborated design reads but that has no pin (the fit report does not place
+it: the fitted design does not use it) is an error of `vsplit.py`, not an input left at 0.
 
 Pins: `NAME is placed at pin N` / `NAME assigned to pin N` lines of the fitter's `.fit` report
 (the fitted placement), else the `.tt2` `#$ PINS` line, plus `--pin PORT=N` for Verilog. A

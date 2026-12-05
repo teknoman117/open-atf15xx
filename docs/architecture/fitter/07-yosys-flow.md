@@ -109,20 +109,80 @@ network, so the majority polarity gets the network and the rest use a PT clock.
 2. A storage element whose Q drives a port bit, directly or through a `$_TBUF_`, lives in that
    port's macrocell (`is_output`, `pin` from constraints). Other storage elements become buried
    register cells.
-3. Reading an `input` port is `Pad`; reading an `inout` port is `Pad` (pin feedback: the external
-   level); reading a storage Q is `Fb(cell, true)`; reading the internal value of a combinatorial
+3. Reading an `input` port is `Pad`; reading an `inout` port, or an `output` port with a
+   tri-state driver, is `Pad` (pin feedback: the external level); reading a storage Q is `Fb(cell, true)`; reading the internal value of a combinatorial
    output is `Fb(cell, false)` (macrocell feedback), never the pad, so a tri-stated output reads its
    own logic correctly (cf. the vendor's pad-feedback defect, F7.1).
 4. A `$sop` whose output is read only internally becomes a buried combinatorial node; a single
    literal `$sop` is an alias. Constants fold.
-5. `$_TBUF_` data is the cell's function, its enable the `oe`. An inout port that nothing drives
-   is a pure input.
+5. `$_TBUF_` data is the cell's function, its enable the `oe`: one buffer on a port bit, which
+   is what F7.4.2a leaves (a second one on a net is an error here, never dropped). An inout
+   port that nothing drives is a pure input.
 6. Anything else (memories, `$alu`, `$mul`, multi-bit cells) is rejected with the cell name: the
    synthesis script must run first.
 7. Initial values: the macrocell register has no power-up value fuse; this flow assumes power-up 0
    (as the simulator model does). `init` = 0 is accepted, `init` = 1 is an error unless
    `--init ignore` (then a warning). Whether silicon really powers up at 0 is still open (worklog
    04/05); if it does not, designs must reset explicitly anyway.
+
+### F7.4.2a Tri-states in any shape (`atf15xx-yosys/src/tristate.rs`, 2026-12-04)
+
+The device has one tri-state buffer per pin and none inside. A tri-state value in the source
+is a pair (data, enable) that has to arrive at a pin, and Yosys's `tribuf` only turns
+`en ? d : 'z` into a `$tribuf`. `tristate::normalize` (`$_TBUF_`/`$tribuf` drivers,
+`$_MUX_`/`$mux` multiplexers, bit by bit) derives the pair of every net and leaves one
+`$_TBUF_` on each tri-state port bit and no other tri-state driver:
+
+| the source has | data | enable |
+|---|---|---|
+| one driver `en ? d : 'z` | `d` | `en` |
+| several drivers on one net | the OR of `en_i & d_i` | the OR of the `en_i` |
+| a multiplexer `s ? x : y` of tri-state values (`s0 ? a : s1 ? b : 'z`; an `always @*` with a `'z` branch behind another) | `s ? data(x) : data(y)` | `s ? enable(x) : enable(y)`; a plain input is always enabled |
+| a `case` with a `'z` branch | the same, after the script's rule below | |
+
+* **A `'z` in a `case` statement** leaves a `$pmux` with a constant `'z` among its data
+  inputs. `tribuf` looks at two-way multiplexers only, and the passes after it fold the `'z`
+  as a don't-care: the pin was driven always, without a word (found 2026-12-04). A techmap
+  rule, `techmap -autoproc -map atf15xx_pmux_z.v t:$pmux` between `proc` and `tribuf`
+  (`atf15xx-yosys/data/pmux_z.v`), turns a `$pmux` with a constant `'z` data bit into a chain
+  of two-way multiplexers, the `case` written as nested `?:`; every other `$pmux` is left
+  alone by `_TECHMAP_FAIL_`. Checked with Yosys 0.69 and 0.71.
+
+**Where it runs: right after elaboration.** A multiplexer of a tri-state value does not
+survive synthesis as one: `opt` rewrites `s ? 1 : t` into an OR, and ABC's LUT mappings take
+it into a LUT; the enable is then gone. (Run on the final netlist, the pass gave `iocase`
+pins that were always driven under the density goal, whose LUT mappings the proof caught.)
+So `atf15xx-tool build` (`flow::synth`), when a source file has a `'z` literal
+(`flow::has_z_literal`), first runs Yosys up to
+`tribuf; proc; techmap pmux_z; flatten; tribuf; opt_clean; write_json` (`tristate*.json`,
+without `-compat-int`: a parameter written as a number is read back 32 bits wide) and looks
+at the top module there. If every tri-state is one buffer straight on a pin, nothing else
+changes: the design is built in the one Yosys run it always was (the same fuse maps: all 165
+RTL runs that existed before, host, area goal). If not, the pass rewrites that netlist, and
+the synthesis script runs on it (`read_json`) for every mapping. The netlists that reach the
+fitter are checked again: a tri-state that is not one buffer on a pin is an error there
+(`fit-json` and the Yosys plugin take regular tri-states only; the script as printed keeps
+the `case` rule, so that such a `'z` arrives as a refusable tri-state rather than as a pin
+that is always driven).
+
+* A tri-state net **without a pin** (an internal bus): its readers get the data; `'z` reads
+  as a don't-care, as constants `x`/`z` do elsewhere in the flow.
+* A tri-state **port read by the design** (`inout` or `output`): its readers read the pin
+  (rule 3).
+* **Two drivers of a net on at once with different data** are a conflict in the source (X in
+  simulation). The fitted pin then drives the OR of the two. The equivalence check proves the
+  design for runs without a conflict and says so (sim/03 §E1a).
+* Errors, never a silent choice: a net with a tri-state driver and another driver; a
+  tri-state driver on an input port; a tri-state value that depends on itself.
+
+Before this pass the importer took one driver per port bit: of two drivers on a pin the fit
+kept one (the build said "input a is unused" and nothing else), and a `'z` behind another
+branch of a conditional was an "unsupported cell `$_TBUF_`". A port with one buffer straight
+on it is left untouched.
+*Oracle-verified* against the Verilog semantics by `tools/sim/equiv.py` (its reference model
+derives the pairs separately, sim/03 §E1a): the nine designs `tests/rtl/io*.v` on the
+ATF1504AS-PLCC44, all PROVEN; the released flow's fit of `iobus2` FAILs with a one-step
+counterexample. Unit tests in `tristate.rs`.
 
 ### F7.4.3 Optimisation before fitting (`atf15xx-fit/src/opt.rs`)
 

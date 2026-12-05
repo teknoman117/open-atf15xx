@@ -26,7 +26,8 @@ Everything runs under hard time limits (T5).
 
 One Verilator model `vtop` contains `gold` (the source, split pin interface) and `gate` (the
 JED, `atf15xx-sim verilog`); both see the same `pN_in`. Tri-state and bidirectional pins are
-split *before* Verilator: the source by `vsplit.py` (Yosys `tribuf`, then `$tribuf` →
+split *before* Verilator: the source by `vsplit.py` (Yosys `tribuf`, then every tri-state
+port bit, enabled when E with data D by 03-equivalence.md §E1a →
 `pN_oe = E`, `pN_out = E & D`, readers see `E ? D : pN_in`), the JED by the emitter's explicit
 OE ports. So no `z` reaches Verilator. After every step the generated C++ compares, per pin,
 OE and the value while enabled. A pin the source never drives must never be driven by the JED.

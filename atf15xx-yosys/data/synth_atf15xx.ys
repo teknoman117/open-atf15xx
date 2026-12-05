@@ -9,6 +9,13 @@
 # bus would then be driven always (seen on examples/motioncontroller, 2026-11-29)
 tribuf
 proc
+# a `case` with a 'z branch leaves a $pmux with a constant 'z input, which tribuf does not look
+# at and later passes fold as a don't-care (the pin would be driven always): those $pmux cells,
+# and no others, become chains of two-way multiplexers (data/pmux_z.v; spec F7.4.2a). `atf15xx-tool
+# build` does this in a step of its own before the script, where it also makes every tri-state
+# one buffer on a pin; in the script as printed (`yosys-script`) the line stays, so that such a
+# 'z arrives at `fit-json` as a tri-state it can refuse, not as a pin that is always driven
+#@PMUXZ@
 tribuf
 synth -flatten -noabc -run coarse
 synth -flatten -noabc -run fine:

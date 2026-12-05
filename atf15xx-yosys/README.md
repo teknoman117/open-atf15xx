@@ -58,6 +58,14 @@ constraints) and `09-yosys-integration.md` (F9). Work log: `docs/worklog/05-veri
     * `<top>.pins.json` (port bit → pin), `<top>.map.json` (cell → macrocell, for the debugger)
     * `<top>.fitted.v`: the fitted implementation with the design's ports (post-fit simulation)
 * `atf15xx-tool yosys-script`: print the bundled synthesis script
+  * It reads one techmap rule from `atf15xx_pmux_z.v` in Yosys's working directory (a `'z` in
+    a `case` statement); `atf15xx-tool yosys-script --pmux-z-rule` prints that file.
+* Tri-states: `build` takes `inout` and tri-state `output` ports in any shape (several
+  drivers on a pin, a `'z` behind another branch of `?:`, in a `case`, from an `always`
+  block; an internal tri-state bus becomes logic). One buffer per pin: with several drivers
+  the pin is enabled when any is and drives the OR of the enabled data. `fit-json` and the
+  Yosys plugin take the plain shape only (one `en ? d : 'z` straight on a port) and refuse
+  the others.
 * `atf15xx-tool fit-json NETLIST.json -d PART -o OUT`: fit a netlist made with that script
   (skips Yosys; the same options as `build`)
 

@@ -45,6 +45,14 @@ shift32_NOFIT := ATF1502AS-PLCC44
 counter64_ACF := counter64.acf
 spi_ACF := spi.acf
 
+# tri-states in every shape the Verilog can have (spec F7.4.2a; `tribus` above is the plain
+# one): several drivers on a pin, a multiplexer of tri-state values, a Z in a case statement or
+# from an always block,
+# an internal bus, inout ports through a submodule, a pin read while its registered enable is off
+TRISTATE := ioplain iobus2 ionest iocase ioalways iowire iosub ioout2 ioregoe
+$(foreach d,$(TRISTATE),$(eval $(d)_PARTS := ATF1504AS-PLCC44))
+iobus2_PARTS := ATF1502AS-PLCC44 ATF1504AS-PLCC44
+
 # the parametric benchmark (docs/plan/structural.md E5): registered compares, muxes, adders,
 # accumulators, loadable counters, parity trees and decoders of several widths (the logic between
 # input and output registers is what the mapping decides) and routing stress (rnd*: sums of
@@ -128,7 +136,7 @@ quadpos_pinned_PARTS := ATF1508AS-TQFP100
 mux32_pinned_PARTS := ATF1504AS-TQFP100
 $(foreach d,$(PINNED),$(eval $(d)_ACF := $(d).acf)$(eval $(d)_SRC := $(d:_pinned=))$(eval $(d:_pinned=)_ACF := $(d:_pinned=).acf))
 
-DESIGNS ?= $(FEATURES) $(BENCH) $(MIXED) $(SILICON) $(PINNED)
+DESIGNS ?= $(FEATURES) $(TRISTATE) $(BENCH) $(MIXED) $(SILICON) $(PINNED)
 
 # --- the rules -------------------------------------------------------------------------------
 

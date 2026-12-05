@@ -31,6 +31,10 @@ pub enum Cmd {
         /// Logic mapping the script is for
         #[arg(long, value_enum, default_value = "none")]
         map: MapMode,
+        /// Print the techmap rule the script reads as `atf15xx_pmux_z.v` (a `'z` in a `case`
+        /// statement) instead of the script
+        #[arg(long)]
+        pmux_z_rule: bool,
     },
     /// CUPL `.tt2` netlist → .jed, .fit, .pin, .map.json (the vendor fitters' strategies as `--set`)
     #[command(after_help = atf15xx_fit::cli_native::AFTER_HELP)]
@@ -161,8 +165,12 @@ pub fn run(cmd: Cmd) -> Result<i32, String> {
     let cmdline = std::env::args().collect::<Vec<_>>().join(" ");
     let mut fallback: Option<(Vec<PathBuf>, atf15xx_yosys::constraints::Goal)> = None;
     let (jsons, common) = match cmd {
-        Cmd::YosysScript { init, map } => {
-            print!("{}", flow::synth_script(init, map));
+        Cmd::YosysScript { init, map, pmux_z_rule } => {
+            if pmux_z_rule {
+                print!("{}", flow::PMUX_Z_MAP);
+            } else {
+                print!("{}", flow::synth_script(init, map));
+            }
             return Ok(0);
         }
         Cmd::Fit(a) => {

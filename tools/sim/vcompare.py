@@ -185,7 +185,7 @@ def add_latch_hold(vtext, module):
     return new, True
 
 
-def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False):
+def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False, no_conflict=False):
     v = ['module vtop (']
     ports = ['input wire latch_hold'] + ['input wire p%d_in' % p for p in pins_in]
     for p in cmp:
@@ -197,7 +197,8 @@ def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False):
     for p in to:
         v.append('  wire tw_p%d_oe, tw_p%d_out;' % (p, p))
     v.append('  gold g (%s);' % ', '.join((['.latch_hold(latch_hold)'] if hold_g else []) + ['.p%d_in(p%d_in)' % (p, p) for p in gi] +
-                                          ['.p%d_oe(gw_p%d_oe), .p%d_out(gw_p%d_out)' % (p, p, p, p) for p in go]))
+                                          ['.p%d_oe(gw_p%d_oe), .p%d_out(gw_p%d_out)' % (p, p, p, p) for p in go] +
+                                          (['.no_conflict()'] if no_conflict else [])))
     v.append('  gate t (%s);' % ', '.join((['.latch_hold(latch_hold)'] if hold_t else []) + ['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(tw_p%d_oe), .p%d_out(tw_p%d_out)' % (p, p, p, p) for p in to]))
     for p in cmp:
@@ -574,7 +575,9 @@ def vcompare(a, work, budget):
     gold_h, hold_g = add_latch_hold(gold_v, 'gold') if kind != 'verilog' else (gold_v, False)
     open(os.path.join(work, 'gate.v'), 'w').write(gate_h)
     open(os.path.join(work, 'gold.v'), 'w').write(gold_h)
-    write_top(work, gi, go, ti, to, pins_in, cmp, hold_g, hold_t)
+    # (vsplit's conflict flag of tri-state nets with several drivers: left open here, the
+    # simulation compares with the OR of the enabled drivers)
+    write_top(work, gi, go, ti, to, pins_in, cmp, hold_g, hold_t, re.search(r'\boutput\s+(?:wire\s+)?no_conflict\b', gold_v) is not None)
     d = {'pins_compared': len(cmp), 'clock_pins': clocks}
     # compile once with an empty class list for calibration, then again with the classes?  No:
     # classes are data in the C++; compile once with all candidates written as a runtime file

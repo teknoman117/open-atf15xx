@@ -5,7 +5,7 @@
 //! Maps are `BTreeMap`s, so iteration is in name order, as with `serde_json`'s default map: the
 //! importer's choices (names, cell order) are the same whichever producer filled the netlist.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A net bit: integer id or a constant (`'0'`, `'1'`, `'x'`, `'z'`).
@@ -21,6 +21,15 @@ pub enum Bit {
 enum RawBit {
     Net(u64),
     Const(String),
+}
+
+impl Serialize for Bit {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Bit::Net(n) => s.serialize_u64(*n),
+            Bit::Const(c) => s.serialize_str(&c.to_string()),
+        }
+    }
 }
 
 impl TryFrom<RawBit> for Bit {
@@ -42,6 +51,16 @@ pub enum Const {
     Str(String),
     /// Anything else (never written by Yosys; kept so that a file with one still loads).
     Other(serde::de::IgnoredAny),
+}
+
+impl Serialize for Const {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Const::Int(i) => s.serialize_i64(*i),
+            Const::Str(t) => s.serialize_str(t),
+            Const::Other(_) => s.serialize_str(""),
+        }
+    }
 }
 
 impl Const {
@@ -69,17 +88,18 @@ impl Const {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Netlist {
     #[serde(default)]
     pub modules: BTreeMap<String, Module>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Module {
     #[serde(default)]
     pub attributes: BTreeMap<String, Const>,
     /// `None` when the file has no `ports` object (an error for the importer).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ports: Option<BTreeMap<String, Port>>,
     #[serde(default)]
     pub cells: BTreeMap<String, Cell>,
@@ -87,7 +107,7 @@ pub struct Module {
     pub netnames: BTreeMap<String, NetName>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Port {
     #[serde(default = "input")]
     pub direction: String,
@@ -98,7 +118,7 @@ fn input() -> String {
     "input".into()
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Cell {
     #[serde(rename = "type")]
     pub ty: String,
@@ -107,12 +127,13 @@ pub struct Cell {
     #[serde(default)]
     pub attributes: BTreeMap<String, Const>,
     /// `None` for cells of unknown type (an error for the importer).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub port_directions: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub connections: BTreeMap<String, Vec<Bit>>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct NetName {
     #[serde(default)]
     pub hide_name: u64,
@@ -128,6 +149,11 @@ pub struct NetName {
 impl Netlist {
     pub fn from_json(text: &str) -> Result<Netlist, String> {
         serde_json::from_str(text).map_err(|e| format!("JSON: {e}"))
+    }
+
+    /// The netlist as Yosys's `read_json` takes it (the schema of `write_json -compat-int`).
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("a netlist of strings and numbers")
     }
 }
 

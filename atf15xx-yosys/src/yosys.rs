@@ -133,6 +133,8 @@ struct Ctx<'a> {
     names: BTreeMap<u64, (String, bool)>,
     in_ports: BTreeMap<Bit, String>,
     inout_ports: BTreeMap<Bit, String>,
+    /// output port bits: bit -> name
+    out_ports: BTreeMap<Bit, String>,
     /// TBUF-driven port bits: port bit -> (A, E)
     tbuf: BTreeMap<Bit, (Bit, Bit)>,
     /// Bits owned by a netlist cell: bit -> (cell name, registered?)
@@ -217,6 +219,10 @@ impl<'a> Ctx<'a> {
             };
         }
         if let Some(n) = self.inout_ports.get(b) {
+            return Ok(Ok((Signal::Pad(n.clone()), pos)));
+        }
+        // a tri-state output port read by the design: the pin, as for an inout
+        if let (true, Some(n)) = (self.tbuf.contains_key(b), self.out_ports.get(b)) {
             return Ok(Ok((Signal::Pad(n.clone()), pos)));
         }
         if let Some(n) = self.in_ports.get(b) {
@@ -440,6 +446,7 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
         names: BTreeMap::new(),
         in_ports: BTreeMap::new(),
         inout_ports: BTreeMap::new(),
+        out_ports: BTreeMap::new(),
         tbuf: BTreeMap::new(),
         owner: BTreeMap::new(),
         nodes: BTreeMap::new(),
@@ -485,7 +492,12 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
         }
         let t = c.ty.as_str();
         if t == "$_TBUF_" {
-            ctx.tbuf.insert(conn(c, "Y")?, (conn(c, "A")?, conn(c, "E")?));
+            let y = conn(c, "Y")?;
+            if ctx.tbuf.insert(y.clone(), (conn(c, "A")?, conn(c, "E")?)).is_some() {
+                // (the flow makes tri-state drivers regular first, `tristate::normalize`; a
+                // netlist that comes here another way must not lose a driver silently)
+                return Err(format!("net {} has more than one tri-state driver ({cn})", ctx.net_name(&y)));
+            }
         } else if !(t == "$sop" || t == "$lut" || is_gate(t) || t == "$_NOT_" || t == "$_BUF_" || storage_kind(t).is_some()) {
             return Err(format!("unsupported Yosys cell {t} ({cn}); run the ATF15xx synthesis script (atf15xx-tool yosys-script) first"));
         }
@@ -542,6 +554,9 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
             }
             "inout" => {
                 ctx.inout_ports.insert(pb.bit.clone(), pb.name.clone());
+            }
+            "output" => {
+                ctx.out_ports.entry(pb.bit.clone()).or_insert_with(|| pb.name.clone());
             }
             _ => {}
         }
