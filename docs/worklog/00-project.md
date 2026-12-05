@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-12-05 (on the bench).** The work of 2026-12-04 on the chip (log 06): periodic check
+47 of 47, tri-states in the new shapes 32 of 32 (`exp_vtri.py`), bench firmware 4 flashed
+and its counter calibrated. 176 RTL runs, the fuse-coverage audit without a gap.
+
 **2026-12-04 (open issues, unsupervised).** Placement traced before a placer was built
 (`tools/flow/search_lost.py`): three rules of the existing placement fixed, no new placer
 (log 02). The XOR term on wide cuts as a candidate of the search; special functions flattened

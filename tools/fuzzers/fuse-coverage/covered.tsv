@@ -115,6 +115,7 @@ cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=0 fold=0 cas_in=0	be
 cas	lends own_pts=1 Pt2Mux=1 XorB=1 fast_in=0 x_to=D Invert=1 fold=0 cas_in=0	bench	txor/v111.jed
 casin	beside a foldback host with CasMux = 1 and an empty sum; own_sum=0	vendor	40 macrocells
 casin	beside a foldback host with CasMux = 1 and an empty sum; own_sum=1	vendor	91 macrocells
+casin	receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=0 own_sum=0	bench	vtri/vtri.jed
 casin	receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=0 own_sum=1	bench	chain/chain.jed
 casin	receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=1 own_sum=1	bench	chain/chain.jed
 casin	receives XorB=0 Pt2Mux=0 Pt1Mux=1 CasMux=0 own_sum=1	vendor	223 macrocells

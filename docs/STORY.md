@@ -1480,3 +1480,14 @@ still used by a dozen runs, the two earlier attempts are on record, and the log 
 a third would need. The bench's firmware has a timer-based counter that compiles and has
 never run. And the chip has not seen any of this: the next thing the bench does when it is
 back is the periodic check.
+
+**The bench, back the next day.** The new counter firmware went onto the Arduino and the
+calibration that had exposed the old one read 0.01 µs of stretch per edge where it had read
+9.30; the ring oscillators gave the same answer as before, this time without arithmetic. The
+periodic check passed, 47 of 47, on a fitter the chip had never seen. And the tri-states got
+their own design on the bench, two drivers on one pin and a Z in a `case`: 32 of 32. It
+almost did not get that far: the build was proven and still refused, because its fit used a
+macrocell in a way no vendor fit and no earlier bench image had (a cell that receives a
+cascade and adds nothing of its own). That audit exists because the chip once contradicted a
+proof; it does not take "proven" as evidence, only a chip that ran it, and an hour later it
+had one.

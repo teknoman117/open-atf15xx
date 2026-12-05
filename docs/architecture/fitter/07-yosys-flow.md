@@ -182,7 +182,9 @@ on it is left untouched.
 *Oracle-verified* against the Verilog semantics by `tools/sim/equiv.py` (its reference model
 derives the pairs separately, sim/03 §E1a): the nine designs `tests/rtl/io*.v` on the
 ATF1504AS-PLCC44, all PROVEN; the released flow's fit of `iobus2` FAILs with a one-step
-counterexample. Unit tests in `tristate.rs`.
+counterexample. Unit tests in `tristate.rs`. *Silicon* (2026-12-05, `tools/silicon/bench/
+exp_vtri.py` on `tests/rtl/vtri.v`, an ATF1508AS): two drivers on one pin and a Z in a
+`case`, every combination of enables and data, 32 of 32 (log 06).
 
 ### F7.4.3 Optimisation before fitting (`atf15xx-fit/src/opt.rs`)
 

@@ -2,6 +2,12 @@
 
 ## Status
 
+**2026-12-05 (the bench back).** What was built without it on 2026-12-04, on the chip:
+the periodic check on that fitter **47 of 47**; tri-states with two drivers on a pin and a
+Z in a `case` 32 of 32 (`exp_vtri.py`, now part of the check); bench firmware 4 flashed, its
+count window no longer stretched (0.01 µs per edge for 9.30). The fuse-coverage audit has no
+combination without evidence (one new, from `vtri`'s image). Journal 2026-12-05.
+
 **2026-12-03 (vendor pad feedback).** The vendor fitter's register feedback through the pad
 of an OE'd output (vendor defect 1) is confirmed on silicon: its fit of `tests/rtl/voecnt.v`
 counts from the pin the bench drives while the outputs are off, ours from its registers (32
@@ -77,6 +83,8 @@ signals ≤ ~20 kHz (user note).
 | vendor `blink.v` fit polarity | vendor JED: leds0 = 0 right after start (source 1) ×3; ours: 1 ×3; both 2.00 Hz → vendor defect 3 confirmed | inline (journal) |
 | vendor fit of a counter with OE'd outputs (`tests/rtl/voecnt.v`, OE1 off, P4/P5 driven by the bench, one clock) | vendor JED: the counter follows the driven P4 (its `q[0]` fed back as `MC16.pad`), 32/32 rounds; ours (`MC16.fb`): the source, 32/32 → vendor defect 1 confirmed; a disabled output's pad reads the external level (F2.8 rule 12) | `bench/exp_voecnt.py` |
 | ring oscillators: through the macrocell feedback (MC50) and through an enabled, unloaded pin (MC37, P30), each into a 13-stage ripple counter on P4/P5; the count's stretch calibrated from the 66.6 MHz oscillator (two taps) | feedback ring 83.4 MHz (half period 6.00 ns; model 8); pin ring 83.8 MHz slow slew (−0.03 ns), 92.9 MHz fast (−0.62 ns); model +5 / +1 ns (35 pF maxima) | `bench/exp_ring.py` |
+| tri-states that are not one buffer on a pin (`tests/rtl/vtri.v`: two drivers on P4, a Z in a `case` on P5) | every combination of the two enables and two data inputs, twice: released or driving the source's value, 32/32; both drivers on with different data: the OR | `bench/exp_vtri.py` |
+| bench firmware 4 (count window by Timer2) | two taps of a divider on the 66.6 MHz oscillator count 16,265 and 8132 per second (ratio 2.0000; firmware 3: 19,182 and 8805); stretch 0.01 µs per edge for 9.30; oscillator 66.61 MHz; rings as before (feedback 85.5 MHz, pin −0.01 / −0.57 ns) | `bench/exp_ring.py` |
 | two-level foldback OE (`designs/fold4.tt2`), common-cube De Morgan (`fold3.tt2`) | 64/64 each | `bench/truth.py`, inline |
 | input register packing (`designs/vinreg.v`) | 0/200 random steps wrong | inline (journal) |
 | 40-bit carry chain (`vcnt40.v`, R4: 39 T flip-flops + 1 carry node), counted across the 40-bit wrap | 36/36, all registers read over JTAG | `bench/exp_vcnt40.py` |
@@ -93,6 +101,7 @@ signals ≤ ~20 kHz (user note).
 | periodic check of `main` 243cda2 (2026-11-30): every bench design rebuilt, proven, programmed, exercised | 18 of 19 checks pass (all 8 images PROVEN; vblink 33.3 Hz at 66.6 MHz; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72 and its negative control 6/72); `vcount` intermittent, a bench clock-line effect (next row) | `tools/silicon/check.sh` |
 | periodic check of `main` 70210a4 (2026-12-01: order-independent placement, cut-mapper and inlining changes, foldback hosting repair): every bench design rebuilt, proven, programmed, exercised | **19 of 19 checks pass** (all 8 images PROVEN; vblink and vcount on silicon; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72, negative control 6/72 as designed, correct image back); 7 min | `tools/silicon/check.sh` |
 | periodic check of branch `fitter-next` 605946d + `voecnt` (2026-12-03: the mapper, output pins by their inputs, the counter with OE'd outputs added) | **45 of 45 checks pass** (17 images PROVEN, 28 bench checks incl. `exp_voecnt.py`), 20 min | `tools/silicon/check.sh` |
+| periodic check of branch `fitter-next` 382f519 + `vtri` (2026-12-05: the fitter of 2026-12-04, bench firmware 4) | **47 of 47 checks pass** (18 images PROVEN, 29 bench checks incl. `exp_vtri.py`), 21 min | `tools/silicon/check.sh` |
 | `vcount` miscounts (2026-11-30): the counter gains a count (8 of 11 bursts) or clears (3) on about 0.1–0.4 % of hand-clocked steps (Uno D4 → P81); the **vendor's fit of the same netlist fails the same way** (7 and 8 bursts per 3,000 steps against ours 4 and 4, alternating, same stimulus) | bench, not fitter: both images PROVEN equal to `vcount.v`; the same image passed 500/500 hours earlier | `.scratch` scripts in the journal entry |
 
 ## Evidence levels
@@ -120,6 +129,37 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-05** (branch `fitter-next`; the user: "bench is available again. verify the
+  things we've worked on") —
+  * **Firmware 4** flashed (`make -C tools/silicon/bench flash`, 2904 bytes) and checked with
+    `exp_ring.py`: the divider taps 16,265 and 8132 per second, a ratio of 2.0000, the
+    oscillator 66.61 MHz, the stretch 0.01 µs per counted edge (firmware 3: 9.30). The rings
+    again: feedback 85.5 MHz (half period 5.84 ns), pin 85.8 MHz slow slew and 94.7 MHz fast
+    (−0.01 and −0.57 ns): the measurement of 2026-12-03, corrected then by calculation, comes
+    out the same uncorrected.
+  * **Tri-states on the chip** (spec F7.4.2a had only proofs): `tests/rtl/vtri.v`, P4 with
+    two drivers and P5 with a Z in a `case`, the enables and data on the bench's four input
+    lines. All 16 input combinations twice, high impedance detected as in `exp_oe1.py`: 32 of
+    32. With both drivers on and different data the pin drives 1, the OR, as the spec says.
+  * **The audit stopped the new design first**: its fit has a macrocell that receives a
+    cascade and has no product term of its own in the sum without the XOR's term (`casin:
+    receives XorB=0 Pt2Mux=0 Pt1Mux=0 CasMux=0 own_sum=0`), which no vendor fit and no bench
+    image had; the RTL test failed on it, PROVEN or not. After `exp_vtri.py` had passed with
+    that image, `coverage.py` (our fits of the dev image's runs, the vendor's fits still on
+    disk, the 95 vectors, the bench images without the ring and vendor-fitted ones): 0
+    combinations without evidence, 126 covered. One line added to `covered.tsv`, from the
+    tool's output; the committed lines kept as they were (two would have changed from
+    `vendor` to `bench` only because part of the vendor corpus of 2026-12-02 is no longer on
+    disk).
+  * **Periodic check** on the fitter of 2026-12-04 (placement rules, wide XOR candidates,
+    special functions flattened, tri-states), with `exp_vtri.py` added: 47 of 47, 21 minutes.
+  ```
+  make -C tools/silicon/bench flash
+  python3 tools/silicon/bench/exp_ring.py
+  python3 tools/silicon/bench/exp_vtri.py
+  tools/silicon/check.sh
+  ```
 
 * **2026-12-04** (no bench: the user, "the bench is currently unavailable") — **Firmware 4,
   unflashed.** The count command's window by Timer2 (CTC, 1 ms compare matches, the flag
@@ -445,17 +485,10 @@ signals ≤ ~20 kHz (user note).
   counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
   ground) to look at. Since 2026-12-02 `exp_verilog.py` reads the whole counter over boundary
   scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
-* **The periodic check has not run on the fitter of 2026-12-04** (the bench was not
-  available): placement (helpers under input pins, the foldback-host repair), the XOR term on
-  wide cuts as a candidate, special functions flattened, tri-states in any shape. Every RTL
-  run is PROVEN (dev image), and the bench designs' fuse maps are those of the last check
-  except where these changes reach them; `tools/silicon/check.sh` when the bench is back.
-* **Bench firmware 4 is not on the Uno** (2026-12-04, written while the bench was not
-  available): `bench.c` times the count window with Timer2 instead of the busy loop that the
-  counted edges stretch (9.3 µs per edge). Compiled (`make -C tools/silicon/bench bench.hex`:
-  2716 bytes), never flashed or run. To do on the bench: `make -C tools/silicon/bench flash`,
-  then `exp_ring.py`, whose calibration must report about 0 µs per edge and the oscillator at
-  66.6 MHz; then the periodic check.
+* ~~**The periodic check has not run on the fitter of 2026-12-04**~~: run 2026-12-05, 47
+  of 47 (journal).
+* ~~**Bench firmware 4 is not on the Uno**~~: flashed 2026-12-05; the calibration reports
+  0.01 µs per edge (journal).
 * Cold power-up state (needs power cycling the board); f_max of whole designs (the bench can
   clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock). Slow vs fast
   slew on an unloaded pin and the speed of one logic level: measured with ring oscillators

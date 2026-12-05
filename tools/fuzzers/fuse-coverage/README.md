@@ -61,6 +61,12 @@ python3 tools/fuzzers/fuse-coverage/coverage.py --runs target/tmp/rtl target/tmp
 `covered.tsv` (signatures and where each was seen: our own listing, no vendor text) and
 `accepted.tsv`. The fuse maps stay in `.scratch/` and `target/`.
 
+## Results (2026-12-05)
+
+One combination more with bench evidence: a cascade receiver with no product term of its own
+in the sum and none on the XOR (`vtri`, `tools/silicon/bench/exp_vtri.py`). 126 covered, 0
+without evidence over the 176 RTL runs under three goals (log 06).
+
 ## Results (2026-12-02)
 
 483 fits of ours (the 163 RTL runs under three goals), 2435 vendor fits, 39 bench images:

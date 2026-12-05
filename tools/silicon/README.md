@@ -39,7 +39,9 @@ with the lender patched to three more settings), the
 output enable from PT5 under its four fuse settings (`exp_oept5.py`), OE1 as
 a global output
 enable (`exp_oe1.py`), a counter whose outputs OE1 turns off reading its registers, not the
-pins the bench drives (`exp_voecnt.py`; the vendor's fit of it reads a pin, spec F2.8 rule 16), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
+pins the bench drives (`exp_voecnt.py`; the vendor's fit of it reads a pin, spec F2.8 rule 16),
+tri-states that are not one buffer on a pin (`exp_vtri.py`: two drivers on one pin and a Z in a
+`case`, spec F7.4.2a), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
 (`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
 and the lender test again, which leaves a correct image on the chip. One line per check, a summary,
@@ -68,13 +70,13 @@ Uno firmware where they need more, e.g. the SPI slave in `examples/spi/uno`). Wi
 `docs/worklog/06-silicon.md`. Edge counts (`c`) of firmware 3 are stretched: the window is a busy
 loop that the counting interrupts slow down, 9.3 µs per counted edge (2026-12-03), so a count c of
 a rate f is f / (1 − k f): 4 % high at 4 kHz, 18 % at 19 kHz; `exp_ring.py` calibrates k from two
-taps of a divider. Firmware 4 (`bench.c` since 2026-12-04) times the window with Timer2; it
-compiles and has **not been flashed or run** (the bench was not available): the Uno still runs
-3, `bench.py` takes both (`Bench.version`).
+taps of a divider. Firmware 4 (`bench.c` since 2026-12-04, on the bench's Uno since 2026-12-05)
+times the window with Timer2: 0.01 µs per edge by the same calibration. `bench.py` takes both
+(`Bench.version`).
 
 ```
-make -C tools/silicon/bench flash            # firmware 4 onto the Uno
-python3 tools/silicon/bench/exp_ring.py      # its calibration line must then report about 0 us per edge
+make -C tools/silicon/bench flash            # the firmware onto the Uno
+python3 tools/silicon/bench/exp_ring.py      # its calibration line reports the stretch per edge
 ```
  Experiments: `exp_ring.py` (ring oscillators through a feedback and through a pin),
 `probe_blink.py`, `exp_state_prio.py`, `exp_verilog.py`,
