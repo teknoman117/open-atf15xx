@@ -1430,3 +1430,53 @@ carried, unnoticed, since a blink at 33 Hz barely feels it. Two taps of one divi
 stretch and the oscillator together. Corrected, the pin costs nothing on an unloaded pin
 (−0.03 ns at slow slew, −0.6 ns at fast), where the model adds the datasheet's 5 and 1 ns for
 a loaded one. The model keeps its bound; the bench knows its own error now.
+
+## Chapter 37: A day without the bench (2026-12-04)
+
+Four jobs, no supervision, and the bench switched off. Three of them turned out to be about
+looking before building.
+
+**The placer that was not needed.** The plan said "a real placer": fan-in aware, checked
+against the interconnect, annealing perhaps. The standing rule says to question the placement
+first, so the search's trace was given two more numbers per attempt (the macrocells a netlist
+asks for, the delay it was mapped for) and a small script listed every failed netlist that
+would have beaten the build's result. The list was short and it was not about algorithms. A
+registered 22-bit compare failed on a part with 39 macrocells free of logic, because a cascade
+helper refused any macrocell that had a pin placed on it, and 44 input pins had been placed
+first; the specification itself says a pad and a helper's product terms share a macrocell. A
+block without a host for a foldback ended the attempt, where a block without routing moves a
+cell out and tries again. And when the first placer found no macrocell and the second placed
+everything and failed routing, the loop reported the first failure, which no repair knows how
+to work on. Three rules fixed: the compare 30 → 25 macrocells at 100 MHz, its 24-bit brother
+35 → 27, the 16-bit accumulator two smaller. No annealer was written, and the log says why.
+
+**Four better, six worse, as a menu.** The XOR term on wide cuts had been shelved the day
+before for helping four designs and hurting six. A search that keeps the best of what it
+tries does not need a mode to be right every time: offered as a candidate, only for the
+strategy families whose covers actually need expansion, it kept the four gains (a 24-bit
+accumulator from 32 to 56 MHz) and none of the losses, for a fifth more build time. With that
+the last design that had been behind the old scan went ahead of it.
+
+**Tri-states, and three ways to be wrong quietly.** "Implement inout support" sounded like a
+feature; `inout` with one `en ? d : 'z` already worked. Ten small designs in the other shapes
+found three silent errors. Two drivers on one pin: the importer kept a map from pin to driver,
+and the second driver replaced the first; the build remarked that an input was unused. A `'z`
+in a `case` statement: built, with the pin driven always, because the synthesis pass that
+makes tri-state buffers reads two-way multiplexers only; and the proof's reference model lost
+the `'z` the same way, so the proof would have passed. The fix is one idea, a tri-state value
+is a pair (data, enable) that every net carries to a pin, written twice on purpose: once in
+the flow and once, separately, in the reference model. Then the dev image failed the
+`case` design under two of the three goals. The pass ran on the finished netlist, and under
+those goals the netlist had been through a LUT mapper that had swallowed the multiplexer
+between a driven value and a `'z`; the enable was simply gone. The pass now runs right after
+elaboration, before anything can optimise, and only for designs that need it, so that every
+other design still gets byte for byte the fit it had. The vendor's fitter, asked about the ten
+new netlists, was one macrocell ahead on one of them: comparators kept alive for output
+enables that are a single product of two pins. Nobody had flattened special functions since
+the scan's inlining passes were deleted; now something does.
+
+**What stayed open.** The two late refinements did not become styles of the mapper; they are
+still used by a dozen runs, the two earlier attempts are on record, and the log now says what
+a third would need. The bench's firmware has a timer-based counter that compiles and has
+never run. And the chip has not seen any of this: the next thing the bench does when it is
+back is the periodic check.

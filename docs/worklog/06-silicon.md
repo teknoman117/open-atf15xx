@@ -445,6 +445,11 @@ signals ≤ ~20 kHz (user note).
   counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
   ground) to look at. Since 2026-12-02 `exp_verilog.py` reads the whole counter over boundary
   scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
+* **The periodic check has not run on the fitter of 2026-12-04** (the bench was not
+  available): placement (helpers under input pins, the foldback-host repair), the XOR term on
+  wide cuts as a candidate, special functions flattened, tri-states in any shape. Every RTL
+  run is PROVEN (dev image), and the bench designs' fuse maps are those of the last check
+  except where these changes reach them; `tools/silicon/check.sh` when the bench is back.
 * **Bench firmware 4 is not on the Uno** (2026-12-04, written while the bench was not
   available): `bench.c` times the count window with Timer2 instead of the busy loop that the
   counted edges stretch (9.3 µs per edge). Compiled (`make -C tools/silicon/bench bench.hex`:

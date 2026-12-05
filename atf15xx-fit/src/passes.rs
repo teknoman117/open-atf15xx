@@ -39,6 +39,14 @@ pub fn map_points(
     if merged > 0 {
         log.push(format!("{merged} clock enables merged"));
     }
+    // special functions flattened into the nodes they read, where they then need no macrocell
+    // (spec F11.4a; ATF15XX_MAP_OFF=specials, a test hook)
+    if std::env::var("ATF15XX_MAP_OFF").map_or(true, |v| !v.contains("specials")) {
+        let n = d.inline_special_nodes(keep);
+        if n > 0 {
+            log.push(format!("{n} special functions flattened"));
+        }
+    }
     let mut o = crate::map::MapOptions::for_arch(arch);
     o.max_terms = mp;
     o.toggles = toggles;

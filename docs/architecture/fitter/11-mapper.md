@@ -262,11 +262,27 @@ maps only for look-ups (F9.13).
 
 `passes::map_points(base, arch, …)` gives the netlists of one enumeration, one per delay bound
 (the fastest, 3 more a level apart, and none: the smallest cover the mapper finds, however
-slow, which is where a dense design fits): clock enables merged (F11.4), the mapper, then latch
+slow, which is where a dense design fits): clock enables merged (F11.4), special functions
+flattened (below), the mapper, then latch
 resets (`opt::recover_latch_resets`), dead cells removed and sums over the product limit split
 (`opt::split_large`: only a node's own function can be over it). The strategy's late passes
 (F10.3 passes 8–10: output registers absorbed, special functions legalised, hinted nodes made
 foldbacks) and the fit follow as for any strategy.
+
+**Special functions flattened** (`Design::inline_special_nodes`, 2026-12-04). The mapper
+covers data functions; the inputs of a clock enable, reset, preset or output enable are
+signals that have to exist, so a combinatorial node read only by one of them stayed a
+macrocell. Before mapping, such a function takes in the combinatorial nodes it reads (not
+kept ones; nodes of nodes too, within 64 products) when the flattened function then stays in
+place without a macrocell, by the rules of the legalisation (F10.3): one product, or the
+complement of one (a foldback), or for a reset two products of which one is a single literal.
+Otherwise it is left as it was. Nodes that nothing reads any more go with the dead cells.
+The case that showed it: outputs enabled by decoded conditions of a `case`
+(`tests/rtl/iocase.v` on the ATF1504AS: 8 macrocells for the vendor's 6, the comparators
+`sel == 0` and `sel == 1` kept for enables that are one product of the two select pins;
+5 with this). Of the 174 other RTL runs none changes (host, area goal). Clocks are left
+alone. Test hook `ATF15XX_MAP_OFF=specials`; unit test
+`map::tests::special_functions_take_in_the_nodes_they_read`.
 
 ## F11.9 Strategies
 

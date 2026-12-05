@@ -482,6 +482,38 @@ fn a_wide_cut_takes_the_xor_term() {
     assert!(r.helpers > 0 || r.cells > 1);
 }
 
+/// Special functions flattened into the nodes they read (spec F11.8): two outputs enabled by
+/// decoded conditions of two select pins, as a `case` leaves them. `n0 = !s0·!s1`,
+/// `n1 = s0·!s1`; `x`'s enable `!n1` is the complement of one product of the pins (a
+/// foldback), `y`'s enable `n0` one product. Neither node is read by anything else, so both
+/// go; an enable that would need a macrocell of its own (`z`: `n0 + s0·s1·a`, two products
+/// and a two-product complement) is left reading its node.
+#[test]
+fn special_functions_take_in_the_nodes_they_read() {
+    let (s0, s1, a) = (pad("s0"), pad("s1"), pad("a"));
+    let n0 = comb("n0", sop(&[&[(s0.clone(), false), (s1.clone(), false)]]));
+    let n1 = comb("n1", sop(&[&[(s0.clone(), true), (s1.clone(), false)]]));
+    let mut x = out("x", sop(&[&[(a.clone(), true)]]));
+    x.oe = Some(sop(&[&[(node("n1"), false)]]));
+    let mut y = out("y", sop(&[&[(a.clone(), false)]]));
+    y.oe = Some(sop(&[&[(node("n0"), true)]]));
+    let mut d = design(&["s0", "s1", "a"], vec![n0.clone(), n1.clone(), x.clone(), y.clone()]);
+    assert_eq!(d.inline_special_nodes(&[]), 2);
+    let oe = |d: &Design, n: &str| d.cell(n).unwrap().oe.clone().unwrap();
+    assert!(oe(&d, "x").signals().iter().chain(oe(&d, "y").signals().iter()).all(|s| matches!(s, Signal::Pad(_))));
+    assert_eq!(oe(&d, "y").0.len(), 1);
+    assert_eq!(oe(&d, "x").complement().0.len(), 1);
+    // kept nodes are not looked into
+    let mut k = design(&["s0", "s1", "a"], vec![n0.clone(), n1.clone(), x, y]);
+    assert_eq!(k.inline_special_nodes(&["n0".to_string(), "n1".to_string()]), 0);
+    // an enable that would not stay in place is left alone
+    let mut z = out("z", sop(&[&[(a.clone(), true)]]));
+    z.oe = Some(sop(&[&[(node("n0"), true)], &[(s0, true), (s1, true), (a, true)]]));
+    let mut d2 = design(&["s0", "s1", "a"], vec![n0, n1, z]);
+    assert_eq!(d2.inline_special_nodes(&[]), 0);
+    assert!(oe(&d2, "z").signals().contains(&node("n0")));
+}
+
 /// A latch built of gates (a combinatorial loop) is mapped around: the node that closes the
 /// loop stays a cell.
 #[test]

@@ -701,6 +701,71 @@ impl Design {
         self.legalize_special_functions_with(false)
     }
 
+    /// Special functions flattened into the nodes they read (spec F11.4a): a clock enable,
+    /// reset, preset or output enable that reads combinatorial nodes takes their functions
+    /// into its own when it then stays in place without a macrocell: one product, or the
+    /// complement of one (a foldback), or for a reset two products with a single literal (the
+    /// places [`Self::legalize_special_functions_with`] accepts). Otherwise it is left as it is.
+    /// A node read by nothing else then goes with the dead cells. `keep`: nodes not to look
+    /// into (kept by the design or by number). Returns the number of functions flattened.
+    ///
+    /// The mapper covers the data functions; a special function's inputs are signals that have
+    /// to exist. Without this a decoded condition (`sel == 2`, as Yosys writes a `case`) stays a
+    /// macrocell for an enable that is one product of the select pins.
+    pub fn inline_special_nodes(&mut self, keep: &[String]) -> usize {
+        /// Products an expansion may reach before the function is left alone.
+        const RAW: usize = 64;
+        let node_of: BTreeMap<String, (Sop, bool)> = self
+            .cells
+            .iter()
+            .filter(|c| c.storage == Storage::Comb && !c.is_output && c.node.is_none() && !keep.contains(&c.name))
+            .map(|c| (c.name.clone(), (c.data.clone(), c.active_low)))
+            .collect();
+        if node_of.is_empty() {
+            return 0;
+        }
+        let flat = |f: &Sop| -> Option<Sop> {
+            let mut g = f.clone();
+            // (nodes of nodes: until none is left, within a few rounds)
+            for _ in 0..8 {
+                let Some(n) = g.signals().into_iter().find_map(|s| match &s {
+                    Signal::Fb(n, false) if node_of.contains_key(n) => Some((s.clone(), n.clone())),
+                    _ => None,
+                }) else {
+                    return Some(g);
+                };
+                let (data, low) = &node_of[&n.1];
+                let comp = data.complement_within(RAW * 4)?;
+                let (pos, neg) = if *low { (&comp, data) } else { (data, &comp) };
+                g = g.substitute(&n.0, pos, neg);
+                if g.0.len() > RAW {
+                    return None;
+                }
+                g = g.minimize();
+            }
+            None
+        };
+        let mut made = 0;
+        for c in self.cells.iter_mut() {
+            for (tag, slot) in [("CE", &mut c.ce), ("AR", &mut c.ar), ("AP", &mut c.ap), ("OE", &mut c.oe)] {
+                let Some(f) = slot.as_ref() else { continue };
+                if !f.signals().iter().any(|s| matches!(s, Signal::Fb(n, false) if node_of.contains_key(n))) {
+                    continue;
+                }
+                let Some(g) = flat(f) else { continue };
+                let lits = g.0.iter().filter(|p| p.len() == 1).count();
+                let fits = g.0.len() <= 1
+                    || g.complement_within(RAW).is_some_and(|k| k.0.len() == 1)
+                    || (tag == "AR" && g.0.len() == 2 && lits >= 1);
+                if fits {
+                    *slot = Some(g);
+                    made += 1;
+                }
+            }
+        }
+        made
+    }
+
     /// As [`Self::legalize_special_functions`]; with `fold_ok`, functions of up to 15 products
     /// stay in place for the fitter's two-level foldback (NAND of NANDs, `fit::one_product`).
     pub fn legalize_special_functions_with(&mut self, fold_ok: bool) {

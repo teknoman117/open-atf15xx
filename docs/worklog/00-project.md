@@ -2,6 +2,20 @@
 
 ## Status
 
+**2026-12-04 (open issues, unsupervised).** Placement traced before a placer was built
+(`tools/flow/search_lost.py`): three rules of the existing placement fixed, no new placer
+(log 02). The XOR term on wide cuts as a candidate of the search; special functions flattened
+into the nodes they read (log 10). Verilog tri-states in any shape: several drivers on a pin,
+a `'z` behind a multiplexer or in a `case`, internal buses (spec F7.4.2a, log 05), with two
+silent errors of the flow found on the way and the proofs' reference model rewritten for it
+(sim/03 §E1a, log 04). 175 RTL runs, every fit PROVEN under each goal (dev image); against
+the baselines of 2026-12-03 area 11 runs better, density 8, speed 9, none worse. Not done:
+the late refinements as mapper styles (log 10). Not run: anything on the bench, which was
+unavailable (periodic check and firmware 4 are open in log 06). Also since 2026-12-03:
+`counter64` ahead of the old scan (a slow fit placed again), false paths through pins left
+out of the timing, the vendor's pad feedback confirmed on silicon, ring oscillators (logs 10,
+04, 06).
+
 **2026-12-03 (the mapper).** The Verilog flow's fitting strategy scan (up to 759 strategy runs
 a build) is replaced by a mapper (`atf15xx-fit/src/map/`, spec F11, log 10): which functions
 become cells, by the macrocell's own cost and a delay model, for a bound on the delay,

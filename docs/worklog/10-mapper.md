@@ -214,6 +214,19 @@ Each with what else was on the table.
 
 ## Journal
 
+* **2026-12-04** — **Special functions flattened** (spec F11.8). The vendor's fitter on the
+  new tri-state designs' netlists (wine, `vendor_oracle.sh`, 10 runs): all ten fit both ways;
+  under density ours smaller in two and the same in eight; under the area goal `iocase` on
+  the ATF1504AS took 8 macrocells for the vendor's 6 at the same 13 ns (our density build 5,
+  from an ABC LUT mapping, which the area goal does not take). The three extra cells were
+  the `case` comparators (`sel == 0`, `sel == 1`, and one more) kept only for output enables:
+  the mapper covers data, and a special function's inputs just have to exist. Yet the enable
+  of the four bus bits is `!(s0·!s1)`: the complement of one product of two pins, a
+  foldback. `Design::inline_special_nodes` flattens a clock enable, reset, preset or output
+  enable into the nodes it reads when it then stays in place; `iocase` 8 → 5, the other 174
+  runs the same fuse maps (host, area goal). The old scan's inlining passes had done this
+  for everything; the mapper took over the data and nobody the rest.
+
 * **2026-12-04** — **The mapper's output buffer.** `search_lost.py` listed 45 runs with fits
   "slower than mapped": combinational designs mapped for 9 ns and fitted at 13, registered
   ones mapped for 9 and fitted at 10. The mapper timed outputs with `tOD1` (fast slew, 1 ns
