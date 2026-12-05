@@ -405,8 +405,20 @@ Each with what else was on the table.
 ## Open issues
 
 * **The late refinements** (`retime.rs`, `flatten_critical`) stay until what they do is a
-  style of the mapper: retiming over more than one register stage, flattening. Two runs
-  still gain from them.
+  style of the mapper: retiming over more than one register stage, flattening. Measured
+  again 2026-12-04 (dev image, the best fit of each run): the late retiming is in 3 runs
+  under area and 5 under speed (`acc16`, `acc24`, `acc32`, `timer16` on the ATF1508AS,
+  `timer16_pinned`, `alu8_pinned`), the flattening in 3 under density and 1 under speed, so
+  neither can go. Two mapper versions were tried and lost (retimed cuts over several stages;
+  a retimed twin of every point: journal 2026-12-03). What the late passes have that the
+  mapper lacks: they work on the chosen cover, with sums of up to 30 products composed
+  through the registers' own mapped next-state functions, where the mapper's cuts are
+  enumerated once, before any cover is chosen, within 36 leaves. A mapper version would
+  refine after selection: for the nodes on the longest paths of a cover, the cut merged with
+  its latest leaf's chosen cut (flattening) or composed with the chosen covers of the
+  registers it reads (retiming), added to the node's cuts, and the selection run again.
+  That needs the cut store to change after `Mapper::new` (it is immutable, and `map` takes
+  `&self` for the five bounds); not built.
 * ~~**`counter64`** (the RTL test, built with `jtag off`): 69 macrocells at 100 MHz for the
   scan's 67~~: 65 at 100 MHz on the ATF1508AS-TQFP100 since 2026-12-03 (outputs where their
   feedbacks route, F11.9; journal).
