@@ -114,6 +114,11 @@ pins (the input setup time of those pins grows by that level; a `tsu` target ran
 down, F8.7). It does not catch nodes that read an input pin, or whose registers' next-state
 logic is itself wide (carry nodes of adders).
 
+Since 2026-12-05 the mapper makes the same registers for its own netlists (F11.5a, retimed
+cuts through a cover); this pass still runs on the best strategy and wins where the mapper's
+cover has a node in one cell that this pass finds in pieces (worklog 10). Test hook
+`ATF15XX_RETIME_TRACE`: each node retimed, its products, what it read and what it reads.
+
 Equivalence: the retimed register equals the node's function of the registers in every cycle;
 `tools/sim/equiv.py` proves the builds as before (signal correspondence finds the register
 equal to the source's node). Tests: `retime::tests` (a counter's terminal count simulated

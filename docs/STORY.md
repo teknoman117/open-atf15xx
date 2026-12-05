@@ -1546,3 +1546,41 @@ the untouched source in the other simulator, which never heard of the second rai
 out 2852. And twenty-three older designs turned out to have had `x` in them all along
 without one in their source: the branch of a multiplexer that a register stops loading once
 the tool has turned its condition into a clock enable.
+
+## Chapter 39: The register that reads itself (2026-12-05)
+
+Two passes had been waiting since the mapper replaced the scan: a retiming and a flattening
+that ran at the very end, on the best fit only, because the mapper could not do what they
+did. Twice I had tried to teach it and twice nothing moved. This time I started by asking
+the old pass what it actually does, with a trace on the 16-bit accumulator. The answer was
+almost embarrassing in its plainness: it turns the propagate signal of every bit into a
+register, and the data of that register reads the signal itself, and a carry, and one pin.
+Four inputs, three products.
+
+The mapper could not make that cut for two reasons that had each looked like common sense
+when I wrote them. It composed a node's next value from the registers' data taken blind,
+before any cover existed, and blind it takes the adder flat, which is hopeless from a few
+bits on. And it required every leaf of a cut to come before the node in the order, which
+rules out a register that reads its own output. But a register that reads its own output is
+the most ordinary thing in a counter.
+
+Lifting both was the easy half. The first result was twenty-nine new cuts and not a
+nanosecond gained, twice, for two different reasons. The selection asks of each node "which
+way arrives first", and counted a retimed node's data arrival as its arrival; the data comes
+down the carry chain, so the register always looked late. It is not an arrival, it is a
+deadline: it only has to be inside the clock period. So the fastest cover became a search
+for the smallest period that works. That found nothing either, because each trial began
+with every node as a plain cell, and a propagate register's data is only early if the
+carries read registers, that is, if the propagate nodes already are registers. The hen and
+the egg. Starting each trial from the hopeful end, everything as early as it could possibly
+be, and letting the hopes that fail fall out, finally moved the number: 26 ns to 18.
+
+Then one unrelated design got a macrocell bigger, with none of the new cuts in it: more
+choices, a different stumble in the area steps. The mapper now also tries the old ways at
+the same bound and keeps the smaller. On the day's count the accumulators are faster or
+smaller, five runs, the largest gain 95 macrocells down to 82 at the same speed, and nothing
+is worse.
+
+The two old passes are still there. One design wants the other half, flattening after the
+cover is chosen; another is slow for a reason the mapper cannot see at all, a pinned cell
+with pinned neighbours and nowhere to put its helpers.

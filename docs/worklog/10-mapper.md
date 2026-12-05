@@ -2,6 +2,15 @@
 
 ## Status
 
+**2026-12-05 (retimed cuts through a cover)** — What the late retiming pass did for the
+accumulators is a style of the mapper now (spec F11.5a): a node's next value composed
+through the cells the cover chose, a chain link by link, and a new register that may read
+itself and the nodes behind it. Dev image, three goals, 190 runs, every fit PROVEN and its source simulated:
+against the baselines 4 runs better under area and 5 under speed, none worse (`acc24` on the
+ATF1508AS 82 macrocells for 95 at 55.6 MHz; `acc16` 55.6 MHz for 43.5 on the ATF1504AS and
+with the fixed pinout). The late passes stay: `timer16` and
+`alu8_pinned` still need them, for other reasons (Open issues). Journal 2026-12-05.
+
 **2026-12-04 (the XOR term on wide cuts, as candidates)** — The mode that was 4 better and 6
 worse as the mapper's default is queued beside the others for the families whose covers
 expand (spec F11.9). With the day's placement fixes (log 02), dev image, 165 runs per goal,
@@ -214,6 +223,85 @@ Each with what else was on the table.
 
 ## Journal
 
+* **2026-12-05** (branch `fitter-next`; the user: "continue on the mapper styles item") —
+  **Retimed cuts through a cover** (spec F11.5a, F11.7 step 4a).
+  * *Measured first* (host, Yosys 0.69, `ATF15XX_NO_REFINE=1` against the tree as it was):
+    without the late passes 3 runs are worse under area, none under density, 5 under speed:
+    `acc16`, `acc24`, `acc32` on the ATF1508AS, `timer16` on both parts, `alu8_pinned`. The
+    flattening pass is in none of the density runs' differences any more.
+  * *What the late pass does there* (`ATF15XX_RETIME_TRACE`, a new hook, on `acc16`): it
+    retimes the propagate and generate nodes of every bit, each 3 to 5 products over four
+    signals: the node itself, a carry, another node, and a pin. Two things the mapper's
+    retimed cuts could not be. The data of the bit's register is taken as the cover has it
+    (through the carry), where the enumeration takes a register's data cut blind and gets
+    the adder flat. And the new register's data reads the node itself and a carry that
+    comes after it in the order, which the enumeration rules out (a leaf must come before
+    the node).
+  * *Built:* `Mapper::retime_through`, before the bounds are swept, for the cover of each
+    bound: next values by the cover's cuts, a node's retimed function as the next value of
+    the node for the nodes behind it, any leaf allowed.
+  * **Mistake 1: cuts and no gain.** 29 cuts on `acc16` and the fastest bound unchanged. The
+    selection takes for each node the way that arrives first, counting a retimed node's
+    endpoint (its data's arrival) as its arrival; a propagate node's data comes through the
+    carry chain, so as a register it looked later than as a cell. The endpoint is a
+    constraint, not an arrival: it has to be within the design's delay. `Mapper::fastest` now
+    searches the lowest delay `T` for which, with those endpoints allowed up to `T`, the
+    design has delay `T` (bisection).
+  * **Mistake 2: still no gain.** Each trial started from the nodes as cells; a propagate
+    node's data is early only if the carries read registers, that is, if the propagate nodes
+    are registers. Each trial now starts from every node as early as it can be and repeats
+    until nothing changes. `acc16`: 26 ns → 18 ns, 34 → 26, 42 → 34 by family.
+  * *Times around a loop:* a pass in order no longer gives every time (`Mapper::settle`; the
+    retimed endpoints required before the sweep back).
+  * **One run worse, and why** (`nco12`, 55 macrocells → 56 at the same speed under the speed
+    goal, and a slower, smaller fit chosen under area): the same bound, no retimed node in
+    the cover, one cell more. More ways to build a node are more ways for the area steps to
+    go wrong. `map` now also selects with the enumeration's retimed cuts alone and with none,
+    at the bound the full selection reaches, and keeps the smallest (the faster of equal
+    ones): a point of the sweep is never larger than before at the same delay.
+  * *Tried, no gain, removed:* cuts through the cover for the nodes a cover absorbs too
+    (`timer16` wants retimed pieces of an 8-bit compare that the fastest cover has in one
+    cell; the pieces got their cuts and no reader has a cut over them).
+  * *Not the mapper's:* `alu8_pinned`. The mapper maps it for 26 ns and the fits are at 42:
+    the zero flag's sum is split by the fit (`z_SUM$0`, two levels more), because its cell
+    is pinned between pinned cells and has no room for cascade helpers. The late pass's
+    netlist happens to need none there. A mapper that knew a pinned cell's neighbours would
+    not offer the wide sum (Open issues, "Blocks in the mapper").
+  * Result (dev image, snapshot `m24`, Yosys 0.71; 190 runs, 188 fits, all PROVEN and
+    `source: PASS` under each goal; macrocells, MHz):
+
+    | run | area before → now | speed before → now |
+    |---|---|---|
+    | `acc16` ATF1508AS | 35, 25.6 → 51, 55.6 | 55, 55.6 → 51, 55.6 |
+    | `acc16_pinned` ATF1508AS | 35, 25.6 → 51, 55.6 | 48, 43.5 → 51, 55.6 |
+    | `acc16` ATF1504AS | the same | 46, 43.5 → 51, 55.6 |
+    | `acc24` ATF1508AS | 95, 55.6 → 82, 55.6 | 95, 55.6 → 82, 55.6 |
+    | `acc32` ATF1508AS | 103, 38.5 → 102, 38.5 | 103, 38.5 → 102, 38.5 |
+
+    Density: no run changes. No other run's result changes under any goal (the baselines'
+    176 others and the 14 new of 2026-12-05). The suite: 106, 169 and 176 s for 93, 166 and
+    173 (the selections at each bound are three now, and `fastest` a search). On the host
+    (Yosys 0.69) the same five runs, and without the late passes four of the six runs that
+    needed them now match or beat them (`acc16`, `acc24`, `acc32`; `timer16` and
+    `alu8_pinned` do not). The vendor's fitter on the changed runs' netlists fits none of
+    them but `acc16` on the ATF1504AS under area (50 macrocells at 22.7 MHz for our 35 at
+    32.3). Two host builds of the suite: 190 identical fuse maps (`rtl_compare.py --same`).
+    Only the runs above and `timer16` (two runs, the same result or a macrocell fewer) have
+    other fuse maps than before: no design of the bench among them, so the periodic silicon
+    check was not run again.
+  * Tests: `atf15xx-fit/tests/mapping.rs` on the netlist the flow gives the mapper for
+    `acc16` (`ATF15XX_MAP_DUMP`, a new hook, wrote it): a level faster after the refinement,
+    the same design by `map::check` for every bound. A hand-built accumulator did not
+    serve: with propagate, generate and carry nodes written out, the mapper was at that
+    structure's floor without the new cuts, in four variants.
+  ```
+  ATF15XX_NO_REFINE=1 make -C tests/rtl build GOAL=speed OUT=$PWD/.scratch/noref     # without the late passes
+  python3 tools/flow/rtl_compare.py .scratch/ref-speed .scratch/noref --goal speed --list
+  ATF15XX_RETIME_TRACE=1 target/release/atf15xx-tool build tests/rtl/acc16.v -d ATF1508AS-TQFP100 --optimize speed -o out/
+  ATF15XX_FLOW_DEBUG=1 ATF15XX_MAP_CRITICAL=1 target/release/atf15xx-tool build ...   # what sets the fastest cover's delay
+  cargo test --release -p atf15xx-fit --test mapping
+  ```
+
 * **2026-12-04** — **Special functions flattened** (spec F11.8). The vendor's fitter on the
   new tri-state designs' netlists (wine, `vendor_oracle.sh`, 10 runs): all ten fit both ways;
   under density ours smaller in two and the same in eight; under the area goal `iocase` on
@@ -417,21 +505,20 @@ Each with what else was on the table.
 
 ## Open issues
 
-* **The late refinements** (`retime.rs`, `flatten_critical`) stay until what they do is a
-  style of the mapper: retiming over more than one register stage, flattening. Measured
-  again 2026-12-04 (dev image, the best fit of each run): the late retiming is in 3 runs
-  under area and 5 under speed (`acc16`, `acc24`, `acc32`, `timer16` on the ATF1508AS,
-  `timer16_pinned`, `alu8_pinned`), the flattening in 3 under density and 1 under speed, so
-  neither can go. Two mapper versions were tried and lost (retimed cuts over several stages;
-  a retimed twin of every point: journal 2026-12-03). What the late passes have that the
-  mapper lacks: they work on the chosen cover, with sums of up to 30 products composed
-  through the registers' own mapped next-state functions, where the mapper's cuts are
-  enumerated once, before any cover is chosen, within 36 leaves. A mapper version would
-  refine after selection: for the nodes on the longest paths of a cover, the cut merged with
-  its latest leaf's chosen cut (flattening) or composed with the chosen covers of the
-  registers it reads (retiming), added to the node's cuts, and the selection run again.
-  That needs the cut store to change after `Mapper::new` (it is immutable, and `map` takes
-  `&self` for the five bounds); not built.
+* **The late refinements** (`retime.rs`, `flatten_critical`) stay: two designs still need
+  them (2026-12-05, host, `ATF15XX_NO_REFINE=1`; the accumulators no longer do, journal).
+  * `timer16` under the speed goal (66.7 MHz for 55.6, on both parts): the late passes
+    retime two pieces of the compare `cnt[15:8] == cmp` and flatten the zero detect into the
+    register behind it, 15 ns with a foldback. The mapper's fastest cover has the compare in
+    one cell, 16 leaves, which cannot be retimed (the product of eight next values) and
+    whose pieces are absorbed. What it would take: next values for the absorbed nodes (tried:
+    they get their cuts) *and* cuts of the readers over those nodes, which the enumeration
+    has pruned; that is cut refinement after selection for ordinary cuts, the flattening
+    half of this item.
+  * `alu8_pinned` under the area goal: a fit slower than mapped for a reason placement
+    knows and the mapper does not (a pinned cell without room for helpers; journal).
+  * To measure in the dev image again: whether the flattening pass is still in any run's
+    best fit (on the host it is in none of the differences).
 * ~~**`counter64`** (the RTL test, built with `jtag off`): 69 macrocells at 100 MHz for the
   scan's 67~~: 65 at 100 MHz on the ATF1508AS-TQFP100 since 2026-12-03 (outputs where their
   feedbacks route, F11.9; journal).

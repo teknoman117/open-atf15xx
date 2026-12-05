@@ -206,6 +206,56 @@ mapper it is a style like the others, chosen where it is the fastest or the smal
   target bounds it (F8.7), and `--no-retime` (`SearchOptions::retime` off) keeps every
   register of the design where it is.
 
+**Retimed cuts through a cover** (`Mapper::retime_through`, 2026-12-05). The retimed cuts
+above are made at the enumeration, before any cover exists: per register one of its data's
+cuts taken blind (the one with the fewest nodes among its leaves, and the one with the fewest
+leaves), and no leaf that is the node itself or a node behind it. Both rules keep out what
+matters most. In an accumulator `q <= q + r` the node to retime is the propagate `p = q ⊕ r`
+of a bit: the bit's next value is `p ⊕ carry`, so the node's next value reads the node itself
+and the carry, a node behind it; and the data cut that goes around the carries is the adder
+flat, over the limit from a few bits on. So, before the bounds are swept
+(`passes::map_points`), for the cover of each bound that will be swept:
+
+* **Next values.** A register's next value is its data by the cut *that cover* gave it, with
+  the cover's cells among its leaves. A combinatorial node's next value is its retimed
+  function: the one the cover uses, or the one made in this pass just before (nodes in
+  order), whether or not the node ends up a register. So a chain is retimed link by link
+  (the "all below are zero" signals of a counter, the carries of an accumulator).
+* **The cut.** A node of the cover (not kept, no pin) whose chosen cut reads only signals with
+  a next value, all of one clock and reset: its function of those next values, by the
+  composition of F11.3, within `max_inputs` leaves and `max_terms` terms; also factored by
+  foldbacks. Its leaves may be the node itself and nodes behind it: the new register closes
+  the loop, as any register's data may read what reads the register. The value at reset, for
+  the polarity of the new register: registers are 0, a leaf that is a node has its own value
+  there.
+* The new cuts are added to the nodes' retimed cuts (`Node::retimed`, behind the
+  `enumerated` ones), twice over all bounds or until a round adds none. The fastest bound is
+  taken afterwards: it may have fallen.
+
+**Times around such a loop.** One pass over the nodes in order no longer gives every time: a
+retimed node's endpoint reads the arrival of a node behind it.
+
+* A retimed node's output arrives like a register's whatever it reads, so one more pass in
+  order makes every arrival final, and the endpoints follow (`Mapper::settle`, after each
+  round of F11.7).
+* Required times: the retimed nodes' data are endpoints and are required first, before the
+  sweep back through the nodes.
+* **The fastest cover** is not the node's own affair any more. As a register a node arrives
+  at once, and what it costs is its endpoint, the arrival of its data, often through a long
+  chain; that endpoint need not be early, only within the design's delay, which depends on
+  how the other nodes are built. So the lowest delay `T` is searched (bisection to 0.25 ns)
+  for which this holds: with every retimed endpoint allowed up to `T` and each node built
+  the way that arrives first, the design's delay is at most `T`. Each trial starts from
+  every node as early as it can be (a retimed cut may be taken while the nodes it reads have
+  no arrival yet) and repeats the pass until no node changes its way (at most 8 times); a
+  bound that works keeps working when raised.
+
+*Tests*: `tests/mapping.rs` (the netlist the flow gives the mapper for `tests/rtl/acc16.v`: a level faster, and the same design, by `map::check`); the mapper's
+self-check (`ATF15XX_MAP_CHECK`) on the RTL tests. Test hooks: `ATF15XX_MAP_OFF=through`,
+`ATF15XX_MAP_ROUNDS`, `ATF15XX_MAP_TRACE_THROUGH` (why a node got no cut),
+`ATF15XX_MAP_CRITICAL` with `ATF15XX_FLOW_DEBUG` (the cells that set the fastest cover's
+delay).
+
 *Oracle-verified* as every netlist pass is: each fit is proven against its Verilog from reset
 (`tools/sim/equiv.py`; the RTL tests, worklog 10).
 
@@ -243,9 +293,12 @@ neither, and the mapper leaves both out by keeping the classes apart.
    counting, as in `abc`'s `if`). Of equal areas the way that reads fewer nodes which are
    only there while they are read: a node that several cells read costs none of them
    anything, so none would leave it; with the tie broken this way they do, and it goes.
-4a. **Retiming where it pays.** Steps 1 to 4 once with retimed nodes and once without; the
-   cover without is kept if it meets the same bound with no more area (a node as a register
-   of its own is the fastest way, not always a smaller one).
+4a. **Retiming where it pays.** Steps 1 to 4 with every retimed cut; then, at the bound that
+   cover reaches, with the retimed cuts of the enumeration alone (if there are others), and
+   with none. Of those that meet the bound the one of least area, of equal ones the last (a
+   node as a register of its own is the fastest way, not always a smaller one; and more ways
+   are more ways for the area steps to go wrong: `nco12` came out a cell larger at the same
+   bound with the cuts through the cover in the selection and none of them used).
 5. **The netlist**: the cover's cells with their functions over their cuts' leaves in the mode
    and polarity that was costed (a register keeps its polarity; the fitter picks the cheaper
    itself); the absorbed nodes removed; `fold_hints` = the nodes built as foldbacks,
@@ -364,9 +417,10 @@ Test hooks:
 
 * **Forms as choices** lose against separate candidates (F11.3a). The Yosys mappings (F9.9)
   are not merged at all (their cells have other names).
-* **Retiming over several register stages** in one step, and of nodes whose registers have
-  a clock enable or different resets, is not done (the late pass of F4.2b still runs on the
-  best strategy).
+* **Retiming** of nodes whose registers have different resets is not done, and a node the
+  cover absorbs gets no cut through the cover (the late pass of F4.2b still runs on the best
+  strategy: on the RTL tests it is still the better fit for `timer16`, where it works on
+  pieces of an 8-bit compare that the fastest cover has in one cell).
 * **Block-coupled limits.** `block_inputs` bounds a cut, not a block's cells together;
   `foldback.per_block` is not checked. Both are the fit's to refuse, and the search answers a
   refusal with narrower cuts or another price (F11.9); a mapper that knew the blocks would
@@ -377,5 +431,7 @@ Test hooks:
   macrocells at 32.3 MHz → 95 at 55.6) and 6 worse (`acc32` 38.5 → 23.8 MHz: the late
   retiming no longer finds what it found). So it is a candidate of the search (F11.9, since
   2026-12-04), which keeps the better fit. Their covers are minimised only where F11.3 says.
-* **The late refinements** (F4.2b retiming over feedback, F4.2c flattening) still win on six
-  runs of the RTL tests (`crc16`, the wide accumulators): what they do is not yet a style.
+* **The late refinements** (F4.2b retiming over feedback, F4.2c flattening) still win on
+  `timer16` and `alu8_pinned` (worklog 10, Open issues); for the accumulators what they did
+  is the mapper's since 2026-12-05 (F11.5a, cuts through a cover). Flattening after
+  selection, for the cuts the enumeration pruned, is not a style yet.

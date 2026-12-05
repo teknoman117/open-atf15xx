@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-12-05 (mapper).** The late retiming's gain for the accumulators is the mapper's own
+now (retimed cuts through a cover, log 10): five runs better, none worse, the late passes
+kept for the two designs that still need them.
+
 **2026-12-05 (the front end, checked from outside).** Every fit of a Verilog design is now
 also compared with a simulation of the source itself in a second front end (Icarus Verilog;
 log 04, sim/03 §E1b). It and eleven boundary designs found four errors, one of them in a

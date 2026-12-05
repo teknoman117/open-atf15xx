@@ -64,9 +64,35 @@ pub fn map_points(
             log.push(format!("{n} wide ANDs with block-sized groups as choices"));
         }
     }
-    let m = crate::map::Mapper::new(&d, arch, &o);
+    // (test hook: the mapper's input as a .tt2, for a fixture of `tests/mapping.rs`; the first
+    // mapping of a build only)
+    if let Ok(path) = std::env::var("ATF15XX_MAP_DUMP") {
+        if !std::path::Path::new(&path).exists() {
+            if let Ok(text) = crate::tt2out::write(&d, "f1508tqfp100") {
+                let _ = std::fs::write(&path, text);
+            }
+        }
+    }
+    let mut m = crate::map::Mapper::new(&d, arch, &o);
     let prices = crate::map::Prices { helper: lambda as f64 / 10.0, fold: fold_price, input: input_price };
     let folds = fold_price.is_some();
+    // retimed cuts through the covers of the bounds that will be swept (spec F11.5a): they
+    // can lower the fastest bound, so before it is taken (ATF15XX_MAP_OFF=through, a test hook)
+    if std::env::var("ATF15XX_MAP_OFF").map_or(true, |v| !v.contains("through")) {
+        let first = m.fastest_delay(&prices);
+        let bounds: Vec<f64> =
+            (0..points).map(|k| if k + 1 == points && points > 1 { f64::INFINITY } else { first + k as f64 * m.level() }).collect();
+        let rounds = std::env::var("ATF15XX_MAP_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        let n = m.refine(&bounds, &prices, rounds);
+        if dbg {
+            eprintln!("mapper: {n} retimed cuts through the covers, fastest {first:.1} -> {:.1} ns", m.fastest_delay(&prices));
+            if std::env::var_os("ATF15XX_MAP_CRITICAL").is_some() {
+                for c in m.critical(&prices) {
+                    eprintln!("  critical: {c}");
+                }
+            }
+        }
+    }
     let fastest = m.fastest_delay(&prices);
     if let Ok(names) = std::env::var("ATF15XX_MAP_TRACE") {
         for n in names.split(',') {

@@ -31,6 +31,21 @@ pub fn retime_state_nodes(d: &mut Design, keep: &[String], max_products: usize, 
         let mut progress = false;
         for i in 0..d.cells.len() {
             if let Some(plan) = plan(d, i, keep, max_products, max_support) {
+                if std::env::var_os("ATF15XX_RETIME_TRACE").is_some() {
+                    let reads: Vec<String> = d.cells[i].data.signal_refs().iter().map(|s| s.name().to_string()).collect();
+                    let mut to: Vec<String> = plan.0.signal_refs().iter().map(|s| format!("{s:?}")).collect();
+                    to.sort();
+                    to.dedup();
+                    eprintln!(
+                        "late retime {}: {} products over {} signals (reads {} registers: {}) -> {}",
+                        d.cells[i].name,
+                        plan.0 .0.len(),
+                        plan.0.support(),
+                        reads.len(),
+                        reads.join(" "),
+                        to.join(" ")
+                    );
+                }
                 apply(d, i, plan);
                 made += 1;
                 progress = true;
