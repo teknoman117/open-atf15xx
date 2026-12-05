@@ -1,12 +1,15 @@
 /* Uno R3 (ATmega328P, 16 MHz) test instrument for the ATF15xx breakout.
  * Lines: D2..D5 (PD2..PD5), D8 (PB0), D9 (PB1 = OC1A), A5 = 19 (PC5). Serial 115200 8N1, one command per line, one reply line:
- *   ?                 -> "bench 3 D2 D3 D4 D5 D8 D9 A5"
+ *   ?                 -> "bench 4 D2 D3 D4 D5 D8 D9 A5"
  *   m <pin> <i|u|0|1> -> mode: input, input+pull-up, drive low, drive high      -> "ok"
  *   r                 -> levels of D2 D3 D4 D5 D8 D9 A5 as 7 chars, e.g. "r 1001100"
  *   f <hz>            -> free-running square wave on D9 from Timer1 (CTC toggle; 0 = stop, D9 then
  *                        returns to a low output). Exact frequency F_CPU/(2*(OCR1A+1)) -> "f <actual hz>"
  *   b <n>             -> exactly n pulses on D9 (must be an output), 0.5 us high/low (1 MHz), irqs off -> "ok"
  *   c <pin> <ms>      -> count rising edges on <pin> for <ms> ms (1..60000)    -> "c <count>"
+ *                        The window is Timer2's (1 ms compare matches): until version 3 it was a
+ *                        busy loop that the edge interrupts stretched, 9.3 us per counted edge
+ *                        (4 % at 4 kHz; found 2026-12-03 with tools/silicon/bench/exp_ring.py).
  *   p <pin> <n> <us>  -> n positive pulses (high <us>, low <us>) on an output   -> "ok"
  *   s <pin> <n>       -> n samples of all lines, as fast as possible, hex      -> "s <hex...>"
  * Pins are given as Arduino numbers (2, 3, 4, 5, 8, 9, 19 = A5). Edge counting uses pin-change interrupts
@@ -78,7 +81,7 @@ int main(void) {
             }
             sei(); puts_("ok\r\n"); continue;
         }
-        if (t[0][0] == '?') { puts_("bench 3 D2 D3 D4 D5 D8 D9 A5\r\n"); continue; }
+        if (t[0][0] == '?') { puts_("bench 4 D2 D3 D4 D5 D8 D9 A5\r\n"); continue; }
         if (t[0][0] == 'r') {
             tx('r'); tx(' '); int ps[7] = {2, 3, 4, 5, 8, 9, 19};
             for (int i = 0; i < 7; i++) tx('0' + level(ps[i]));
@@ -98,9 +101,14 @@ int main(void) {
             if (p == 8 || p == 9) { last = PINB & want; PCMSK0 = want; PCICR = _BV(PCIE0); }
             else if (p == 19) { last = PINC & want; PCMSK1 = want; PCICR = _BV(PCIE1); }
             else { last = PIND & want; PCMSK2 = want; PCICR = _BV(PCIE2); }
+            /* Timer2: CTC, 16 MHz / 64 = 250 kHz, 250 ticks = 1 ms; its compare flag is polled,
+             * so the time the edge interrupts take does not lengthen the window (an interrupt
+             * is a few us: no flag is missed below about 100 kHz) */
+            TCCR2B = 0; TCCR2A = _BV(WGM21); OCR2A = 249; TCNT2 = 0; TIFR2 = _BV(OCF2A);
             sei();
-            while (ms--) _delay_ms(1);
-            cli(); PCICR = 0; PCMSK0 = PCMSK1 = PCMSK2 = 0; uint32_t e = edges; sei();
+            TCCR2B = _BV(CS22);
+            while (ms) { if (TIFR2 & _BV(OCF2A)) { TIFR2 = _BV(OCF2A); ms--; } }
+            cli(); TCCR2B = 0; PCICR = 0; PCMSK0 = PCMSK1 = PCMSK2 = 0; uint32_t e = edges; sei();
             puts_("c "); putl(e); puts_("\r\n");
         } else if (t[0][0] == 'p' && k == 4) {
             long cnt = atol(t[2]); int us = atoi(t[3]);

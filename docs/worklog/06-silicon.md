@@ -121,6 +121,11 @@ signals ≤ ~20 kHz (user note).
 
 ## Journal
 
+* **2026-12-04** (no bench: the user, "the bench is currently unavailable") — **Firmware 4,
+  unflashed.** The count command's window by Timer2 (CTC, 1 ms compare matches, the flag
+  polled) in place of `_delay_ms`, which the pin-change interrupts stretched. `bench.py`
+  accepts versions 3 and 4. Compiles; not on the Uno (open issue).
+
 * **2026-12-03** — **A pin read back, timed with ring oscillators** (log 04's open issue, spec
   F8.5 item 3). Images written in the configuration text form (`exp_ring.py`): a ring through
   the macrocell feedback (MC50, `x = !fb`) and one through its own enabled pin (MC37, pin 30,
@@ -440,6 +445,12 @@ signals ≤ ~20 kHz (user note).
   counter occasionally clears (2026-11-30; the vendor's image too): bench wiring (series resistor,
   ground) to look at. Since 2026-12-02 `exp_verilog.py` reads the whole counter over boundary
   scan on a mismatch and tells this effect from a wrong count, so the check no longer fails on it.
+* **Bench firmware 4 is not on the Uno** (2026-12-04, written while the bench was not
+  available): `bench.c` times the count window with Timer2 instead of the busy loop that the
+  counted edges stretch (9.3 µs per edge). Compiled (`make -C tools/silicon/bench bench.hex`:
+  2716 bytes), never flashed or run. To do on the bench: `make -C tools/silicon/bench flash`,
+  then `exp_ring.py`, whose calibration must report about 0 µs per edge and the oscillator at
+  66.6 MHz; then the periodic check.
 * Cold power-up state (needs power cycling the board); f_max of whole designs (the bench can
   clock GCLK2 up to 8 MHz only; the 66.6 MHz oscillator is the only fast clock). Slow vs fast
   slew on an unloaded pin and the speed of one logic level: measured with ring oscillators

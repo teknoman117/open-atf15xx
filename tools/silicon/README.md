@@ -65,10 +65,18 @@ original notes also works, but `-irlen 10` matches the device. Log: `docs/worklo
 `bench/` turns an Uno into a test instrument (`make -C tools/silicon/bench flash`): drive/read/
 count/pulse on D2–D5, D8, D9, A5, a Timer1 clock on D9 and exact bursts (examples bring their own
 Uno firmware where they need more, e.g. the SPI slave in `examples/spi/uno`). Wiring and results:
-`docs/worklog/06-silicon.md`. Edge counts (`c`) are stretched: the window is a busy loop that the
-counting interrupts slow down, 9.3 µs per counted edge (2026-12-03), so a count c of a rate f is
-f / (1 − k f): 4 % high at 4 kHz, 18 % at 19 kHz; `exp_ring.py` calibrates k from two taps of a
-divider. Experiments: `exp_ring.py` (ring oscillators through a feedback and through a pin),
+`docs/worklog/06-silicon.md`. Edge counts (`c`) of firmware 3 are stretched: the window is a busy
+loop that the counting interrupts slow down, 9.3 µs per counted edge (2026-12-03), so a count c of
+a rate f is f / (1 − k f): 4 % high at 4 kHz, 18 % at 19 kHz; `exp_ring.py` calibrates k from two
+taps of a divider. Firmware 4 (`bench.c` since 2026-12-04) times the window with Timer2; it
+compiles and has **not been flashed or run** (the bench was not available): the Uno still runs
+3, `bench.py` takes both (`Bench.version`).
+
+```
+make -C tools/silicon/bench flash            # firmware 4 onto the Uno
+python3 tools/silicon/bench/exp_ring.py      # its calibration line must then report about 0 us per edge
+```
+ Experiments: `exp_ring.py` (ring oscillators through a feedback and through a pin),
 `probe_blink.py`, `exp_state_prio.py`, `exp_verilog.py`,
 `exp_lender.py` (a fitter feature end to end: fit, prove, program, drive over EXTEST, with a
 negative control),

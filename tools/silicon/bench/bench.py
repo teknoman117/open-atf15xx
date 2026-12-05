@@ -22,7 +22,11 @@ class Bench:
                 break
         else:
             raise RuntimeError('bench: no banner from %s' % port)
-        assert self.cmd('?').startswith('bench 3')
+        # (version 4 times the count window with a timer; 3 with a busy loop that the counted
+        # edges stretch, see count)
+        hello = self.cmd('?')
+        assert hello.startswith(('bench 3', 'bench 4')), hello
+        self.version = int(hello.split()[1])
 
     def cmd(self, c):
         self.s.write((c + '\n').encode())
@@ -45,8 +49,9 @@ class Bench:
         return {p: int(r[i]) for i, p in enumerate(LINES)}
 
     def count(self, pin, ms):
-        """rising edges on pin during ms milliseconds; the window is a busy loop that the
-        counting interrupts stretch by about 9.3 us per edge (README): f = c / (1 + k c)"""
+        """rising edges on pin during ms milliseconds. Firmware 3 (self.version): the window is
+        a busy loop that the counting interrupts stretch by about 9.3 us per edge (README):
+        f = c / (1 + k c). Firmware 4 times it with Timer2."""
         return int(self.cmd('c %d %d' % (pin, ms)).split()[1])
 
     def pulse(self, pin, n=1, us=10):
