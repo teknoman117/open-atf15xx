@@ -45,7 +45,7 @@ Nothing in the mapper is a constant of one family: it reads a `map::arch::PlaArc
 | `t_flip_flop` | the register can be a T flip-flop | yes | F2.8 row 6a |
 | `clock_enable` | the register has a clock enable from a term of its cell | yes | F2.3 |
 | `lender_terms` | terms a cell that gives its sum keeps for a function of its own | 1 | F4.3 |
-| `delays` | F11.6 | the speed grade's `tIN`, `tRD`, `tUIM`, `tLAD`, `tPEXP`, `tSEXP`, `tCOMB`, `tSU`, `tOD1` | F8.3 |
+| `delays` | F11.6 | the speed grade's `tIN`, `tRD`, `tUIM`, `tLAD`, `tPEXP`, `tSEXP`, `tCOMB`, `tSU`, and the output buffer of the outputs' slew: `tOD3` (slow, the default) or `tOD1` (every output fast; `PlaArch::atf15xx_outputs`, since 2026-12-04: before, always `tOD1`, 4 ns short of a default fit's pin-to-pin paths at -10) | F8.3 |
 
 From these: `max_terms()` (30), `area(terms, weight)` (F11.5), `helpers(terms)`,
 `expand_delay(terms)`.
@@ -308,6 +308,8 @@ F10.2 ran behind the mapper's for a design none of them fitted, and `ATF15XX_MAP
 between the two; the scan is gone.)
 
 **A fit slower than mapped.** Each mapped netlist comes with the delay the mapper expects.
+(The mapper's delay has no floors: the expected delay is taken as at least the smaller of the
+grade's `tCNT` and `tPD1`, F8.2.1.)
 If its fit is slower by more than 0.5 ns, and at the expected delay it would be the best fit so
 far, the same netlist is fitted with other placements: first the slow fit's own pins with its
 floating outputs moved where their feedbacks route (below), then outputs spread over the

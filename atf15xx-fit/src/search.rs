@@ -664,7 +664,9 @@ fn search_in_order(
         // once per key and shared by the strategies that need them (spec F9.11)
         let slot = map_cache.lock().expect("map cache").entry((mp, cut_lambda, fold_price, max_in, input, wide_xor)).or_default().clone();
         let points = slot.get_or_init(|| {
-            let arch = crate::map::arch::PlaArch::atf15xx(dev.family, &so.grade).expect("the grade was checked");
+            // (the output buffer the fit will have: slow slew unless every output is fast)
+            let fast = matches!(opts.output_fast, crate::fit::Select::All);
+            let arch = crate::map::arch::PlaArch::atf15xx_outputs(dev.family, &so.grade, fast).expect("the grade was checked");
             crate::passes::map_points(
                 base,
                 &arch,
@@ -766,6 +768,10 @@ fn search_in_order(
         }
         Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect, expands, n_need })
     };
+    let delay_floor = atf15xx_arch::timing::grade_index(&so.grade).map_or(0.0, |gi| {
+        let v = |n: &str| atf15xx_arch::timing::value(dev.family, n, gi).unwrap_or(0.0);
+        v("tCNT").min(v("tPD1"))
+    });
     let mut unpacked_best_tried = false;
     // other placements of a fit slower than mapped, at most this often per order
     const PLACEMENT_RETRIES: usize = 3;
@@ -928,9 +934,11 @@ fn search_in_order(
                 // through its pad where the block has no route for its feedback, F8.5).
                 // Other placements of the same netlist, if at the mapped delay it would be
                 // the best fit: outputs spread, another cell order, both
-                if let Some(e) =
-                    expect.filter(|e| m.delay_ns > e + 0.5 && !st.spread && st.seed == 0 && !st.retime && st.flat == 0 && !st.repin)
-                {
+                // (the mapper's delay has no floors: a fit at the datasheet's pin-to-pin or
+                // register-to-register minimum of its grade is as fast as it gets, F8.2.1)
+                if let Some(e) = expect.filter(|e| {
+                    m.delay_ns > e.max(delay_floor) + 0.5 && !st.spread && st.seed == 0 && !st.retime && st.flat == 0 && !st.repin
+                }) {
                     let hoped = fit_key(so.targets.goal, m.rank.0, -m.rank.1, m.macrocells, e);
                     // (at most `PLACEMENT_RETRIES` times per order: on random logic the mapper's
                     // delays are often short of the fit's, and every such fit asked for three

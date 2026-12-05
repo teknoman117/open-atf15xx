@@ -132,6 +132,19 @@ impl PlaArch {
         })
     }
 
+    /// The same with the output buffer of the outputs' slew rate: `tOD1` with fast slew
+    /// (what [`PlaArch::atf15xx`] has), `tOD3` with slow slew, the parts' and the fitter's
+    /// default (spec F8.2; at -10: 1 and 5 ns).
+    pub fn atf15xx_outputs(family: atf15xx_arch::Family, grade: &str, fast_slew: bool) -> Result<PlaArch, String> {
+        use atf15xx_arch::timing;
+        let mut a = PlaArch::atf15xx(family, grade)?;
+        let gi = timing::grade_index(grade).ok_or_else(|| format!("unknown speed grade {grade}"))?;
+        if !fast_slew {
+            a.delays.pad_out = timing::value(family, "tOD3", gi).unwrap_or(a.delays.pad_out);
+        }
+        Ok(a)
+    }
+
     /// Not a target: a cell like the XC9500XL's as far as this description goes (5 terms, 18
     /// cells and 54 inputs a block, single terms from both neighbours up to 90, no foldbacks,
     /// an XOR term, T flip-flops). The delays are round numbers, not a datasheet's.

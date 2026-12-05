@@ -214,6 +214,15 @@ Each with what else was on the table.
 
 ## Journal
 
+* **2026-12-04** — **The mapper's output buffer.** `search_lost.py` listed 45 runs with fits
+  "slower than mapped": combinational designs mapped for 9 ns and fitted at 13, registered
+  ones mapped for 9 and fitted at 10. The mapper timed outputs with `tOD1` (fast slew, 1 ns
+  at -10) where a default fit has slow slew (`tOD3`, 5 ns), and knew no floor (`tCNT`,
+  `tPD1`: 10 ns at -10), so every such fit asked for other placements that could not help.
+  Now the buffer of the outputs' slew and the floor in the comparison (spec F11.1, F11.9):
+  host, area goal, the 165 fuse maps unchanged, strategy runs 59,434 → 56,507, the list's
+  "slow" fits 45 → 4 (`cnt24`-1504's feedbacks through pads and three near the limit).
+
 * **2026-12-04** (branch `fitter-next`; the user: the next tasks, unsupervised) — **The XOR
   term on wide cuts as candidates.** `Strategy::wide_xor`, part of the mapping cache's key;
   first as a copy of all 20 base strategies (host, area goal: 4 runs better, 0 worse, the
