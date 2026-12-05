@@ -254,8 +254,12 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
   the guard first assumed the three `*_nojtag_*` conformance vectors disable JTAG; they were
   fitted with `-JTAG on -JTAG off` and keep it (all readers agree), so the test now reads the
   fuse independently instead of guessing from the arguments.
+- **2026-12-05**: the tag `v0.1.0` deleted, locally and on `origin` (the user: "we're not
+  ready for a v0.1.0 release"). It was an annotated tag on `main`'s first commit, f6e9240 of
+  2026-11-25, 105 commits before `v0.0.2`. The only tag now is `v0.0.2` (8dffd6c). The
+  workspace crates still say version 0.1.0 (`Cargo.toml`), and the tools print it.
 - **2026-11-25**: Release 0.1.0 (user request): the workspace version is 0.1.0 and `main` is one
-  commit, tagged `v0.1.0`. Licence: ISC (user decision: "the same that yosys and nextpnr use"; was
+  commit, tagged `v0.1.0` (deleted 2026-12-05, above). Licence: ISC (user decision: "the same that yosys and nextpnr use"; was
   MIT OR Apache-2.0); the examples ported from the user's MPL-2.0 CUPL sources are relicensed ISC too (user request). `examples/shift-register` added (user request): the
   breakout-atf1508as board's example (`Example/` @ `b473233`) ported to Verilog with the board's
   Arduino sketch; 128/128 macrocells, PROVEN equal to its Verilog and to the original CUPL
