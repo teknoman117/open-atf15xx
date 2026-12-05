@@ -317,10 +317,14 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
         std::fs::write(&rule, PMUX_Z_MAP).map_err(|e| e.to_string())?;
         let early = out.join(format!("tristate{tag}.json"));
         let cmd = format!(
-            "{} {hier} {canon} tribuf; proc; techmap -autoproc -map {} t:$pmux; flatten; tribuf; opt_clean; write_json {}",
+            "{} {hier} {canon} {buf}; tribuf; proc; techmap -autoproc -map {} t:$pmux; {buf}; flatten; tribuf; opt_clean; write_json {}",
             reads.join(" "),
             shell_word(&rule),
-            shell_word(&early)
+            shell_word(&early),
+            // `assign y = x;` onto an output port as a cell (Yosys makes one net of x and y,
+            // and a tri-state x would take y with it): before `proc`, which moves readers of
+            // one side to the other, and after it for what it makes of `always @*` blocks
+            buf = format_args!("insbuf -buf {} A Y o:*", crate::tristate::BUF),
         );
         run(&cmd, &format!("yosys{tag}-tristate.log"))?;
         // (written without -compat-int: a parameter that goes out as a number comes back 32

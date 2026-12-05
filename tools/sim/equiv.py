@@ -459,15 +459,15 @@ def cex(work, init_free, steps, B=None):
 
 # ---------------------------------------------------------------- simulation
 
-def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignore, init_free, skip, timeout=300):
+def stimulus(devname, pins_in, steps, seed, assume_py, reset):
+    """Random stimulus, one input change per step: (pins in column order, a dict per step, the
+    random generator)."""
     import random
     dev = simlib.device(devname)
-    gi, go, ti, to, pins_in, cmp = compare_set(gold_v, gate_v, ignore)
     spins = [p for p in stim_pins(dev) if p in pins_in] + [p for p in pins_in if p not in stim_pins(dev)]
     rnd = random.Random(seed)
     cur = {p: 0 for p in spins}
     rows = []
-    rlen = max([k for _, _, k in reset] + [0, skip])
     for c in range(steps):
         for _ in range(50):
             r = dict(cur)
@@ -484,6 +484,13 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
             r = dict(cur)
         cur = r
         rows.append(r)
+    return spins, rows, rnd
+
+
+def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignore, init_free, skip, timeout=300):
+    gi, go, ti, to, pins_in, cmp = compare_set(gold_v, gate_v, ignore)
+    rlen = max([k for _, _, k in reset] + [0, skip])
+    spins, rows, rnd = stimulus(devname, pins_in, steps, seed, assume_py, reset)
     write_stim(os.path.join(work, 'sim_stim.csv'), spins, rows)
     with open(os.path.join(work, 'sim_stim.mem'), 'w') as f:
         for r in rows:
@@ -643,6 +650,12 @@ def main():
     ap.add_argument('--budget', type=float, default=600.0,
                     help='total wall-clock budget for all stages, s (default 600); formal gets at most --timeout and '
                          '70%% of what is left, simulation the rest')
+    ap.add_argument('--source-sim', choices=['auto', 'on', 'off'], default='auto',
+                    help='--verilog: also simulate the source files themselves in Icarus Verilog against the JED '
+                         '(tools/sim/srcsim.py: a second front end, pins by drive strength); auto: when iverilog is installed')
+    ap.add_argument('--source-assume', help="constraint on the source simulation's stimulus alone, as --assume, over pN or the "
+                    "top module's port names (a bit of a vector: name and index, d3). For what Verilog simulates otherwise "
+                    "than any synthesis: a flip-flop with asynchronous set and reset, one released while the other is held")
     ap.add_argument('--sim-engine', choices=['iverilog', 'verilator'], default=None,
                     help='simulation engine: iverilog (--steps random steps) or verilator (tools/sim/vcompare.py: '
                          'cycle budget, clock bursts, state injection); default iverilog if installed, else verilator')
@@ -734,6 +747,40 @@ def main():
                                 a.init == 'free', a.skip, timeout=max(1, B.stage(300)))
         print('  sim:    %s  %s%s' % (st, msg, ('  VCD ' + os.path.relpath(vcd, ROOT)) if vcd else ''))
         rep['sim'] = {'status': st, 'message': msg, 'vcd': os.path.relpath(vcd, ROOT) if vcd else None}
+        fail |= st == 'FAIL'
+        errors |= st == 'ERROR'
+    if a.verilog and a.source_sim != 'off':
+        # the source files themselves in a second front end (the checks above compare with gold.v,
+        # Yosys's reading of them)
+        if a.init == 'free':
+            st, msg, d = 'N/A', 'not with --init free', {}
+        elif not shutil.which('iverilog'):
+            st, msg, d = ('ERROR' if a.source_sim == 'on' else 'N/A'), 'iverilog is not installed', {}
+        else:
+            import json, srcsim
+            _, _, _, _, pins_in, _ = compare_set(gold, gate, a.ignore_pin)
+            assume = a.assume
+            if a.source_assume:
+                # port names to pins
+                pin_of = {n: 'p%d' % p for port in json.load(open(os.path.join(work, 'vsplit_ports.json')))['ports']
+                          for n, p in zip(port['bits'], port['pins']) if p is not None}
+                sa = re.sub(r'[A-Za-z_]\w*', lambda m: pin_of.get(m.group(0), m.group(0)), a.source_assume)
+                py_to_verilog(sa)              # (checks the tokens)
+                assume = '(%s) and (%s)' % (assume, sa) if assume else sa
+            spins, rows, _ = stimulus(a.device, pins_in, a.steps, a.seed, assume, reset)
+            st, msg, d = srcsim.source_sim(work, gate, regs_of(gate, 'gate'), spins, rows, cmp,
+                                           max([k for _, _, k in reset] + [0, a.skip]), max(1, B.stage(300)))
+        print('  source: %s  %s' % (st, msg))
+        for w in d.get('warnings', [])[:5]:
+            print('    iverilog: %s' % w)
+        if d.get('unsettled'):
+            print('    note: the registers did not settle at their power-up values')
+        if d.get('async_unknown'):
+            print('    note: %d flip-flop bits have an asynchronous control that is no signal of the source (taken as not asserted at power-up)' % d['async_unknown'])
+        if d.get('set_and_reset') and not a.source_assume:
+            print('    note: %d flip-flop bits have an asynchronous set and reset: Verilog simulates them otherwise than any synthesis '
+                  'when one is released while the other is held (exclude that with --source-assume)' % d['set_and_reset'])
+        rep['source_sim'] = dict(d, status=st, message=msg)
         fail |= st == 'FAIL'
         errors |= st == 'ERROR'
     rep['result'] = 'FAIL' if fail else 'ERROR' if errors else 'PASS'

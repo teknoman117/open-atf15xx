@@ -547,6 +547,21 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
             ports.push(PortBit { verilog, name, dir: dir.clone(), bit: b.clone(), loc: locs.get(i).copied(), attrs: attrs.clone() });
         }
     }
+    // two pins on one tri-state net: Yosys makes one net of `assign y = io;`, where the source
+    // has the level of the pin io driven onto y (spec F7.4.2a); which of the two it was is not
+    // in the netlist any more. `atf15xx-tool build` keeps the assignment and never gets here
+    for (k, a) in ports.iter().enumerate() {
+        if a.dir != "input" && ctx.tbuf.contains_key(&a.bit) {
+            if let Some(b) = ports[k + 1..].iter().find(|b| b.dir != "input" && b.bit == a.bit) {
+                return Err(format!(
+                    "the ports {} and {} are one tri-state net here: an assignment of one to the other (`assign y = io;`) \
+                     drives its left side with the other pin's level, which this netlist no longer tells from two pins \
+                     released together; build from the Verilog with `atf15xx-tool build`",
+                    a.verilog, b.verilog
+                ));
+            }
+        }
+    }
     for pb in &ports {
         match pb.dir.as_str() {
             "input" => {

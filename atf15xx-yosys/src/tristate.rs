@@ -15,14 +15,23 @@
 //! * **a tri-state net without a pin** (an internal bus): the device has no such thing; its
 //!   readers get the data (`'z` reads as a don't-care, as in synthesis elsewhere);
 //! * **a tri-state port read by the design**, `inout` or `output`: its readers keep reading
-//!   the pin (the importer's rule for a tri-state port, spec F7.4.2 item 3).
+//!   the pin (the importer's rule for a tri-state port, spec F7.4.2 item 3);
+//! * **a plain assignment** (`assign y = x;`, kept by the flow as a cell [`BUF`]: Yosys makes
+//!   one net of its two sides): a driver of `y` that hands on `x`'s data and enable. Where `x`
+//!   is a pin, it drives `y` always, with the pin's level: `assign y = io;` puts the level of
+//!   the pin `io` on the pin `y`, which is not released with `io` (a buffer of its own on
+//!   `y`, always enabled, that reads `io`).
 //!
 //! Works on the netlist as Yosys writes it, before the word-level lowering and the importer:
-//! `$_TBUF_` and `$tribuf` drivers, `$_MUX_` and `$mux` multiplexers (bit by bit). The logic it
-//! adds is fine cells (`$_AND_`, `$_OR_`, `$_MUX_`).
+//! `$_TBUF_` and `$tribuf` drivers, `$_MUX_` and `$mux` multiplexers (bit by bit), [`BUF`]
+//! cells. The logic it adds is fine cells (`$_AND_`, `$_OR_`, `$_MUX_`); no [`BUF`] is left.
 
 use crate::ynet::{Bit, Cell, Module, Netlist};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The cell the flow keeps of a plain assignment onto an output port (`insbuf -buf` in the
+/// flow's first Yosys step): `Y` is driven with `A`.
+pub const BUF: &str = "atf15xx_buf";
 
 /// A multiplexer bit: `Y = S ? B : A`, and the cell it is part of.
 #[derive(Clone)]
@@ -38,6 +47,8 @@ struct Pass<'m> {
     next_cell: usize,
     /// net -> its tri-state drivers `(data, enable)`
     tbufs: BTreeMap<Bit, Vec<(Bit, Bit)>>,
+    /// net -> the right-hand sides of the plain assignments onto it
+    bufs: BTreeMap<Bit, Vec<Bit>>,
     muxes: BTreeMap<Bit, MuxBit>,
     /// net -> (data, enable) once built; `None` while being built (a loop)
     pairs: BTreeMap<Bit, Option<(Bit, Bit)>>,
@@ -110,7 +121,9 @@ impl Pass<'_> {
         }
         // (a loop through multiplexers is not tri-state by itself)
         self.tri.insert(n.clone(), false);
+        let assigned = self.bufs.get(n).cloned().unwrap_or_default();
         let t = self.tbufs.contains_key(n)
+            || assigned.iter().any(|a| self.carries(a))
             || match self.muxes.get(n).cloned() {
                 Some(x) => self.carries(&x.a) || self.carries(&x.b),
                 None => false,
@@ -142,20 +155,28 @@ impl Pass<'_> {
             None => {}
         }
         self.pairs.insert(n.clone(), None);
-        let p = if let Some(drivers) = self.tbufs.get(n).cloned() {
-            if drivers.len() == 1 {
-                let (a, e) = drivers[0].clone();
-                (self.data(&a)?, e)
-            } else {
-                let (mut d, mut en) = (Bit::Const('0'), Bit::Const('0'));
-                for (a, e) in drivers {
-                    let a = self.data(&a)?;
-                    let term = self.and(e.clone(), a);
-                    d = self.or(d, term);
-                    en = self.or(en, e);
-                }
-                (d, en)
+        let mut drivers: Vec<(Bit, Bit)> = vec![];
+        for (a, e) in self.tbufs.get(n).cloned().unwrap_or_default() {
+            drivers.push((self.data(&a)?, e));
+        }
+        for a in self.bufs.get(n).cloned().unwrap_or_default() {
+            // an assignment hands a tri-state value on; a pin's level (or a plain value) it
+            // drives always
+            drivers.push(if self.carries(&a) { self.pair(&a)? } else { (a, one()) });
+        }
+        let p = if drivers.len() == 1 {
+            drivers.remove(0)
+        } else if !drivers.is_empty() {
+            if drivers.iter().any(|(_, e)| *e == one()) {
+                return Err(format!("net {n:?} has a tri-state driver and a driver that is always on"));
             }
+            let (mut d, mut en) = (Bit::Const('0'), Bit::Const('0'));
+            for (a, e) in drivers {
+                let term = self.and(e.clone(), a);
+                d = self.or(d, term);
+                en = self.or(en, e);
+            }
+            (d, en)
         } else if let Some(x) = self.muxes.get(n).cloned() {
             let (da, db) = (self.data(&x.a)?, self.data(&x.b)?);
             let ea = if self.carries(&x.a) { self.pair(&x.a)?.1 } else { one() };
@@ -187,18 +208,34 @@ fn bits_of<'c>(c: &'c Cell, p: &str) -> &'c [Bit] {
 pub fn normalize_module(m: &mut Module) -> Result<(usize, usize), String> {
     // the drivers and multiplexers as they are
     let mut tbufs: BTreeMap<Bit, Vec<(Bit, Bit)>> = BTreeMap::new();
+    let mut bufs: BTreeMap<Bit, Vec<Bit>> = BTreeMap::new();
     let mut muxes: BTreeMap<Bit, MuxBit> = BTreeMap::new();
     let mut other_driver: BTreeSet<Bit> = BTreeSet::new();
+    // how many cell inputs read each net
+    let mut readers: BTreeMap<Bit, usize> = BTreeMap::new();
     let mut max_net = 0u64;
     for c in m.cells.values() {
-        for bs in c.connections.values() {
+        for (p, bs) in &c.connections {
+            let output = match &c.port_directions {
+                Some(d) => d.get(p).is_some_and(|d| d == "output"),
+                None => p == "Y",
+            };
             for b in bs {
                 if let Bit::Net(k) = b {
                     max_net = max_net.max(*k);
+                    if !output {
+                        *readers.entry(b.clone()).or_default() += 1;
+                    }
                 }
             }
         }
         match c.ty.as_str() {
+            BUF => {
+                let (Some(a), Some(y)) = (bits_of(c, "A").first(), bits_of(c, "Y").first()) else {
+                    return Err("an assignment cell without its two ends".into());
+                };
+                bufs.entry(y.clone()).or_default().push(a.clone());
+            }
             "$_TBUF_" | "$tribuf" => {
                 let en_port = if c.ty == "$tribuf" { "EN" } else { "E" };
                 let (a, e, y) = (bits_of(c, "A"), bits_of(c, en_port), bits_of(c, "Y"));
@@ -238,6 +275,14 @@ pub fn normalize_module(m: &mut Module) -> Result<(usize, usize), String> {
             return Err(format!("net {n:?} has a tri-state driver and another driver"));
         }
     }
+    for (n, a) in &bufs {
+        if a.len() > 1 && !a.iter().any(|a| tbufs.contains_key(a) || bufs.contains_key(a) || muxes.contains_key(a)) {
+            return Err(format!("net {n:?} is assigned more than once"));
+        }
+        if other_driver.contains(n) || muxes.contains_key(n) {
+            return Err(format!("net {n:?} is assigned and has another driver"));
+        }
+    }
     let ports: Vec<(Bit, String)> =
         m.ports.iter().flatten().flat_map(|(_, p)| p.bits.iter().map(|b| (b.clone(), p.direction.clone()))).collect();
     let input_ports: BTreeSet<Bit> = ports.iter().filter(|(_, d)| d == "input").map(|(b, _)| b.clone()).collect();
@@ -246,31 +291,65 @@ pub fn normalize_module(m: &mut Module) -> Result<(usize, usize), String> {
     }
     let driven_ports: Vec<Bit> = ports.iter().filter(|(_, d)| d != "input").map(|(b, _)| b.clone()).collect();
     let on_port: BTreeSet<Bit> = driven_ports.iter().cloned().collect();
-    let mut pass =
-        Pass { m, next_net: max_net, next_cell: 0, tbufs, muxes, pairs: BTreeMap::new(), tri: BTreeMap::new(), ports: on_port.clone() };
-    // every tri-state net: the drivers' nets, and the multiplexer outputs that select them
+    let mut pass = Pass {
+        m,
+        next_net: max_net,
+        next_cell: 0,
+        tbufs,
+        bufs,
+        muxes,
+        pairs: BTreeMap::new(),
+        tri: BTreeMap::new(),
+        ports: on_port.clone(),
+    };
+    // every tri-state net: the drivers' nets, and the multiplexer outputs and assigned nets
+    // that hand them on
     let mut nets: Vec<Bit> = pass.tbufs.keys().cloned().collect();
-    for y in pass.muxes.keys().cloned().collect::<Vec<_>>() {
-        if pass.is_tri(&y) {
+    for y in pass.muxes.keys().chain(pass.bufs.keys()).cloned().collect::<Vec<_>>() {
+        if !pass.tbufs.contains_key(&y) && pass.is_tri(&y) {
             nets.push(y);
         }
     }
-    // a port already regular (one driver right on it) stays as it is; so does everything when
-    // no other tri-state net exists
-    let regular = |p: &Pass, n: &Bit| {
-        // (one driver; whether its data is a tri-state value itself is asked below)
-        p.tbufs.get(n).is_some_and(|d| d.len() == 1)
+    // a port already regular stays as it is, and so does everything when no other tri-state
+    // net exists. Regular: one buffer whose data is no tri-state value, right on the port, or
+    // (`assign io = en ? d : 'z;` as the flow's first step leaves it) on a net of its own that
+    // one assignment hands to the port and nothing else reads
+    let one_buffer = |p: &mut Pass, n: &Bit| {
+        p.tbufs.get(n).is_some_and(|d| d.len() == 1) && !p.bufs.contains_key(n) && {
+            let a = p.tbufs[n][0].0.clone();
+            !p.carries(&a)
+        }
     };
+    let mut handed: BTreeSet<Bit> = BTreeSet::new();
     let mut work = false;
     for n in &nets {
-        let direct = on_port.contains(n) && regular(&pass, n) && {
-            let a = pass.tbufs[n][0].0.clone();
-            !pass.carries(&a)
-        };
-        if !direct {
-            work = true;
+        if !on_port.contains(n) {
+            continue;
         }
+        let direct = one_buffer(&mut pass, n) || {
+            let through = match pass.bufs.get(n).map(|a| &a[..]) {
+                Some([a]) if !pass.tbufs.contains_key(n) => Some(a.clone()),
+                _ => None,
+            };
+            through.is_some_and(|a| {
+                let ok = !on_port.contains(&a) && readers.get(&a) == Some(&1) && one_buffer(&mut pass, &a);
+                if ok {
+                    handed.insert(a);
+                }
+                ok
+            })
+        };
+        work |= !direct;
     }
+    work |= nets.iter().any(|n| !on_port.contains(n) && !handed.contains(n));
+    // a pin whose level an assignment puts on another pin
+    let copies: Vec<(Bit, Bit)> = pass
+        .bufs
+        .iter()
+        .filter(|(y, a)| on_port.contains(*y) && !nets.contains(y) && a.len() == 1 && on_port.contains(&a[0]) && nets.contains(&a[0]))
+        .map(|(y, a)| (y.clone(), a[0].clone()))
+        .collect();
+    work |= !copies.is_empty();
     if !work {
         return Ok((0, 0));
     }
@@ -287,6 +366,9 @@ pub fn normalize_module(m: &mut Module) -> Result<(usize, usize), String> {
         let ty = pass.m.cells[&name].ty.clone();
         match ty.as_str() {
             "$_TBUF_" | "$tribuf" => {
+                pass.m.cells.remove(&name);
+            }
+            BUF if tri.contains(&pass.m.cells[&name].port("Y")[0]) => {
                 pass.m.cells.remove(&name);
             }
             "$_MUX_" | "$mux" => {
@@ -315,22 +397,67 @@ pub fn normalize_module(m: &mut Module) -> Result<(usize, usize), String> {
             }
         }
     }
-    // one tri-state buffer on each tri-state port bit
+    // one tri-state buffer on each tri-state port bit, and on each pin that copies another's level
     let (mut on_pins, mut inside) = (0, 0);
+    let buffer = |pass: &mut Pass, d: Bit, e: Bit, y: Bit| {
+        let mut c = Cell { ty: "$_TBUF_".into(), ..Default::default() };
+        c.connections.insert("A".into(), vec![d]);
+        c.connections.insert("E".into(), vec![e]);
+        c.connections.insert("Y".into(), vec![y]);
+        c.port_directions =
+            Some([("A", "input"), ("E", "input"), ("Y", "output")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        pass.next_cell += 1;
+        pass.m.cells.insert(format!("$atf15xx$tristate${}", pass.next_cell), c);
+    };
     for n in &nets {
         if on_port.contains(n) {
             let (d, e) = built[n].clone();
-            let mut c = Cell { ty: "$_TBUF_".into(), ..Default::default() };
-            c.connections.insert("A".into(), vec![d]);
-            c.connections.insert("E".into(), vec![e]);
-            c.connections.insert("Y".into(), vec![n.clone()]);
-            c.port_directions =
-                Some([("A", "input"), ("E", "input"), ("Y", "output")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-            pass.next_cell += 1;
-            pass.m.cells.insert(format!("$atf15xx$tristate${}", pass.next_cell), c);
+            buffer(&mut pass, d, e, n.clone());
             on_pins += 1;
         } else {
             inside += 1;
+        }
+    }
+    for (y, a) in &copies {
+        buffer(&mut pass, a.clone(), one(), y.clone());
+        on_pins += 1;
+    }
+    // the other assignments are what Yosys makes of them: one net
+    let copied: BTreeSet<&Bit> = copies.iter().map(|(y, _)| y).collect();
+    let mut same: BTreeMap<Bit, Bit> = BTreeMap::new();
+    let names: Vec<String> = pass.m.cells.iter().filter(|(_, c)| c.ty == BUF).map(|(k, _)| k.clone()).collect();
+    for name in names {
+        let c = pass.m.cells.remove(&name).expect("the cell");
+        let (a, y) = (c.port("A")[0].clone(), c.port("Y")[0].clone());
+        if !copied.contains(&y) {
+            same.insert(y, a);
+        }
+    }
+    let of = |b: &Bit| {
+        let mut b = b.clone();
+        for _ in 0..=same.len() {
+            match same.get(&b) {
+                Some(a) => b = a.clone(),
+                None => break,
+            }
+        }
+        b
+    };
+    for c in pass.m.cells.values_mut() {
+        for bs in c.connections.values_mut() {
+            for b in bs.iter_mut() {
+                *b = of(b);
+            }
+        }
+    }
+    for p in pass.m.ports.iter_mut().flatten().map(|(_, p)| p) {
+        for b in p.bits.iter_mut() {
+            *b = of(b);
+        }
+    }
+    for n in pass.m.netnames.values_mut() {
+        for b in n.bits.iter_mut() {
+            *b = of(b);
         }
     }
     Ok((on_pins, inside))
@@ -371,6 +498,7 @@ mod tests {
                 "$_OR_" => Some(i("A") || i("B")),
                 "$_MUX_" => eval(m, &c.port(if i("S") { "B" } else { "A" })[0], ins),
                 "$_TBUF_" => i("E").then(|| i("A")),
+                BUF => eval(m, &c.port("A")[0], ins),
                 t => panic!("cell {t}"),
             };
             if v.is_some() {
@@ -415,6 +543,67 @@ mod tests {
             for port in [10u64, 11] {
                 assert_eq!(eval(&after, &Bit::Net(port), &ins), eval(&before, &Bit::Net(port), &ins), "port {port}, inputs {x:06b}");
             }
+        }
+    }
+
+    fn assigned(a: &str, y: &str) -> String {
+        format!("{{\"type\": \"{BUF}\", \"connections\": {{\"A\": [{a}], \"Y\": [{y}]}}}}")
+    }
+
+    /// `assign io = en ? d : 'z;` as the flow's first step leaves it (the buffer on a net of
+    /// its own, an assignment to the port) is regular: nothing changes.
+    #[test]
+    fn a_buffer_handed_to_its_port_by_one_assignment_is_regular() {
+        let text = format!(
+            "{{\"modules\": {{\"t\": {{\"ports\": {{\"i\": {{\"direction\": \"input\", \"bits\": [2, 3]}}, \
+             \"io\": {{\"direction\": \"inout\", \"bits\": [4]}}}}, \"cells\": {{\"t0\": {}, \"b0\": {}}}}}}}}}",
+            cell("$tribuf", &[("A", "input", "2"), ("EN", "input", "3"), ("Y", "output", "5")]),
+            assigned("5", "4"),
+        );
+        let before = module(&text);
+        let mut after = before.clone();
+        assert_eq!(normalize_module(&mut after).unwrap(), (0, 0));
+        assert_eq!(after, before);
+    }
+
+    /// `assign y = io;` with io a tri-state pin: y gets a buffer of its own that is always on
+    /// and reads the pin; io keeps its one buffer; no assignment cell is left. Two assignments
+    /// of tri-state nets onto one port are two drivers of it.
+    #[test]
+    fn an_assignment_from_a_pin_drives_always() {
+        // inputs 2..=5; io (inout) = 6; y (output) = 7; d (inout) = 8; t = 10, 11, 12
+        let text = format!(
+            "{{\"modules\": {{\"t\": {{\"ports\": {{\"i\": {{\"direction\": \"input\", \"bits\": [2, 3, 4, 5]}}, \
+             \"io\": {{\"direction\": \"inout\", \"bits\": [6]}}, \"y\": {{\"direction\": \"output\", \"bits\": [7]}}, \
+             \"d\": {{\"direction\": \"inout\", \"bits\": [8]}}}}, \
+             \"cells\": {{\"t0\": {}, \"b0\": {}, \"b1\": {}, \"t1\": {}, \"t2\": {}, \"b2\": {}, \"b3\": {}}}}}}}}}",
+            cell("$tribuf", &[("A", "input", "2"), ("EN", "input", "3"), ("Y", "output", "10")]),
+            assigned("10", "6"),
+            assigned("6", "7"),
+            cell("$tribuf", &[("A", "input", "2"), ("EN", "input", "4"), ("Y", "output", "11")]),
+            cell("$tribuf", &[("A", "input", "3"), ("EN", "input", "5"), ("Y", "output", "12")]),
+            assigned("11", "8"),
+            assigned("12", "8"),
+        );
+        let mut after = module(&text);
+        assert_eq!(normalize_module(&mut after).unwrap(), (3, 3));
+        assert!(after.cells.values().all(|c| c.ty != BUF));
+        let on = |port: u64| -> Vec<&Cell> { after.cells.values().filter(|c| c.port("Y").contains(&Bit::Net(port))).collect() };
+        for port in [6u64, 7, 8] {
+            assert_eq!(on(port).len(), 1, "port {port}");
+            assert_eq!(on(port)[0].ty, "$_TBUF_");
+        }
+        // io: data 2, enable 3; y: the pin io, always
+        assert_eq!((on(6)[0].port("A"), on(6)[0].port("E")), (&[Bit::Net(2)][..], &[Bit::Net(3)][..]));
+        assert_eq!((on(7)[0].port("A"), on(7)[0].port("E")), (&[Bit::Net(6)][..], &[Bit::Const('1')][..]));
+        // d: enabled by either driver, the OR of the enabled data
+        for x in 0..16u32 {
+            let ins: BTreeMap<u64, bool> = (0..4).map(|k| (2 + k as u64, x >> k & 1 == 1)).collect();
+            let want = match (ins[&4], ins[&5]) {
+                (false, false) => None,
+                (e1, e2) => Some(e1 && ins[&2] || e2 && ins[&3]),
+            };
+            assert_eq!(eval(&after, &Bit::Net(8), &ins), want, "inputs {x:04b}");
         }
     }
 

@@ -3,8 +3,11 @@
 
   python3 tools/sim/vsplit.py --top T [--fit design.fit] [--acf design.acf] [--pin PORT=N ...] -o gold.v a.v [b.v ...]
 
-Yosys reads and elaborates the design (`tribuf; proc; techmap pmux_z; flatten; tribuf; opt; memory`;
-tribuf first because proc's opt_expr folds a constant-z mux arm as a don't-care), so the
+Yosys reads and elaborates the design (`insbuf; tribuf; proc; techmap pmux_z; insbuf; flatten;
+tribuf; opt; memory`; tribuf first because proc's opt_expr folds a constant-z mux arm as a
+don't-care; insbuf because Yosys makes one net of the two sides of `assign y = x;`, see below,
+before proc, which moves readers from one side to the other, and after it for the assignments
+proc makes of `always @*` blocks), so the
 gold model is the *Verilog semantics* of the source, not anything a fitter did. Then every bit
 of every top-level port is bound to a device pin:
   input  bit            -> pN_in drives it;
@@ -19,6 +22,11 @@ multiplexer a driven value):
   several on one net    -> E = any enable, D = the OR of the enabled data; two enabled with
                            different data are a conflict (X in the source);
   a $mux of such values -> E and D selected by the multiplexer (a plain input: E = 1);
+  `assign y = x;`       -> a driver of y with x's E and D; where x is a pin (or not tri-state)
+                           it drives y always, with the pin's level: `assign y = io;` puts
+                           the level of the pin io on y, and y is not released with io
+                           (kept as a buffer cell `atf15xx_buf` through elaboration: a module's
+                           direct connections onto its output ports);
   a net without a pin   -> its readers get D ('z reads as a don't-care).
 If a conflict is possible, gold gets an output `no_conflict` (0 while some tri-state net has
 one): tools/sim/equiv.py proves under the assumption that it stays 1 and says so.
@@ -113,11 +121,15 @@ def main():
         k, _, v = p.partition('=')
         given[sanitize(k)] = int(v)
     pre = os.path.join(a.work, 'vsplit_pre.json')
+    # `assign y = x;` onto an output port as a cell: Yosys would make x and y one net, and a
+    # continuous assignment drives y with x's value, it does not join them
+    insbuf = 'insbuf -buf atf15xx_buf A Y o:*'
     ys = ['read_verilog -sv %s' % ' '.join('"%s"' % s for s in a.sources),
-          'hierarchy -check -top %s' % a.top, 'tribuf', 'proc',
+          'hierarchy -check -top %s' % a.top, insbuf, 'tribuf', 'proc',
           # a `case` with a 'z branch: its $pmux (constant 'z input) as two-way multiplexers, which
           # tribuf turns into tri-state buffers (the rewrite is a `case` written as nested `?:`)
           'techmap -autoproc -map "%s" t:$pmux' % PMUX_Z,
+          insbuf,
           'flatten', 'tribuf', 'opt -keepdc', 'memory', 'opt_clean']
     if a.init == 'zero':
         ys.append('setundef -zero -init')
@@ -157,9 +169,13 @@ def main():
     cells = mod['cells']
     # tri-state values: the drivers of each net, and the multiplexers that may select them
     drivers, muxes = {}, {}       # bit -> [(enable, data)]; bit -> (a, b, select)
+    bufs = {}                     # bit -> [the right-hand sides of its `assign`s]
     for cn, c in cells.items():
         k = c['connections']
-        if c['type'] == '$tribuf':
+        if c['type'] == 'atf15xx_buf':
+            c['port_directions'] = {'A': 'input', 'Y': 'output'}
+            bufs.setdefault(k['Y'][0], []).append(k['A'][0])
+        elif c['type'] == '$tribuf':
             for d, y in zip(k['A'], k['Y']):
                 drivers.setdefault(y, []).append((k['EN'][0], d))
         elif c['type'] == '$mux':
@@ -198,7 +214,8 @@ def main():
     def is_tri(b):
         if b not in tri_memo:
             tri_memo[b] = False            # (a loop through multiplexers is not a tri-state)
-            tri_memo[b] = b in drivers or (b in muxes and (carries(muxes[b][0]) or carries(muxes[b][1])))
+            tri_memo[b] = (b in drivers or any(carries(x) for x in bufs.get(b, []))
+                           or (b in muxes and (carries(muxes[b][0]) or carries(muxes[b][1]))))
         return tri_memo[b]
 
     def carries(b):
@@ -218,10 +235,10 @@ def main():
                 sys.exit('vsplit: a tri-state value that depends on itself')
             return value[b]
         value[b] = None
-        if b in drivers:
+        if b in drivers or b in bufs:
             if b in muxes:
                 sys.exit('vsplit: a net with a tri-state driver and another driver')
-            ds = [(e,) + tri_input(d)[1:] for e, d in drivers[b]]
+            ds = [(e,) + tri_input(d)[1:] for e, d in drivers.get(b, [])] + [tri_input(x) for x in bufs.get(b, [])]
             en, data, conflict = '0', '0', '0'
             for i, (e, d, x) in enumerate(ds):
                 en, data = g_or(en, e), g_or(data, g_and(e, d))
@@ -239,14 +256,18 @@ def main():
 
     tri = {}                      # bit -> (enable bit, data bit)
     conflicts = []
-    for b in list(drivers) + [z for z in list(muxes) if is_tri(z)]:
+    for b in list(drivers) + [z for z in list(muxes) + list(bufs) if z not in drivers and is_tri(z)]:
         en, data, conflict = tri_value(b)
         tri[b] = (en, data)
         if conflict != '0':
             conflicts.append(conflict)
     # the old drivers off their nets, and the readers of a tri-state net without a pin onto its data
-    for cn in [cn for cn, c in cells.items() if c['type'] == '$tribuf']:
+    for cn in [cn for cn, c in cells.items() if c['type'] == '$tribuf' or (c['type'] == 'atf15xx_buf' and c['connections']['Y'][0] in tri)]:
         del cells[cn]
+    for c in cells.values():
+        if c['type'] == 'atf15xx_buf':
+            # a plain assignment (or one that reads a pin): the value, always driven
+            c['type'], c['parameters'] = '$pos', {'A_SIGNED': 0, 'A_WIDTH': 1, 'Y_WIDTH': 1}
     for cn, c in cells.items():
         k = c['connections']
         if c['type'] == '$mux' and not cn.startswith('vsplit_tri_') and any(y in tri for y in k['Y']):
@@ -256,6 +277,7 @@ def main():
                 k[p] = [tri[b][1] if b in tri and b not in port_bits else b for b in k[p]]
     new_ports, missing = {}, []
     used = {}
+    port_pins = []                # for tools/sim/srcsim.py: each port's pins, bit 0 of the list first
     read_bits = {b for c in cells.values() for p, d in c['port_directions'].items() if d == 'input' for b in c['connections'][p]}
     unread = []
     for pn, p in mod['ports'].items():
@@ -263,10 +285,13 @@ def main():
         # (e.g. `input [15:10] a` -> offset 10), so bit k of the list is a[offset + k]
         nn = mod['netnames'].get(pn, {})
         off, upto, w = nn.get('offset', 0), nn.get('upto', 0), len(p['bits'])
+        port_pins.append({'name': pn, 'direction': p['direction'], 'pins': [], 'bits': []})
         for i, b in enumerate(p['bits']):
             idx = off + (w - 1 - i if upto else i)
             nm = sanitize(pn if len(p['bits']) == 1 else '%s[%d]' % (pn, idx))
             pin = place.get(nm)
+            port_pins[-1]['pins'].append(pin)
+            port_pins[-1]['bits'].append(nm)
             if pin is None:
                 if p['direction'] != 'input':
                     missing.append(nm)
@@ -302,6 +327,8 @@ def main():
     if unread:
         # (an input the fit report does not place is one the fitted design does not read)
         sys.exit('vsplit: the design reads input(s) %s, which have no pin: the fit does not use them (or give --pin)' % ', '.join(unread))
+    json.dump({'top': a.top, 'sources': [os.path.abspath(s) for s in a.sources], 'ports': port_pins},
+              open(os.path.join(a.work, 'vsplit_ports.json'), 'w'), indent=1)
     if conflicts:
         # 0 while two drivers of some tri-state net are on with different data
         bad = '0'

@@ -1192,6 +1192,25 @@ is green.
 
 ## Open issues
 
+
+* **2026-12-05, in progress (branch `fitter-next`, not on `main`): the source simulated as a
+  check of its own, and what it found.** `tools/sim/srcsim.py` (called by `equiv.py`, line
+  `source:`; `--source-sim`, `--source-assume`): the Verilog files themselves in Icarus
+  Verilog against the fuse map's model, pins read by drive strength, flip-flops set to
+  their power-up value. First run (dev image, area goal, 176 runs): it found a real error
+  that every proof had passed, because `gold.v` shared it: `assign y = io;` with `io` a
+  tri-state pin made `y` tri-state with it (Yosys makes one net of the two sides); the
+  source drives `y` always, with the pin's level (`ionest`). Fixed in the flow
+  (`insbuf -buf atf15xx_buf` in the first Yosys step, `tristate.rs`: an assignment hands a
+  tri-state value on, from a pin it drives always; the importer refuses two pins on one
+  tri-state net) and in `vsplit.py`; new design `iocopy`. `latchsr` needs
+  `--source-assume 'not (s and r)'` (Verilog simulates a flip-flop with asynchronous set
+  and reset otherwise than any synthesis). State: area goal 177 of 177 PROVEN and source
+  PASS, 175 fuse maps unchanged, the two others `ionest` and `iocopy`. **Left:** the
+  density and speed goals in the dev image; baselines (`ionest` changed, `iocopy` new);
+  spec F7.4.2a and sim/03 (§E1a, a new §E1b for the source simulation); `tools/README.md`
+  and `tests/rtl/README.md`; journal and STORY; the RTL test should require the `source:`
+  line; a bench run of `iocopy`; memories and latches in the source simulation.
 * ~~**Binding output pins during the scan**~~ and ~~**slow failures in the scan**~~: the scan
   is gone (2026-12-03, log 10); the mapper's search has its own costs (log 10).
 

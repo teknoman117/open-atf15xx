@@ -44,12 +44,16 @@ shift32_NOFIT := ATF1502AS-PLCC44
 # both use the JTAG pins as I/O: never program these images on the bench
 counter64_ACF := counter64.acf
 spi_ACF := spi.acf
+# the flip-flop with asynchronous set and reset: Verilog simulates it otherwise than any
+# synthesis when one is released while the other is held (tools/sim/srcsim.py)
+latchsr_EQUIV := --source-assume 'not (s and r)'
 
 # tri-states in every shape the Verilog can have (spec F7.4.2a; `tribus` above is the plain
 # one): several drivers on a pin, a multiplexer of tri-state values, a Z in a case statement or
 # from an always block,
-# an internal bus, inout ports through a submodule, a pin read while its registered enable is off
-TRISTATE := ioplain iobus2 ionest iocase ioalways iowire iosub ioout2 ioregoe
+# an internal bus, inout ports through a submodule, a pin read while its registered enable is off,
+# a tri-state pin's level assigned to other pins
+TRISTATE := ioplain iobus2 ionest iocase ioalways iowire iosub ioout2 ioregoe iocopy
 $(foreach d,$(TRISTATE),$(eval $(d)_PARTS := ATF1504AS-PLCC44))
 iobus2_PARTS := ATF1502AS-PLCC44 ATF1504AS-PLCC44
 
