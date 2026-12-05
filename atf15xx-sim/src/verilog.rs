@@ -224,6 +224,16 @@ pub fn emit(m: &Model, o: &EmitOptions) -> String {
                 let ce_s = if mc.ce_pt4 { format!("if ({ce}) ") } else { String::new() };
                 let load = if mc.clock == Clock::High { format!("q_{i} <= q_{i};") } else { format!("{ce_s}q_{i} <= d_{i};") };
                 writeln!(v, "  always @({}) {body}{load}", sens.join(" or ")).unwrap();
+                // reset and preset both: the block above runs on their rising edges only, so
+                // when the one that wins is released while the other is held (or the two
+                // change in one step and the block sees the old level of the first), a
+                // simulator leaves the register where the winner put it; the chip's controls
+                // are levels. Icarus only: the formal flow reads the block above as levels
+                // already, and two blocks on one register are no synthesis input (found
+                // 2026-12-05: a set-dominant flip-flop proven and failing both simulations)
+                if let [(first, _), (second, val)] = &prio[..] {
+                    writeln!(v, "`ifdef __ICARUS__\n  always @(negedge {first}) if ({second}) q_{i} <= {val};\n`endif").unwrap();
+                }
             }
         } else {
             writeln!(v, "  wire q_{i} = {};", b(mc.init)).unwrap();

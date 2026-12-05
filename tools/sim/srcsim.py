@@ -36,7 +36,8 @@ design needs the inputs kept away from that (--source-assume, e.g. 'not (s and r
 constraint on this simulation's stimulus alone, over port names or pN).
 
 Not covered: memories (arrays are not initialised: X until written), latches before they
-first open, and --init free. A source whose simulation differs from its synthesis in standard
+first open, --init free, and an output that nothing drives (high impedance in Verilog; the
+flow drives it low with a warning, and the pin is left out here with a note). A source whose simulation differs from its synthesis in standard
 ways (an `always @*` without a signal in it never runs; races between blocking assignments)
 shows as undefined samples or as a difference: Icarus's warnings are passed on.
 """
@@ -170,6 +171,9 @@ def source_sim(work, gate_v, regs, spins, rows, cmp, ignore_until, timeout):
     def port_name(n):
         return n if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_$]*', n) else '\\%s ' % n
 
+    # outputs that nothing drives (high impedance here, driven low by the flow): not compared
+    floating = {pin for p in info['ports'] for pin, u in zip(p['pins'], p.get('undriven', [])) if u and pin is not None}
+
     def dut(lines):
         """The design under its ports' wires s<k>; returns {pin: wire bit} of what it can drive."""
         drives, conn = {}, []
@@ -183,7 +187,7 @@ def source_sim(work, gate_v, regs, spins, rows, cmp, ignore_until, timeout):
                 else:
                     if pin in spins:
                         lines.append('  assign (weak1, weak0) s%d[%d] = p%d_in;' % (k, i, pin))
-                    if pin is not None:
+                    if pin is not None and pin not in floating:
                         drives[pin] = 's%d[%d]' % (k, i)
         lines.append('  %s dut (%s);' % (info['top'], ', '.join(conn)))
         return drives
@@ -246,7 +250,7 @@ def source_sim(work, gate_v, regs, spins, rows, cmp, ignore_until, timeout):
     except subprocess.TimeoutExpired:
         return 'ERROR', 'iverilog did not finish (oscillating combinational loop?)', {}
     d = {'steps': steps, 'flip_flops': len(ffs), 'flip_flops_unnamed': unnamed, 'async_unknown': unknown, 'set_and_reset': both, 'warnings': warnings,
-         'unsettled': 'SRCSIM-UNSETTLED' in r.stdout}
+         'unsettled': 'SRCSIM-UNSETTLED' in r.stdout, 'undriven_pins': sorted(floating)}
     samples = defined = 0
     for line in open(os.path.join(work, 'src_out.csv')).read().splitlines():
         f = line.split(',')
@@ -254,6 +258,8 @@ def source_sim(work, gate_v, regs, spins, rows, cmp, ignore_until, timeout):
         if i < ignore_until:
             continue
         for j, p in enumerate(cmp):
+            if p in floating:
+                continue
             s, tv = f[1 + 2 * j], f[2 + 2 * j]
             samples += p in drives           # (counted over the pins the source has)
             if s[:2] in DRIVEN:

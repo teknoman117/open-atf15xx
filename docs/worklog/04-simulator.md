@@ -2,6 +2,11 @@
 
 ## Status
 
+**2026-12-05**: a check that does not go through Yosys: the Verilog source in Icarus Verilog
+against the fuse map's model (`tools/sim/srcsim.py`, sim/03 §E1b; the `source:` line of
+`equiv.py`). It found an error in the reference model that the flow shared. The model's
+flip-flop with set and reset simulates as levels now. Journal 2026-12-05.
+
 **2026-12-02**: the XOR model corrected for T flip-flops after the chip disagreed with a
 proven fit (F2.8 row 6a; Journal 2026-12-02).
 
@@ -107,6 +112,7 @@ the ATF1508AS; source = Verilog.
 | `mix` (tri-state bus, ours) | equiv | PROVEN | 12 s |
 | `mix` vendor (pin-feedback bug) | equiv | FAIL | 11 s |
 | `input` (combinational loop, `--assume`) | equiv | BOUNDED 12 + SIMULATED 1.3·10⁷ cycles + 13 281 injections | 60 s |
+| the Verilog source in Icarus Verilog against every fit of the RTL tests (dev image, three goals; 2026-12-05) | 189 runs, 187 fits: `source: PASS` for every fit under each goal (561 checks); two designs with a stimulus constraint (`latchsr`, `setdom`: `--source-assume 'not (s and r)'`) | `equiv.py ... --verilog X.v` (`source:` line; `tools/sim/srcsim.py`) |
 
 Before: the open flow's `blink.v` reached only BOUNDED 40 in 300 s with PDR. Default-engine
 regression (iverilog, no options): `spi` and `rpi-pico-8088` vendor PROVEN in 1.3 s each, the
@@ -198,6 +204,52 @@ equivalent to their `.tt2`.
   power-up value (0 [I]), idle MCs hold their register (jedsim).
 
 ## Journal
+
+* **2026-12-05** — **The source itself, simulated** (sim/03 §E1b; log 05 has the flow's side).
+  * *Why.* `gold.v` is Yosys's reading of the source, and the flow starts from Yosys: on
+    2026-12-04 a `'z` in a `case` was lost by both in the same way, and only the density
+    goal's other mapping gave it away.
+  * *How.* `srcsim.py`: the source files in Icarus Verilog 12.0 next to `atf15xx-sim
+    verilog`'s model, the simulation's stimulus. Pins by strength: outputs and inouts carry
+    the stimulus weakly, `%v` tells driven (St) from released (We, HiZ) and from a conflict
+    (StX). Three things had to be settled in a first experiment: strengths pass through
+    module ports; an initialiser on a testbench variable is an event under `-g2005` and not
+    under `-g2012` (so the inputs are assigned in an `initial` block: the X to 0 kick runs
+    the `always @*` blocks, which otherwise wait for a first change); that kick is a falling
+    edge, so a register on a falling clock loads at time 0.
+  * *Power-up* took the longest. Verilog cannot say "registers 0, pins steady, no edge":
+    zeroing every variable makes combinational ones stale (their blocks do not run again),
+    and zeroing none leaves X in the state for good. So the flip-flops are named from the
+    elaboration (cells with Q and CLK in `vsplit_pre.json`, names only), given the value
+    Icarus has for them before anything runs (a first run with the inputs left X) or 0,
+    after the kick, unless an asynchronous control is asserted, and again until nothing
+    changes. *Mistake:* the first version looked the variables up under the wrong scope,
+    found no flip-flop in any design, and 168 of 176 runs passed, most on samples that were
+    all X. The line now gives the defined samples over the pins the source has: 162 runs are
+    fully defined; the others are tri-state conflicts (`iobus2`: 38 %), a latch before it
+    opens, a memory before it is written.
+  * *What it found* is in log 05: `assign y = io;`. `vsplit.py` now keeps plain assignments
+    as cells through elaboration, as the flow does, and derives their tri-state value
+    itself.
+  * *What Verilog does otherwise than synthesis.* A flip-flop with asynchronous set and
+    reset (`latchsr`, `setdom`): the source's block does not run when the winner is released
+    while the other is held. That is the source's simulation, not an error: `--source-assume
+    'not (s and r)'`, a constraint on this stimulus alone, over port names.
+  * **The fuse map's model had the same weakness** (sim/02): `setdom`, set-dominant, was
+    PROVEN and failed both simulations. Set and reset change in one step there (reset is
+    `r & !s`), the model's block ran on the rising set and saw the old reset. Icarus now
+    gets a second block for the release of the first control. The formal flow reads levels.
+  * *The reference model, three more cases* (the boundary designs): an inout that nothing
+    drives is an input (it was an output of an undriven net, and the proof stopped); an
+    output that nothing drives is driven low, as the flow builds it, and left out of the
+    source simulation with a note (high impedance in Verilog); `x` don't-cares are counted
+    and named in a note, since gold takes them as 0 (open issue).
+  * *Dead end:* Yosys's `xprop` for a reference model that knows where it is undefined. It
+    encodes X in two-valued logic and gives every output a mask, which is what the miter
+    needs. Yosys 0.69 aborts in it on a design with a latch (`std::out_of_range`).
+  ```
+  python3 tools/sim/equiv.py X.jed --device D --verilog X.v --top X --fit X.fit [--source-sim on|off] [--source-assume EXPR]
+  ```
 
 * **2026-12-04** — **The Verilog reference model's tri-states** (sim/03 §E1a; log 05 has the
   flow's side). `vsplit.py` no longer uses Yosys's `tribuf -logic` (which gives a `'z` behind
@@ -442,6 +494,18 @@ equivalent to their `.tt2`.
 
 ## Open issues
 
+* **A reference model that knows where the source is undefined** (2026-12-05). Gold takes an
+  `x` as 0. A fit may take it as anything (Yosys in the flow does), and then the proof and
+  the simulation say FAIL for a correct fit (`equiv.py` prints the number of `x` bits as a
+  note; the source simulation leaves undefined samples out and passes). Reproduce: a `case`
+  with `default: y = 1'bx;` over two select inputs with three cases. Yosys's `xprop
+  -split-outputs` would give each output a mask of where it is X; it aborts on latches in
+  Yosys 0.69 (to try: 0.71, or latches kept out of it). Until then such a design has only
+  the source simulation's word.
+* **The source simulation's gaps** (2026-12-05): memories (arrays are not in a VCD and stay
+  X until written: `mem4x2` has 86 % of its samples defined), latches before they first
+  open, `--init free`. On this project's host there is no Icarus Verilog: the line is N/A
+  there and the dev image is where it runs.
 * **Clocks made by logic at the start of a simulation** (2026-12-02): a flip-flop on an
   inverted global network is now written as the other edge of its pin, which settled
   `vedges`. A product-term clock that is 1 with all inputs 0 in the fuse map's model but not

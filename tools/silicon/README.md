@@ -41,7 +41,8 @@ a global output
 enable (`exp_oe1.py`), a counter whose outputs OE1 turns off reading its registers, not the
 pins the bench drives (`exp_voecnt.py`; the vendor's fit of it reads a pin, spec F2.8 rule 16),
 tri-states that are not one buffer on a pin (`exp_vtri.py`: two drivers on one pin and a Z in a
-`case`, spec F7.4.2a), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
+`case`, spec F7.4.2a), a tri-state pin's level assigned to another pin, which stays driven
+(`exp_vcopy.py`), an input register lending its PTs to a cascade (`exp_inreg_cascade.py`),
 foldbacks (`truth.py` on `fold3`, `exp_fold4.py` for a two-level foldback OE), the lender cells
 (`exp_lender.py`) with their negative control (one fuse flipped: exactly one output must go wrong),
 and the lender test again, which leaves a correct image on the chip. One line per check, a summary,

@@ -61,6 +61,19 @@ python3 tools/fuzzers/fuse-coverage/coverage.py --runs target/tmp/rtl target/tmp
 `covered.tsv` (signatures and where each was seen: our own listing, no vendor text) and
 `accepted.tsv`. The fuse maps stay in `.scratch/` and `target/`.
 
+## Results (2026-12-05, later)
+
+Four combinations more, with vendor evidence: three of the boundary designs of log 05 use
+settings no fit had used (a latch with a product-term preset and a product-term latch
+enable, a flip-flop with product-term reset and preset, a constant-0 output behind a
+product-term enable: open drain). The vendor's fitter on the same netlists makes the same
+settings. 130 covered, 0 without evidence over 189 RTL runs under three goals.
+
+```
+tools/fuzzers/fitter-conformance/vendor_oracle.sh RUN-DIRS      # the vendor's fits of our netlists
+python3 tools/fuzzers/fuse-coverage/coverage.py --ours ... --vendor-runs ... --write-covered FILE
+```
+
 ## Results (2026-12-05)
 
 One combination more with bench evidence: a cascade receiver with no product term of its own

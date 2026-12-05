@@ -291,15 +291,28 @@ pub fn synth(files: &[PathBuf], top: Option<&str>, out: &Path, yosys: &str, init
     let readable = if rtlil_readable(yosys) { " -readable" } else { "" };
     let canon = format!("write_rtlil -sort{readable} {0}; design -reset; read_rtlil {0};", shell_word(&rtl));
     let run = |cmd: &str, log: &str| -> Result<(), String> {
-        let st = Command::new(yosys)
+        let r = Command::new(yosys)
             .current_dir(&base)
             .args(["-q", "-l"])
             .arg(out.join(log))
             .arg("-p")
             .arg(cmd)
-            .status()
+            .stderr(std::process::Stdio::piped())
+            .output()
             .map_err(|e| format!("cannot run {yosys}: {e} (install Yosys 0.33 to 0.71, or pass --yosys)"))?;
-        if st.success() {
+        // Yosys's warnings and errors (all it prints with -q), each once: a build runs it
+        // several times on the same sources
+        static SHOWN: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+        for line in String::from_utf8_lossy(&r.stderr).lines() {
+            // (not what Yosys says about the flow's own rule file, which has a 'z in it)
+            if line.contains(PMUX_Z_FILE) && line.contains("Warning") {
+                continue;
+            }
+            if SHOWN.lock().unwrap().insert(line.to_string()) {
+                eprintln!("{line}");
+            }
+        }
+        if r.status.success() {
             Ok(())
         } else {
             Err(format!("yosys failed (see {})", out.join(log).display()))

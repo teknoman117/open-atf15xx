@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-12-05 (a pin that copies a tri-state pin).** `assign y = io;` on the chip, after the
+flow's fix of the same day (log 05): P5 drives the level the board puts on the released P4,
+48 of 48 (`exp_vcopy.py`, now in the periodic check: 49 of 49).
+
 **2026-12-05 (the bench back).** What was built without it on 2026-12-04, on the chip:
 the periodic check on that fitter **47 of 47**; tri-states with two drivers on a pin and a
 Z in a `case` 32 of 32 (`exp_vtri.py`, now part of the check); bench firmware 4 flashed, its
@@ -84,6 +88,7 @@ signals ≤ ~20 kHz (user note).
 | vendor fit of a counter with OE'd outputs (`tests/rtl/voecnt.v`, OE1 off, P4/P5 driven by the bench, one clock) | vendor JED: the counter follows the driven P4 (its `q[0]` fed back as `MC16.pad`), 32/32 rounds; ours (`MC16.fb`): the source, 32/32 → vendor defect 1 confirmed; a disabled output's pad reads the external level (F2.8 rule 12) | `bench/exp_voecnt.py` |
 | ring oscillators: through the macrocell feedback (MC50) and through an enabled, unloaded pin (MC37, P30), each into a 13-stage ripple counter on P4/P5; the count's stretch calibrated from the 66.6 MHz oscillator (two taps) | feedback ring 83.4 MHz (half period 6.00 ns; model 8); pin ring 83.8 MHz slow slew (−0.03 ns), 92.9 MHz fast (−0.62 ns); model +5 / +1 ns (35 pF maxima) | `bench/exp_ring.py` |
 | tri-states that are not one buffer on a pin (`tests/rtl/vtri.v`: two drivers on P4, a Z in a `case` on P5) | every combination of the two enables and two data inputs, twice: released or driving the source's value, 32/32; both drivers on with different data: the OR | `bench/exp_vtri.py` |
+| a tri-state pin's level assigned to another pin (`tests/rtl/vcopy.v`: `assign io = oe ? d : 1'bz; assign y = io;`, io = P4, y = P5) | enabled: both pins drive `d`; released: P4 is high impedance and P5 drives the level the bench puts on P4 (0, 1, 1, 0), for both values of `d`, twice: 48/48. P5 is never released | `bench/exp_vcopy.py` |
 | bench firmware 4 (count window by Timer2) | two taps of a divider on the 66.6 MHz oscillator count 16,265 and 8132 per second (ratio 2.0000; firmware 3: 19,182 and 8805); stretch 0.01 µs per edge for 9.30; oscillator 66.61 MHz; rings as before (feedback 85.5 MHz, pin −0.01 / −0.57 ns) | `bench/exp_ring.py` |
 | two-level foldback OE (`designs/fold4.tt2`), common-cube De Morgan (`fold3.tt2`) | 64/64 each | `bench/truth.py`, inline |
 | input register packing (`designs/vinreg.v`) | 0/200 random steps wrong | inline (journal) |
@@ -102,6 +107,7 @@ signals ≤ ~20 kHz (user note).
 | periodic check of `main` 70210a4 (2026-12-01: order-independent placement, cut-mapper and inlining changes, foldback hosting repair): every bench design rebuilt, proven, programmed, exercised | **19 of 19 checks pass** (all 8 images PROVEN; vblink and vcount on silicon; vcnt40 36/36; seq 18/18; vxor 16/16; OE1; inreg_cascade 32/32; fold3 64/64; fold4 64/64 incl. 40 high-impedance; lender 72/72, negative control 6/72 as designed, correct image back); 7 min | `tools/silicon/check.sh` |
 | periodic check of branch `fitter-next` 605946d + `voecnt` (2026-12-03: the mapper, output pins by their inputs, the counter with OE'd outputs added) | **45 of 45 checks pass** (17 images PROVEN, 28 bench checks incl. `exp_voecnt.py`), 20 min | `tools/silicon/check.sh` |
 | periodic check of branch `fitter-next` 382f519 + `vtri` (2026-12-05: the fitter of 2026-12-04, bench firmware 4) | **47 of 47 checks pass** (18 images PROVEN, 29 bench checks incl. `exp_vtri.py`), 21 min | `tools/silicon/check.sh` |
+| periodic check of branch `fitter-next` (2026-12-05, later: the flow with plain assignments kept, the importer's inout rules, `exp_vcopy.py` added) | **49 of 49 checks pass** (19 images PROVEN, 30 bench checks), 23 min | `tools/silicon/check.sh` |
 | `vcount` miscounts (2026-11-30): the counter gains a count (8 of 11 bursts) or clears (3) on about 0.1–0.4 % of hand-clocked steps (Uno D4 → P81); the **vendor's fit of the same netlist fails the same way** (7 and 8 bursts per 3,000 steps against ours 4 and 4, alternating, same stimulus) | bench, not fitter: both images PROVEN equal to `vcount.v`; the same image passed 500/500 hours earlier | `.scratch` scripts in the journal entry |
 
 ## Evidence levels
@@ -129,6 +135,21 @@ signals ≤ ~20 kHz (user note).
   works because OpenOCD plays the SVF's own lengths).
 
 ## Journal
+
+* **2026-12-05, later** (branch `fitter-next`) — **A pin that copies a tri-state pin** (spec
+  F7.4.2a, "a plain assignment"). The source simulation had found that the flow released
+  `y` with `io` for `assign y = io;` (log 05). After the fix, `tests/rtl/vcopy.v` on the
+  bench's wiring (io = P4, y = P5, oe = P81, d = P80; 2 macrocells, PROVEN): with the
+  enable on both pins drive `d`; with it off P4 is high impedance (the bench's 1 kOhm moves
+  it both ways) and P5 follows whatever the bench puts on P4, driven (the bench cannot move
+  it). 48 of 48. Not run: the fit of the flow before the fix as a negative control (its
+  proof against the corrected reference model fails in one step, which is where the error
+  shows). `exp_vcopy.py` is in `check.sh`, and the periodic check with it, on the flow as
+  it is at the end of the day (the importer's inout rules, the model's set and reset):
+  **49 of 49**, 23 minutes.
+  ```
+  python3 tools/silicon/bench/exp_vcopy.py
+  ```
 
 * **2026-12-05** (branch `fitter-next`; the user: "bench is available again. verify the
   things we've worked on") —

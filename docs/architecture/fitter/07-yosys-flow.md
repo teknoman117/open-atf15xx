@@ -116,8 +116,20 @@ network, so the majority polarity gets the network and the rest use a PT clock.
 4. A `$sop` whose output is read only internally becomes a buried combinatorial node; a single
    literal `$sop` is an alias. Constants fold.
 5. `$_TBUF_` data is the cell's function, its enable the `oe`: one buffer on a port bit, which
-   is what F7.4.2a leaves (a second one on a net is an error here, never dropped). An inout
+   is what F7.4.2a leaves (a second one on a net is an error here, never dropped; so are two
+   output or inout port bits on one tri-state net, see "a plain assignment" there). An inout
    port that nothing drives is a pure input.
+5a. An **inout port that is always driven** (no `$_TBUF_`): its function is what drives its
+   net, resolved past the port itself; every other reader of the net reads the pin. A net
+   that is an input port as well (`assign io = a;`: one net with `a`) reads as that input,
+   and the inout is driven with it. (Until 2026-12-05 an inout driven by an inverter or a
+   plain signal resolved to its own pin: `assign io = ~a;` was built as the pin fed back to
+   itself, with "input a is unused" as the only word, and `assign io = a;` left `io` an
+   input. Found by the boundary designs of log 05; `tests/rtl/inoutin.v`, `inoutcopy.v`.)
+5b. An **output that nothing drives** (or that is assigned `x`) reaches the importer as a
+   constant `x`: it is driven low, with the warning `output NAME has no driver (or is
+   assigned x): driven low`. In Verilog such a net is high impedance; the checks take the
+   flow's choice and say so (sim/03 §E1b; `tests/rtl/constout.v`).
 6. Anything else (memories, `$alu`, `$mul`, multi-bit cells) is rejected with the cell name: the
    synthesis script must run first.
 7. Initial values: the macrocell register has no power-up value fuse; this flow assumes power-up 0
@@ -130,8 +142,8 @@ network, so the majority polarity gets the network and the rest use a PT clock.
 The device has one tri-state buffer per pin and none inside. A tri-state value in the source
 is a pair (data, enable) that has to arrive at a pin, and Yosys's `tribuf` only turns
 `en ? d : 'z` into a `$tribuf`. `tristate::normalize` (`$_TBUF_`/`$tribuf` drivers,
-`$_MUX_`/`$mux` multiplexers, bit by bit) derives the pair of every net and leaves one
-`$_TBUF_` on each tri-state port bit and no other tri-state driver:
+`$_MUX_`/`$mux` multiplexers, `atf15xx_buf` assignment cells, bit by bit) derives the pair of
+every net and leaves one `$_TBUF_` on each tri-state port bit and no other tri-state driver:
 
 | the source has | data | enable |
 |---|---|---|
@@ -139,6 +151,7 @@ is a pair (data, enable) that has to arrive at a pin, and Yosys's `tribuf` only 
 | several drivers on one net | the OR of `en_i & d_i` | the OR of the `en_i` |
 | a multiplexer `s ? x : y` of tri-state values (`s0 ? a : s1 ? b : 'z`; an `always @*` with a `'z` branch behind another) | `s ? data(x) : data(y)` | `s ? enable(x) : enable(y)`; a plain input is always enabled |
 | a `case` with a `'z` branch | the same, after the script's rule below | |
+| a plain assignment `assign y = x;` (a driver of `y`; several on one net combine like several drivers) | `data(x)`; the level of the pin where `x` is a port | `enable(x)`; always, where `x` is a port or no tri-state value |
 
 * **A `'z` in a `case` statement** leaves a `$pmux` with a constant `'z` among its data
   inputs. `tribuf` looks at two-way multiplexers only, and the passes after it fold the `'z`
@@ -148,16 +161,34 @@ is a pair (data, enable) that has to arrive at a pin, and Yosys's `tribuf` only 
   of two-way multiplexers, the `case` written as nested `?:`; every other `$pmux` is left
   alone by `_TECHMAP_FAIL_`. Checked with Yosys 0.69 and 0.71.
 
+* **A plain assignment** (`assign y = x;`, a port connected through a module that assigns it,
+  an `always @*` that copies) is in Yosys one net with two names: the direction is gone. For
+  a tri-state `x` that is a pin, the source and that net part: a continuous assignment
+  drives `y` with the *value* of `x`, at its own strength, so `assign y = io;` has the level
+  of the pin `io` on the pin `y` whoever drives `io`, and `y` is never released; as one net,
+  `y` got `io`'s buffer and was released with it (found 2026-12-05 by the source simulation,
+  sim/03 §E1b: `ionest`, whose proofs had passed, the reference model reading it the same
+  way). So the first Yosys step keeps the assignments onto output and inout ports of every
+  module as cells, `insbuf -buf atf15xx_buf A Y o:*`, twice: before `proc` (which moves the
+  readers of one side to the other) and after it (for the assignments `proc` makes of
+  `always @*` blocks). The pass gives them the table's meaning: a pin `y` that copies a
+  tri-state pin gets a buffer of its own, always enabled, whose data reads that pin (rule
+  3); the other cells become what Yosys would have made of them, one net. No `atf15xx_buf`
+  leaves the pass. In a netlist that comes another way the direction cannot be had back:
+  the importer refuses two output or inout port bits on one tri-state net (rule 5).
+
 **Where it runs: right after elaboration.** A multiplexer of a tri-state value does not
 survive synthesis as one: `opt` rewrites `s ? 1 : t` into an OR, and ABC's LUT mappings take
 it into a LUT; the enable is then gone. (Run on the final netlist, the pass gave `iocase`
 pins that were always driven under the density goal, whose LUT mappings the proof caught.)
 So `atf15xx-tool build` (`flow::synth`), when a source file has a `'z` literal
 (`flow::has_z_literal`), first runs Yosys up to
-`tribuf; proc; techmap pmux_z; flatten; tribuf; opt_clean; write_json` (`tristate*.json`,
-without `-compat-int`: a parameter written as a number is read back 32 bits wide) and looks
-at the top module there. If every tri-state is one buffer straight on a pin, nothing else
-changes: the design is built in the one Yosys run it always was (the same fuse maps: all 165
+`insbuf; tribuf; proc; techmap pmux_z; insbuf; flatten; tribuf; opt_clean; write_json`
+(`tristate*.json`, without `-compat-int`: a parameter written as a number is read back 32
+bits wide) and looks at the top module there. If every tri-state is one buffer straight on a
+pin (or on a net of its own that one assignment hands to the pin and nothing else reads:
+`assign io = en ? d : 'z;` as that step leaves it) and no pin copies a tri-state pin,
+nothing else changes: the design is built in the one Yosys run it always was (the same fuse maps: all 165
 RTL runs that existed before, host, area goal). If not, the pass rewrites that netlist, and
 the synthesis script runs on it (`read_json`) for every mapping. The netlists that reach the
 fitter are checked again: a tri-state that is not one buffer on a pin is an error there
@@ -172,8 +203,9 @@ that is always driven).
 * **Two drivers of a net on at once with different data** are a conflict in the source (X in
   simulation). The fitted pin then drives the OR of the two. The equivalence check proves the
   design for runs without a conflict and says so (sim/03 §E1a).
-* Errors, never a silent choice: a net with a tri-state driver and another driver; a
-  tri-state driver on an input port; a tri-state value that depends on itself.
+* Errors, never a silent choice: a net with a tri-state driver and another driver (a plain
+  assignment of a value that is always driven is one); a tri-state driver on an input port;
+  a tri-state value that depends on itself.
 
 Before this pass the importer took one driver per port bit: of two drivers on a pin the fit
 kept one (the build said "input a is unused" and nothing else), and a `'z` behind another
@@ -184,7 +216,10 @@ derives the pairs separately, sim/03 §E1a): the nine designs `tests/rtl/io*.v` 
 ATF1504AS-PLCC44, all PROVEN; the released flow's fit of `iobus2` FAILs with a one-step
 counterexample. Unit tests in `tristate.rs`. *Silicon* (2026-12-05, `tools/silicon/bench/
 exp_vtri.py` on `tests/rtl/vtri.v`, an ATF1508AS): two drivers on one pin and a Z in a
-`case`, every combination of enables and data, 32 of 32 (log 06).
+`case`, every combination of enables and data, 32 of 32 (log 06); `exp_vcopy.py` on
+`tests/rtl/vcopy.v`: a pin that copies a tri-state pin drives the level the board puts on
+the released one, 48 of 48. The Verilog semantics of all of it are also checked without
+Yosys: the sources in Icarus Verilog against the fits (sim/03 §E1b).
 
 ### F7.4.3 Optimisation before fitting (`atf15xx-fit/src/opt.rs`)
 

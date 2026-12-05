@@ -19,6 +19,10 @@ sequence. A failure is replayed with `sat -seq` to write a counterexample VCD (<
 If PDR times out, `bmc3` reports how deep it is known equal.
 Simulation: both models in iverilog on random stimulus (one input change per step), with a
 VCD (<work>/sim.vcd) of the first failure.
+Source simulation (--verilog, when iverilog is installed; --source-sim): the Verilog files
+themselves, not gold (which is Yosys's reading of them), in iverilog against the JED on the
+same stimulus: the `source:` line, tools/sim/srcsim.py. A difference there is a FAIL
+whatever the proof says.
 
 Constraints: --assume EXPR (Python syntax over pN, e.g. 'not (p41 and p44)'), and --reset
 pN=V:K (pin N held at V for the first K steps; outputs are compared from step K on; usually
@@ -680,6 +684,14 @@ def main():
     extra = sorted(set(to) - set(go) - set(a.ignore_pin))
     if extra:
         print('  note: the JED can drive pins the source does not: %s (compared as "never driven")' % extra)
+    dont_care = 0
+    if a.verilog:
+        import json
+        dont_care = json.load(open(os.path.join(work, 'vsplit_ports.json'))).get('dont_care', 0)
+    if dont_care:
+        print("  note: the source has %d don't-care (x) bits, which the reference model takes as 0: a fit that makes another choice "
+              "there differs from it without being wrong (a FAIL of formal or sim may be that; the source simulation leaves "
+              "undefined samples out)" % dont_care)
     if has_no_conflict(gold):
         print('  note: the source has tri-state nets with several drivers. Two of them on at once with different data are a '
               'conflict (X in the source): the formal result holds for runs without one; the simulation takes the OR of the '
@@ -775,6 +787,9 @@ def main():
             print('    iverilog: %s' % w)
         if d.get('unsettled'):
             print('    note: the registers did not settle at their power-up values')
+        if d.get('undriven_pins'):
+            print('    note: nothing drives the output on pin(s) %s in the source (high impedance there; the fit drives it low): not compared'
+                  % ', '.join(str(p) for p in d['undriven_pins']))
         if d.get('async_unknown'):
             print('    note: %d flip-flop bits have an asynchronous control that is no signal of the source (taken as not asserted at power-up)' % d['async_unknown'])
         if d.get('set_and_reset') and not a.source_assume:

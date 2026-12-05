@@ -2,6 +2,15 @@
 
 ## Status
 
+**2026-12-05 (the front end checked from outside)** — The Verilog source is now also
+simulated as it is, in a second front end, against every fit (sim/03 §E1b). That, and eleven
+small designs for the places where Verilog and the device part ways, found four errors that
+every proof had passed or that no check had been asked about: a pin assigned from a tri-state
+pin was released with it; an inout driven by an inverter was built as its own pin fed back;
+an inout assigned an input was left an input; the model's flip-flop with set and reset
+simulated wrongly. All fixed; 189 RTL runs, every fit PROVEN and its source simulated
+under each goal. Journal 2026-12-05.
+
 **2026-12-03 (queue pruned)** — Three parts of the strategy queue that a trace of full scans
 showed to matter to no run are out of the scan (six plain strategies, the unpacked variants,
 the density rescue once something fits): the same results in all 489 runs, 5 to 15 % less
@@ -236,6 +245,69 @@ is green.
   driven). It is now set only when the MC uses no PT. Found by formal on `spi` pin 16.
 
 ## Journal
+
+* **2026-12-05** (branch `fitter-next`; the user: "continue with what you think should come
+  next", after asking what the Verilog front end needs) — **The front end checked from
+  outside** (spec F7.4.2 rules 5a and 5b, F7.4.2a "a plain assignment"; sim/03 §E1b, sim/02).
+  The fitter is checked against Yosys's reading of the source; nothing checked that reading.
+  * **The source simulated** (`tools/sim/srcsim.py`, log 04): the Verilog files in Icarus
+    Verilog against the fuse map's model. First full run, dev image, area goal: 170 of 176
+    pass, and of the six, four runs were its own error (the flip-flop list came back empty,
+    a wrong scope name: every register stayed X, and 168 runs "passed" on undefined
+    samples; the count of defined samples is printed for that reason), one design was
+    Verilog's own (`latchsr`, below) and one was real.
+  * **`assign y = io;` released `y` with `io`** (`ionest`, in the tests since 2026-12-04 and
+    PROVEN each time). Yosys makes one net of the two sides of a plain assignment, so `y`
+    got `io`'s tri-state buffer. The source drives `y` always, with the level of the pin.
+    The reference model read it as Yosys does, so the proof compared two copies of the
+    error. Fix: the flow's first Yosys step keeps assignments onto output ports as cells
+    (`insbuf -buf atf15xx_buf A Y o:*`, before and after `proc`); `tristate.rs` gives them
+    their meaning (a driver that hands a tri-state value on; from a pin, always on); a pin
+    that copies a tri-state pin gets an always-enabled buffer that reads it; the importer
+    refuses two pins on one tri-state net, where the direction is gone (`fit-json`, the
+    plugin). *Dead end on the way:* `insbuf` after `proc` only. `proc` had already moved the
+    readers of `io` to the other side of the assignment, and five designs that read a pin
+    while it is released failed their proofs against the new reference model. A design
+    whose tri-states are regular still builds in one Yosys run: "regular" now sees through
+    the one assignment that hands a buffer to its port. On the chip: `exp_vcopy.py`, 48 of
+    48 (log 06).
+  * **Eleven boundary designs** (`BOUNDARY` in `tests/rtl/Makefile`), written to find what
+    the importer does where it has to choose. Seven built and were proven at once (clocks
+    and resets made by logic, generate and functions, a memory, multiply and divide, signed
+    arithmetic, open drain, latches with logic on their controls). The others:
+    * `inout io; assign io = ~a;` was built as `io = io.PIN`, the pin fed back to itself,
+      and `a` reported as "unused": the importer resolved an inout's own function to its
+      own pin when its driver was an inverter or a buffer (a `$sop` driver worked, which is
+      what `ioplain` has). Silent; `equiv.py` did not see it either at first, because the
+      reference model then stopped on the unplaced `a`.
+    * `inout io; assign io = a;` left `io` an input: one net with `a`, no cell driving it.
+    * An output nothing drives is a constant `x` when it reaches the importer and was driven
+      low without a word of ours (Yosys warns). Still driven low, now with a warning; the
+      checks take that choice and say so.
+    * A net with two drivers kept the last (never seen from Yosys): an error now.
+    * An initial value of 1 was refused with a clear message already (`--init`).
+  * **Yosys's warnings** were shown already (I had assumed they were not; `-q` leaves them),
+    once per Yosys run: now once per build, and not the one about the flow's own rule file.
+  * **The fuse-coverage audit stopped three of the new designs**, proven and source-simulated
+    (a latch with a product-term preset, a flip-flop with product-term reset and preset, an
+    output that is constant 0 behind a product-term enable). The vendor's fitter on the same
+    netlists uses the same settings: three lines of vendor evidence in `covered.tsv`
+    (`vendor_oracle.sh`, then `coverage.py --write-covered`).
+  * Result (dev image, snapshot `m22`, Yosys 0.71, Icarus Verilog 12.0): **189 runs** (176
+    and the 13 new: `iocopy`, `vcopy`, the eleven boundary designs), 187 fit (the two known
+    non-fits), every fit PROVEN and `source: PASS` under each of the three goals. Against
+    the baselines of 2026-12-04: no run better or worse under any goal (176 runs, the same
+    macrocells and fmax); on the host every fuse map that existed is unchanged except
+    `ionest`'s. Against the vendor's fitter on the new designs' netlists: none worse under
+    any goal, two smaller (`genfn` 5 for 6, `signed4` 17 for 20 under area), and `mul3`
+    fits where the vendor's does not (its exit status 248). Baselines extended by the 13
+    rows.
+  ```
+  docker run --rm -u $(id -u):$(id -g) -v $PWD:/work -w /work open-atf150x-dev \
+      cargo test --release -p atf15xx-tool --test rtl -- --ignored
+  python3 tools/sim/equiv.py out/ionest.jed --device P1504C44 --verilog tests/rtl/ionest.v --top ionest --fit out/ionest.fit
+  python3 tools/silicon/bench/exp_vcopy.py
+  ```
 
 * **2026-12-04** (branch `fitter-next`; the user: "also implement inout support",
   unsupervised) — **Tri-states in any shape** (spec F7.4.2a, sim/03 §E1a). One tri-state
@@ -1193,24 +1265,14 @@ is green.
 ## Open issues
 
 
-* **2026-12-05, in progress (branch `fitter-next`, not on `main`): the source simulated as a
-  check of its own, and what it found.** `tools/sim/srcsim.py` (called by `equiv.py`, line
-  `source:`; `--source-sim`, `--source-assume`): the Verilog files themselves in Icarus
-  Verilog against the fuse map's model, pins read by drive strength, flip-flops set to
-  their power-up value. First run (dev image, area goal, 176 runs): it found a real error
-  that every proof had passed, because `gold.v` shared it: `assign y = io;` with `io` a
-  tri-state pin made `y` tri-state with it (Yosys makes one net of the two sides); the
-  source drives `y` always, with the pin's level (`ionest`). Fixed in the flow
-  (`insbuf -buf atf15xx_buf` in the first Yosys step, `tristate.rs`: an assignment hands a
-  tri-state value on, from a pin it drives always; the importer refuses two pins on one
-  tri-state net) and in `vsplit.py`; new design `iocopy`. `latchsr` needs
-  `--source-assume 'not (s and r)'` (Verilog simulates a flip-flop with asynchronous set
-  and reset otherwise than any synthesis). State: area goal 177 of 177 PROVEN and source
-  PASS, 175 fuse maps unchanged, the two others `ionest` and `iocopy`. **Left:** the
-  density and speed goals in the dev image; baselines (`ionest` changed, `iocopy` new);
-  spec F7.4.2a and sim/03 (§E1a, a new §E1b for the source simulation); `tools/README.md`
-  and `tests/rtl/README.md`; journal and STORY; the RTL test should require the `source:`
-  line; a bench run of `iocopy`; memories and latches in the source simulation.
+* **A reference model that knows where the source is undefined** (2026-12-05; log 04 has
+  it): a design with `x` don't-cares that the fit uses gets a FAIL from the proof (with a
+  note), though the fit is right and the source simulation passes. No test design has one
+  for that reason; `default: y = 1'bx;` is common in real state machines.
+* **Front end, still to look at** (2026-12-05): `--init invert` and `--init ignore` on
+  silicon and in the source simulation; a design in SystemVerilog proper (`always_ff`,
+  `logic`, packages: Icarus 12 and Yosys differ in what they take); Yosys versions between
+  0.33 and 0.69, which the docs name and nothing runs.
 * ~~**Binding output pins during the scan**~~ and ~~**slow failures in the scan**~~: the scan
   is gone (2026-12-03, log 10); the mapper's search has its own costs (log 10).
 

@@ -1491,3 +1491,44 @@ macrocell in a way no vendor fit and no earlier bench image had (a cell that rec
 cascade and adds nothing of its own). That audit exists because the chip once contradicted a
 proof; it does not take "proven" as evidence, only a chip that ran it, and an hour later it
 had one.
+
+## Chapter 38: Asking someone else (2026-12-05)
+
+The question that started it was the user's: doesn't Yosys test its own front end? It does.
+What nobody tested was our use of it, and, worse, the thing we check against. Every proof in
+this project compares a fuse map with a reference model, and for a Verilog design that model
+is written by Yosys from the same source the flow starts from. Two days of tri-state work had
+shown the hole: when the flow and the model lose the same thing, the proof compares two copies
+of the mistake and is satisfied.
+
+So the source went to a second opinion: Icarus Verilog, which knows nothing of Yosys, running
+the untouched files next to the model of the fuse map. The pins needed a trick, drive
+strengths: the testbench puts its stimulus on every output pin *weakly*, so a pin the design
+drives reads strong, and a pin it has released reads weak, and two drivers that disagree read
+strong X. Power-up needed a longer argument with the language. A chip starts with its
+registers at 0 and nothing happening; Verilog starts with X everywhere and no way to say
+"quiet". Whatever wakes the combinational blocks is also an edge for someone.
+
+The first complete run was a lesson in its own right. 170 of 176 designs passed. Then it
+turned out the list of flip-flops had come back empty for every design, a wrong scope name,
+so nothing had been initialised and most of those passes were comparisons against X, which
+proves nothing and fails nothing. A check that cannot say how much it checked is not one; the
+line now prints the defined samples.
+
+With that fixed, one design still differed, and it was real. `assign y = io;`, where `io` is
+a tri-state pin: the test design had it to watch the pin. Yosys makes one net of the two
+names, so `y` had inherited `io`'s output enable, and when `io` was released `y` went
+high-impedance with it instead of showing what the board put on the pin. Proven, three goals,
+every run since the design was written. The fix keeps plain assignments as cells through the
+first synthesis step, and the chip agrees: 48 of 48 on the bench, the copied pin driving the
+level the Arduino puts on the released one.
+
+Eleven small designs for the corners came next, written to see what the importer does where
+it must choose, and they found three more: an inout driven by an inverter built as its own
+pin fed back to itself (with "input a is unused" as the only hint), an inout assigned an
+input left as an input, and the fuse map's own Verilog model simulating a set-dominant
+flip-flop wrongly while the proof of it was right. One more is still open and belongs to the
+checker: a design that says `x` gets a FAIL when the fit uses the freedom it was given.
+
+The one I had predicted, hidden Yosys warnings, did not exist. They were on the screen the
+whole time, twice.

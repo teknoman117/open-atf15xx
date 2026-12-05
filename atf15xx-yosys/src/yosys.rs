@@ -218,14 +218,16 @@ impl<'a> Ctx<'a> {
                 _ => Ok(Err(false)), // x/z read as 0
             };
         }
+        // (an input first: an inout assigned an input is one net with it, `assign io = a;`,
+        // and what reads that net reads the input pin)
+        if let Some(n) = self.in_ports.get(b) {
+            return Ok(Ok((Signal::Pad(n.clone()), pos)));
+        }
         if let Some(n) = self.inout_ports.get(b) {
             return Ok(Ok((Signal::Pad(n.clone()), pos)));
         }
         // a tri-state output port read by the design: the pin, as for an inout
         if let (true, Some(n)) = (self.tbuf.contains_key(b), self.out_ports.get(b)) {
-            return Ok(Ok((Signal::Pad(n.clone()), pos)));
-        }
-        if let Some(n) = self.in_ports.get(b) {
             return Ok(Ok((Signal::Pad(n.clone()), pos)));
         }
         if let Some((n, reg)) = self.owner.get(b) {
@@ -366,9 +368,17 @@ impl<'a> Ctx<'a> {
             return self.sop(b);
         }
         let saved = self.owner.remove(b);
+        // the function of an inout port that is always driven is what drives its net, not its
+        // own pin (which is what every other reader of the net gets): without this an inout
+        // driven by an inverter or a plain signal (`assign io = ~a;`) came out as its own pin
+        // fed back, and `a` as an unused input (found 2026-12-05)
+        let own = if self.inout_ports.get(b).is_some_and(|n| n == cell) { self.inout_ports.remove(b) } else { None };
         let r = self.sop(b);
         if let Some(s) = saved {
             self.owner.insert(b.clone(), s);
+        }
+        if let Some(n) = own {
+            self.inout_ports.insert(b.clone(), n);
         }
         r
     }
@@ -485,7 +495,11 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
             if d == "output" {
                 for b in c.port(p).iter().cloned() {
                     if matches!(b, Bit::Net(_)) {
-                        ctx.driver.insert(b, (cn.clone(), p.clone()));
+                        let had = ctx.driver.insert(b.clone(), (cn.clone(), p.clone()));
+                        // (two tri-state buffers on a net have their own message below)
+                        if let (Some((other, _)), false) = (had, c.ty == "$_TBUF_") {
+                            return Err(format!("net {} has more than one driver ({other} and {cn})", ctx.net_name(&b)));
+                        }
                     }
                 }
             }
@@ -672,9 +686,17 @@ pub fn import_netlist(n: &Netlist, top: Option<&str>) -> Result<Imported, String
                 cell.oe = Some(ctx.sop(&e)?);
             }
             None => {
-                if !ctx.driver.contains_key(&p.bit) && matches!(p.bit, Bit::Net(_)) && p.dir == "inout" {
-                    // inout used only as an input
+                if !ctx.driver.contains_key(&p.bit)
+                    && !ctx.in_ports.contains_key(&p.bit)
+                    && matches!(p.bit, Bit::Net(_))
+                    && p.dir == "inout"
+                {
+                    // inout used only as an input (not one that an input port drives:
+                    // `assign io = a;` is one net with `a`, and io is driven)
                     continue;
+                }
+                if matches!(p.bit, Bit::Const('x') | Bit::Const('z')) {
+                    warnings.push(format!("output {} has no driver (or is assigned x): driven low", p.verilog));
                 }
                 cell.data = ctx.sop_of_owned(&p.bit, &p.name)?;
             }

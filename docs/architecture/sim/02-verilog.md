@@ -34,6 +34,13 @@ OE and flags. Unused macrocells emit only constant wires.
 * D/T flip-flop: `always @(posedge clk_m or posedge ar_m or posedge ap_m) if (ar_m) q_m <= 0;
   else if (ap_m) q_m <= 1; else if (CE) q_m <= d_m;` (the `if`s are swapped with
   `--preset-wins`; only existing controls appear). Clock tied high: no clock edge in the list.
+  With reset *and* preset, a second block for Icarus only (`` `ifdef __ICARUS__ ``):
+  `always @(negedge ar_m) if (ap_m) q_m <= 1;` (the first control of the `if` chain released
+  while the second is held). The chip's controls are levels; the block above runs on rising
+  edges only, so a simulator left the register where the winner had put it, also when the two
+  change in one step and the block sees the old level of the first. The formal flow reads the
+  first block as levels already. (2026-12-05: `tests/rtl/setdom.v`, a set-dominant flip-flop,
+  was PROVEN and failed both simulations.)
   A flip-flop on an **inverted global clock network** is written `negedge gclkN_src` (the
   network's source), not `posedge` of the complemented wire: the same function, but a
   simulator starts nets at 0 or X, so a complement rises at time 0 where a source model's

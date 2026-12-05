@@ -20,7 +20,7 @@ compared, so any correct fit is accepted.
 | source | converter | semantics |
 |---|---|---|
 | `.tt2` (CUPL netlist) | `tools/sim/tt2v.py` | CUPL meaning of `X`, `X.D/.REG/.T/.L`, `.C/.LE/.CE/.AR/.AP/.OE`, `.Q/.PIN` feedback, `-` and `.phase` complements; empty OE cover = always on; open-collector outputs from the `.fit` command line; registers power up 0 |
-| Verilog | `tools/sim/vsplit.py` (Yosys `tribuf; proc; techmap pmux_z; flatten; tribuf; opt; memory`, tri-states by §E1a, with the flow's Yosys 0.71 as atf15xx-yosys reads Verilog; latches written with non-blocking assignments like the JED emitter's) | the Verilog semantics of the source. Each top-level port bit is bound to a pin (from `LOC`/`PIN`/`CHIP_PIN` attributes, `--acf` `set_io`, `--fit`, `--pin`; a `--fit` placement that contradicts a constraint is an error). An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
+| Verilog | `tools/sim/vsplit.py` (Yosys `insbuf; tribuf; proc; techmap pmux_z; insbuf; flatten; tribuf; opt; memory`, tri-states by §E1a, with the flow's Yosys 0.71 as atf15xx-yosys reads Verilog; latches written with non-blocking assignments like the JED emitter's) | the Verilog semantics of the source. Each top-level port bit is bound to a pin (from `LOC`/`PIN`/`CHIP_PIN` attributes, `--acf` `set_io`, `--fit`, `--pin`; a `--fit` placement that contradicts a constraint is an error). An input drives `pN_in`. An output gives `pN_oe = 1`. A tri-state (`$tribuf` E, D) gives `pN_oe = E`, `pN_out = E & D`, and readers of the port inside the design see the pad `E ? D : pN_in` |
 | another JED | `atf15xx-sim verilog` | the model of that JED (e.g. vendor vs. our fitter, when both use the same pins) |
 
 ### E1a Tri-states of a Verilog source (2026-12-04)
@@ -32,6 +32,13 @@ and data; several on one net: E = any enable, D = the OR of the enabled data; a 
 such values: E and D selected by it, a plain input counting as always enabled. A tri-state
 port bit becomes `pN_oe = E`, `pN_out = E & D`, and its readers see `E ? D : pN_in`; a
 tri-state net without a pin gives its readers D.
+
+A plain assignment `assign y = x;` is a driver of `y` with `x`'s E and D, and where `x` is a
+pin it drives `y` always with the pin's level: Yosys makes one net of the two, which is not
+what the source says when `x` is a tri-state pin (F7.4.2a). `vsplit.py` keeps the
+assignments onto output ports as cells through elaboration (`insbuf -buf atf15xx_buf`, before
+and after `proc`), as the flow does; until 2026-12-05 it read them as Yosys does, and so
+agreed with the flow about `assign y = io;` where both were wrong (§E1b found it).
 
 Two drivers of a net enabled at once with different data are a **conflict**: the source's
 value is X, and no fuse map can be compared with it. If the netlist has a net that could
@@ -64,6 +71,54 @@ outputs compared from step K on) and, for a synchronous reset, `--reset-clock N`
 during those steps). In simulation, source outputs that stay X (registers the reset does not
 clear) are skipped and counted. The JED's power-up is a model option (`--power-up 0|1|fuse`,
 01-model.md §M7).
+
+### E1b The source itself, simulated (`tools/sim/srcsim.py`, 2026-12-05)
+
+Gold is Yosys's reading of the source, and the flow starts from Yosys too: a reading the two
+share is invisible to every check above (a `'z` in a `case` would have been, 2026-12-04; an
+assignment from a tri-state pin was, 2026-12-05). So `equiv.py --verilog` also runs the
+source files, untouched, in Icarus Verilog (another front end, four values, drive strengths)
+next to the fuse map's model, on the simulation's random stimulus, and prints a line
+`source:`. `--source-sim auto|on|off` (auto: when `iverilog` is installed; the dev image has
+it, this project's host does not).
+
+* **Pins by strength.** Each top-level port bit is a testbench wire. An input carries its
+  pin's stimulus; an output or inout bit carries it with *weak* strength, so the design's
+  drivers win and a released pin reads the board's level. The source's side of a sample is
+  the wire's strength (`%v`): strong 0/1: driven; weak or high impedance: released; strong
+  X: undefined (two drivers that disagree, a value never set). An undefined sample leaves
+  the fuse map free, as in §E4, and the count of defined samples is reported, over the pins
+  the source has: a run that is mostly undefined says so.
+* **Power-up.** The device starts with its registers at 0 and its pins steady; Verilog starts
+  with X everywhere and nothing run. At time 0 every input goes X → 0 (this runs the
+  combinational blocks; it is also a falling edge, which loads registers on a falling clock
+  wrongly). At time 1 every flip-flop gets its initial value, the one the source declares
+  (as Icarus has it after a first run with the inputs left X) or 0, unless an asynchronous
+  control of it is asserted (it then keeps what its block gave it); repeated until nothing
+  changes, since a register may clock another. Which variables are flip-flops, and their
+  asynchronous controls, is read from the elaboration (`vsplit_pre.json`): names only. One
+  that is missed there stays X here and shows as undefined samples.
+* **What Verilog simulates otherwise than any synthesis** shows as a difference or as
+  undefined samples, and is the source's property: a flip-flop with asynchronous set *and*
+  reset (`always @(posedge clk or posedge s or posedge r)` does not run when `r` falls while
+  `s` is high: the simulated register stays reset, the synthesized one is set); an
+  `always @*` that reads no signal never runs (Icarus warns; its warnings are passed on).
+  `--source-assume EXPR` constrains this simulation's stimulus alone, over `pN` or port
+  names (`'not (s and r)'` for `tests/rtl/latchsr.v`).
+* Not covered: memories (arrays stay X until written), latches before they first open,
+  `--init free` (N/A), and an output that nothing drives (high impedance in Verilog, driven
+  low by the flow with a warning, F7.4.2 rule 5b: the pin is left out, with a note; gold
+  takes it as driven low too).
+* **Don't-cares** (`x` in a `default` branch): the source's value is X there, the samples are
+  undefined and left out, which is right. Gold is not: it takes every `x` as 0, so a fit that
+  uses the freedom differs from gold, and the formal and simulation lines say FAIL for a
+  correct fit. `vsplit.py` counts the `x` bits a cell reads and `equiv.py` prints a note with
+  the number (open issue of log 04: a reference model that knows where it is undefined).
+
+A difference is `source: FAIL` and the run's `RESULT: FAIL`, whatever the proof says: the
+proof is about gold. The guarantee line is unchanged (it names what was proven against
+gold); the `source:` line stands next to it. *Oracle-verified* on the RTL tests (dev image,
+Icarus Verilog 12.0): see log 04.
 
 ## E3 Formal check
 
@@ -110,7 +165,8 @@ It is a fast first check and gives a waveform that is easy to read.
 
 ## E5 Verdict
 
-`RESULT: PASS` when no engine reports FAIL (formal PROVEN or BOUNDED, simulation PASS);
+`RESULT: PASS` when no engine reports FAIL (formal PROVEN or BOUNDED, simulation PASS, the
+source simulation of §E1b PASS or not run);
 `FAIL` (exit 1) when either finds a difference; `ERROR` (exit 2) when a tool failed. Always read
 the formal line: BOUNDED is weaker than PROVEN.
 

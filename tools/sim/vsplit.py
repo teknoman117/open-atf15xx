@@ -15,6 +15,8 @@ of every top-level port is bound to a device pin:
   tri-state output/inout bit, enabled when E with data D
                         -> pN_oe = E, pN_out = E & D, and every reader of the bit inside the
                            design sees the pad: E ? D : pN_in.
+An output that nothing drives is taken as driven low (the flow's choice, with a warning; in
+Verilog it is high impedance, and tools/sim/srcsim.py leaves such a pin out).
 Tri-state values (E, D) are worked out here, on the elaborated netlist, for any shape of the
 source (spec sim/03 §E1a; not by Yosys's `tribuf -logic`, which gives a `'z` behind a
 multiplexer a driven value):
@@ -131,6 +133,9 @@ def main():
           'techmap -autoproc -map "%s" t:$pmux' % PMUX_Z,
           insbuf,
           'flatten', 'tribuf', 'opt -keepdc', 'memory', 'opt_clean']
+    # (the netlist once more before the x constants go, to count them)
+    with_x = os.path.join(a.work, 'vsplit_x.json')
+    ys.append('write_json %s' % with_x)
     if a.init == 'zero':
         ys.append('setundef -zero -init')
     else:
@@ -142,6 +147,12 @@ def main():
         sys.exit('vsplit: yosys failed:\n' + r.stdout[-2000:] + r.stderr[-2000:])
     j = json.load(open(pre))
     mod = j['modules'][a.top]
+    # don't-cares of the source: x constants that a cell reads or a port carries. Gold takes
+    # them as 0; a fit may take them as anything
+    mx = json.load(open(with_x))['modules'][a.top]
+    dont_care = sum(b == 'x' for c in mx['cells'].values() for p, bs in c['connections'].items()
+                    if c.get('port_directions', {}).get(p) == 'input' for b in bs)
+    os.remove(with_x)
     # pins: attributes < --acf < .fit (which must agree with both) < --pin
     place = {}
     for pn, p in mod['ports'].items():
@@ -279,21 +290,32 @@ def main():
     used = {}
     port_pins = []                # for tools/sim/srcsim.py: each port's pins, bit 0 of the list first
     read_bits = {b for c in cells.values() for p, d in c['port_directions'].items() if d == 'input' for b in c['connections'][p]}
-    unread = []
+    driven_bits = {b for c in cells.values() for p, d in c['port_directions'].items() if d == 'output' for b in c['connections'][p]}
+    driven_bits |= {b for p in mod['ports'].values() if p['direction'] == 'input' for b in p['bits']}
+    unread, undriven = [], []
     for pn, p in mod['ports'].items():
         # Verilog bit index: Yosys lists bits LSB first; `offset`/`upto` give the declared range
         # (e.g. `input [15:10] a` -> offset 10), so bit k of the list is a[offset + k]
         nn = mod['netnames'].get(pn, {})
         off, upto, w = nn.get('offset', 0), nn.get('upto', 0), len(p['bits'])
-        port_pins.append({'name': pn, 'direction': p['direction'], 'pins': [], 'bits': []})
+        port_pins.append({'name': pn, 'direction': p['direction'], 'pins': [], 'bits': [], 'undriven': []})
         for i, b in enumerate(p['bits']):
             idx = off + (w - 1 - i if upto else i)
             nm = sanitize(pn if len(p['bits']) == 1 else '%s[%d]' % (pn, idx))
             pin = place.get(nm)
             port_pins[-1]['pins'].append(pin)
             port_pins[-1]['bits'].append(nm)
+            # an output that nothing drives: high impedance in Verilog; the flow drives it low
+            # (with a warning), and so does gold (tools/sim/srcsim.py leaves the pin out)
+            floats = p['direction'] == 'output' and isinstance(b, int) and b not in driven_bits and b not in tri
+            port_pins[-1]['undriven'].append(floats)
+            if floats:
+                undriven.append(nm)
+                b = '0'
+            # (an inout that nothing drives is an input)
+            as_input = p['direction'] == 'input' or (p['direction'] == 'inout' and isinstance(b, int) and b not in driven_bits and b not in tri)
             if pin is None:
-                if p['direction'] != 'input':
+                if not as_input:
                     missing.append(nm)
                 elif b in read_bits:
                     unread.append(nm)
@@ -301,7 +323,7 @@ def main():
             if pin in used:
                 sys.exit('vsplit: %s and %s are both on pin %d' % (used[pin], nm, pin))
             used[pin] = nm
-            if p['direction'] == 'input':
+            if as_input:
                 new_ports['p%d_in' % pin] = {'direction': 'input', 'bits': [b]}
                 continue
             pin_in = new_bit()
@@ -324,10 +346,14 @@ def main():
                 new_ports['p%d_out' % pin] = {'direction': 'output', 'bits': [b]}
     if missing:
         sys.exit('vsplit: no pin for output(s) %s (give --fit or --pin)' % ', '.join(missing))
+    if dont_care:
+        print('vsplit: note: the source has %d don\'t-care (x) bits: gold takes them as 0' % dont_care)
+    if undriven:
+        print('vsplit: note: nothing drives the output(s) %s: taken as driven low, as the flow builds them' % ', '.join(undriven))
     if unread:
         # (an input the fit report does not place is one the fitted design does not read)
         sys.exit('vsplit: the design reads input(s) %s, which have no pin: the fit does not use them (or give --pin)' % ', '.join(unread))
-    json.dump({'top': a.top, 'sources': [os.path.abspath(s) for s in a.sources], 'ports': port_pins},
+    json.dump({'top': a.top, 'sources': [os.path.abspath(s) for s in a.sources], 'ports': port_pins, 'dont_care': dont_care},
               open(os.path.join(a.work, 'vsplit_ports.json'), 'w'), indent=1)
     if conflicts:
         # 0 while two drivers of some tri-state net are on with different data

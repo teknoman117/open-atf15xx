@@ -24,6 +24,16 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
   * On the ATF1504AS-PLCC44 (the two-driver bus on the ATF1502AS-PLCC44 too).
   * The proof of a design with several drivers on a net holds for runs without a driver
     conflict (`tools/sim/equiv.py` says so in its note).
+  * A tri-state pin's level assigned to another pin (`iocopy`, and `ionest`'s `y`): that
+    pin is driven always and follows the first, whoever drives it.
+* Where Verilog and the device part ways (`BOUNDARY` in the Makefile): clocks and resets made
+  by logic, a generate loop with parameters and a function, a small memory, multiply and
+  divide, signed arithmetic, open drain, latches with logic on their controls, inouts used
+  as inputs or always driven, constant and undriven outputs, a set-dominant flip-flop.
+  * On the ATF1504AS-PLCC44.
+  * `latchsr` and `setdom` have a flip-flop with asynchronous set and reset, which Verilog
+    simulates otherwise than any synthesis when one is released while the other is held:
+    their source simulation is told to keep away from it (`NAME_EQUIV`, `--source-assume`).
 * Mixed designs (`MIXED` in the Makefile): a UART transmitter and receiver, a 16-bit timer,
   three PWM channels, an ALU slice, FIFO control, an oscillator, a stepper controller, a serial
   CRC, a BCD display clock, a quadrature decoder. Counters, compares, arithmetic, shifters,
@@ -55,6 +65,9 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
     fitted.
 * Ignored by default: the tests need `make`, Yosys, Python and a simulator (iverilog or
   Verilator), and all of them together take minutes.
+* With `iverilog` installed (the dev image), every check also simulates the Verilog source
+  itself against the fit (`source:` in `check.log`, `tools/sim/srcsim.py`); a difference
+  there fails the run whatever the proof says.
 * `RTL_GOAL` selects the fitting goal (`density`, `speed`); outputs go to
   `target/tmp/rtl[-GOAL]/NAME-PART/`.
 

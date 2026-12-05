@@ -1,4 +1,5 @@
 # group	signature	evidence	where (written by coverage.py --write-covered; see README.md)
+xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=0 pt2=0 x_to=comb	vendor	3 macrocells
 xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=0 pt2=1 x_to=comb	vendor	19 macrocells
 xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=D	bench	vblink/vblink.jed
 xor	XorB=0 Pt2Mux=0 CasMux=0 Invert=0 sum=1 pt2=0 x_to=Dcomb	vendor	11867 macrocells
@@ -52,6 +53,7 @@ dq	DMux=1 OMux=1 FbMux=1 Storage=- XorB=0 pt2=0	bench	fold3/fold3.jed
 dq	DMux=1 OMux=1 FbMux=1 Storage=- XorB=0 pt2=1	bench	chain/chain.jed
 clk	Storage=0 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=0	vendor	126 macrocells
 clk	Storage=0 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=0	vendor	192 macrocells
+clk	Storage=0 Pt4Mux=1 Pt4Func=1 Gclk1=0 Gclk0=0 pt4=1	vendor	3 macrocells
 clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=0	bench	chainx/chain.jed
 clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=0 Gclk0=0 pt4=1	bench	chain/chain.jed
 clk	Storage=1 Pt4Mux=0 Pt4Func=0 Gclk1=1 Gclk0=0 pt4=0	bench	vcount/vcount.jed
@@ -62,12 +64,14 @@ clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=1 Gclk0=0 pt4=1	bench	vce3/vce3.jed
 clk	Storage=1 Pt4Mux=1 Pt4Func=0 Gclk1=1 Gclk0=1 pt4=1	vendor	2202 macrocells
 clk	Storage=1 Pt4Mux=1 Pt4Func=1 Gclk1=0 Gclk0=0 pt4=1	vendor	135 macrocells
 arap	Storage=0 reset_pt3=0 reset_gclr=0 preset_pt5=0	vendor	255 macrocells
+arap	Storage=0 reset_pt3=0 reset_gclr=0 preset_pt5=1	vendor	3 macrocells
 arap	Storage=0 reset_pt3=0 reset_gclr=1 preset_pt5=0	vendor	63 macrocells
 arap	Storage=1 reset_pt3=0 reset_gclr=0 preset_pt5=0	bench	chain/chain.jed
 arap	Storage=1 reset_pt3=0 reset_gclr=0 preset_pt5=1	vendor	129 macrocells
 arap	Storage=1 reset_pt3=0 reset_gclr=1 preset_pt5=0	bench	vblink/vblink.jed
 arap	Storage=1 reset_pt3=0 reset_gclr=1 preset_pt5=1	vendor	63 macrocells
 arap	Storage=1 reset_pt3=1 reset_gclr=0 preset_pt5=0	vendor	3 macrocells
+arap	Storage=1 reset_pt3=1 reset_gclr=0 preset_pt5=1	vendor	3 macrocells
 oe	code 7 Pt5Func=0 Pt5Mux=0 pt5=1 OpenDrain=0 OMux=1	bench	chain/chain.jed
 oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=0	bench	vacc8/vacc8.jed
 oe	code 7 Pt5Func=0 Pt5Mux=1 pt5=0 OpenDrain=0 OMux=1	bench	fold4/fold4.jed

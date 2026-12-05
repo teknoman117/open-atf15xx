@@ -57,6 +57,15 @@ TRISTATE := ioplain iobus2 ionest iocase ioalways iowire iosub ioout2 ioregoe io
 $(foreach d,$(TRISTATE),$(eval $(d)_PARTS := ATF1504AS-PLCC44))
 iobus2_PARTS := ATF1502AS-PLCC44 ATF1504AS-PLCC44
 
+# where Verilog and the device part ways, or the importer has to choose (log 05, 2026-12-05):
+# clocks and resets made by logic, elaboration (generate, parameters, functions), a memory,
+# multiply and divide, signed arithmetic, open drain, latches with logic on their controls,
+# inouts used as inputs or always driven, constant and undriven outputs, a set-dominant
+# flip-flop. Each is proven, and simulated from its source (tools/sim/srcsim.py)
+BOUNDARY := clkforms genfn mem4x2 mul3 signed4 opendrain latchlogic inoutin inoutcopy constout setdom
+$(foreach d,$(BOUNDARY),$(eval $(d)_PARTS := ATF1504AS-PLCC44))
+setdom_EQUIV := --source-assume 'not (s and r)'
+
 # the parametric benchmark (docs/plan/structural.md E5): registered compares, muxes, adders,
 # accumulators, loadable counters, parity trees and decoders of several widths (the logic between
 # input and output registers is what the mapping decides) and routing stress (rnd*: sums of
@@ -123,7 +132,7 @@ $(foreach d,$(MIXED),$(eval $(d)_PARTS := ATF1504AS-TQFP100 ATF1508AS-TQFP100))
 # the Verilog designs of the silicon bench (tools/silicon: check.sh programs most of them and
 # exercises them on the chip; the experiments in tools/silicon/bench use the others). Their pins
 # are the bench's wiring (LOC attributes), their part the bench's.
-SILICON := vacc8 vaccr vblink vblink_slow vce3 vcnt20 vcnt40 vcount vedges vinreg voe1 voecnt vpol vtri vxor
+SILICON := vacc8 vaccr vblink vblink_slow vce3 vcnt20 vcnt40 vcount vedges vinreg vcopy voe1 voecnt vpol vtri vxor
 $(foreach d,$(SILICON),$(eval $(d)_PARTS := ATF1508AS-PLCC84))
 
 # designs with a fixed pinout, as a board fixes it: the Verilog of a design above (NAME.v) with
@@ -140,7 +149,7 @@ quadpos_pinned_PARTS := ATF1508AS-TQFP100
 mux32_pinned_PARTS := ATF1504AS-TQFP100
 $(foreach d,$(PINNED),$(eval $(d)_ACF := $(d).acf)$(eval $(d)_SRC := $(d:_pinned=))$(eval $(d:_pinned=)_ACF := $(d:_pinned=).acf))
 
-DESIGNS ?= $(FEATURES) $(TRISTATE) $(BENCH) $(MIXED) $(SILICON) $(PINNED)
+DESIGNS ?= $(FEATURES) $(TRISTATE) $(BOUNDARY) $(BENCH) $(MIXED) $(SILICON) $(PINNED)
 
 # --- the rules -------------------------------------------------------------------------------
 
