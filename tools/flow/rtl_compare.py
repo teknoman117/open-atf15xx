@@ -23,8 +23,8 @@ that no longer fits worse, and the geometric mean of the cost ratio. Exit 1 if a
 --pinned DIR: within one build, each design with a fixed pinout (NAME_pinned) against the same
 design with its pins free (NAME, same part): a pinout must not cost macrocells or speed.
 
---same A B: two builds by the same tools, every run's fuse map byte for byte; exit 1 if any
-differs. A build is a function of its input (CLAUDE.md): the same tools give the same fuses.
+--same A B: two builds by the same tools, every run's fuse map byte for byte (the JEDEC file
+without its first line, which names the tool's version); exit 1 if any differs. A build is a function of its input (CLAUDE.md): the same tools give the same fuses.
 
 Prints the totals (fits, macrocells, geometric-mean fmax, also for the mixed designs of
 tests/rtl/Makefile), and the runs that got worse (more macrocells and not faster, or the same
@@ -144,12 +144,14 @@ def main():
         return 0
     if '--same' in sys.argv and len(args) == 2:
         # two builds by the same tools: every fuse map byte for byte (a build is a function of
-        # its input; the Makefile fixes the date in the files)
+        # its input; the Makefile fixes the date in the files). The file's first line, the
+        # comment that names the tool and its version, is left out: a release changes it.
+        body = lambda p: open(p, 'rb').read().split(b'\n', 1)[-1]
         runs = sorted(set(os.path.basename(d) for r in args for d in glob.glob(os.path.join(r, '*-ATF*'))))
         differ = []
         for run in runs:
             a, b = (jed_of(os.path.join(r, run)) for r in args)
-            if (a is None) != (b is None) or (a and open(a, 'rb').read() != open(b, 'rb').read()):
+            if (a is None) != (b is None) or (a and body(a) != body(b)):
                 differ.append(run)
         print('%d runs: %d with the same fuse map (or no fit) in both, %d different%s' % (len(runs), len(runs) - len(differ), len(differ), ': ' + ' '.join(differ) if differ else ''))
         sys.exit(1 if differ else 0)

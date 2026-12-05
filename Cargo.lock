@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "atf15xx-arch"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "bsdl",
  "chrono",
@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "atf15xx-fit"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "atf15xx-arch",
  "atf15xx-sim",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "atf15xx-sim"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "anyhow",
  "atf15xx-arch",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "atf15xx-tool"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "anyhow",
  "atf15xx-arch",
@@ -162,14 +162,14 @@ dependencies = [
 
 [[package]]
 name = "atf15xx-tt2"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "atf15xx-yosys"
-version = "0.1.0"
+version = "0.0.3"
 dependencies = [
  "atf15xx-arch",
  "atf15xx-fit",

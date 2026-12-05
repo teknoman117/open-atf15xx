@@ -12,17 +12,17 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.3"
 edition = "2021"
 license = "ISC"
 
 [workspace.dependencies]
 # workspace crates
-atf15xx-arch = { path = "atf15xx-arch", version = "0.1.0" }
-atf15xx-fit = { path = "atf15xx-fit", version = "0.1.0" }
-atf15xx-sim = { path = "atf15xx-sim", version = "0.1.0" }
-atf15xx-tt2 = { path = "atf15xx-tt2", version = "0.1.0" }
-atf15xx-yosys = { path = "atf15xx-yosys", version = "0.1.0" }
+atf15xx-arch = { path = "atf15xx-arch", version = "0.0.3" }
+atf15xx-fit = { path = "atf15xx-fit", version = "0.0.3" }
+atf15xx-sim = { path = "atf15xx-sim", version = "0.0.3" }
+atf15xx-tt2 = { path = "atf15xx-tt2", version = "0.0.3" }
+atf15xx-yosys = { path = "atf15xx-yosys", version = "0.0.3" }
 # external
 anyhow = "1.0"
 # boundary-scan description of the parts (atf15xx-tool)

@@ -82,7 +82,8 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
   testing and committing.
 - Rust. Use widely used upstream crates (clap, chrono, serde/serde_json, flate2, …) instead of
   hand-rolled code or libc FFI; check the current version before adding one.
-- Workspace crates (top-level directories, version 0.1.0, licence ISC): `atf15xx-arch`,
+- Workspace crates (top-level directories, one version for all: `[workspace.package]` of the
+  root `Cargo.toml`, the last release tag's; licence ISC): `atf15xx-arch`,
   `atf15xx-tt2`, `atf15xx-fit`, `atf15xx-yosys`, `atf15xx-sim`, `atf15xx-tool`. Shared and internal
   dependencies go in `[workspace.dependencies]` of the root `Cargo.toml`.
 - OpenOCD is used only as a separate process (its Tcl RPC server), never linked (it is GPL).
@@ -128,7 +129,8 @@ docker build --target dev -t open-atf150x-dev .   # + Rust, Verilator, iverilog,
 - Do NOT add a `Co-Authored-By` trailer (the user's instruction).
 - Remote `origin` is github.com/teknoman117/open-atf15xx (public). Push, force-push, tag or rewrite
   history only when the user asks.
-- History before 0.1.0 is on the local branch `pre`; never push it.
+- History before the first public commit (f6e9240, 2026-11-25) is on the local branch `pre`;
+  never push it.
 - Scratch work goes in the git-ignored `.scratch/`; worktrees in `.worktrees/`. A fresh clone must
   build and pass the tests. In a new worktree run `git submodule update --init` (a symlink to the
   main checkout's `external/prjbureau` is refused by git).

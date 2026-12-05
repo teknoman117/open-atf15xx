@@ -2,6 +2,9 @@
 
 ## Status
 
+**2026-12-05 (release 0.0.3).** Tags: `v0.0.1` (the first public commit), `v0.0.2`,
+`v0.0.3`; the workspace version follows the last tag. Journal 2026-12-05.
+
 **2026-12-05 (on the bench).** The work of 2026-12-04 on the chip (log 06): periodic check
 47 of 47, tri-states in the new shapes 32 of 32 (`exp_vtri.py`), bench firmware 4 flashed
 and its counter calibrated. 176 RTL runs, the fuse-coverage audit without a gap.
@@ -254,10 +257,23 @@ ATF1504AS:pv:design.jed -o design.svf`. A vendor `.jed` → `atf15xx-tool svf` a
   the guard first assumed the three `*_nojtag_*` conformance vectors disable JTAG; they were
   fitted with `-JTAG on -JTAG off` and keep it (all readers agree), so the test now reads the
   fuse independently instead of guessing from the arguments.
+- **2026-12-05**: **release 0.0.3** (the user: "lets make a 0.0.3 release now"). The
+  workspace version is 0.0.3 (`[workspace.package]` and the internal dependencies of the root
+  `Cargo.toml`; it was 0.1.0 since the first commit, also in the tree of `v0.0.2`), so the
+  tools and the first line of a JEDEC file say 0.0.3. Tag `v0.0.3` on that commit. The first
+  commit, f6e9240, is tagged `v0.0.1` (the user: it "should've been tagged as 0.0.1"; its own
+  files and message say 0.1.0, which stays as history). Checked before tagging: workspace
+  tests 138 of 138; the RTL builds' fuses the same as before the version change (host, area
+  goal, 175 runs: the files differ in their first line only, which `rtl_compare.py --same`
+  now leaves out). Since `v0.0.2` (34 commits): the mapper's search without the scan's
+  leftovers, outputs placed by their inputs and where their feedbacks route, three placement
+  rules, the XOR term on wide cuts as a candidate, special functions flattened; tri-states in
+  any shape; false paths through pins out of the timing; the configuration text form's
+  summaries and signal names; ATMISP reading our JEDEC files, the vendor's pad feedback and the
+  new tri-states confirmed on the chip.
 - **2026-12-05**: the tag `v0.1.0` deleted, locally and on `origin` (the user: "we're not
   ready for a v0.1.0 release"). It was an annotated tag on `main`'s first commit, f6e9240 of
-  2026-11-25, 105 commits before `v0.0.2`. The only tag now is `v0.0.2` (8dffd6c). The
-  workspace crates still say version 0.1.0 (`Cargo.toml`), and the tools print it.
+  2026-11-25, 105 commits before `v0.0.2`.
 - **2026-11-25**: Release 0.1.0 (user request): the workspace version is 0.1.0 and `main` is one
   commit, tagged `v0.1.0` (deleted 2026-12-05, above). Licence: ISC (user decision: "the same that yosys and nextpnr use"; was
   MIT OR Apache-2.0); the examples ported from the user's MPL-2.0 CUPL sources are relicensed ISC too (user request). `examples/shift-register` added (user request): the
