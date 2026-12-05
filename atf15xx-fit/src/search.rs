@@ -350,6 +350,8 @@ struct Strategy {
     /// The mapper's cover for the delay bound `map` − 1 cell levels above the fastest; the last
     /// ([`MAP_POINTS`]) without a bound (`passes::map_points`).
     map: u8,
+    /// The XOR term also on the mapper's wide cuts (`map::MapOptions::wide_xor`).
+    wide_xor: bool,
     /// State-only nodes retimed into registers (`retime::retime_state_nodes`, spec F4.2b).
     retime: bool,
     /// Levels taken off the longest paths (`opt::flatten_critical`, spec F4.2c; 0 = none).
@@ -465,7 +467,7 @@ pub fn search_sharing(dev: &'static Device, mut d: Design, opts: &Options, so: &
     Ok(best)
 }
 
-type MapSlot = std::sync::Arc<std::sync::OnceLock<Vec<(crate::netlist::Design, Vec<String>, f64)>>>;
+type MapSlot = std::sync::Arc<std::sync::OnceLock<Vec<(crate::netlist::Design, Vec<String>, f64, bool)>>>;
 type FitSlot = std::sync::Arc<std::sync::OnceLock<Result<FitResult, crate::fit::FitError>>>;
 
 /// The fits of a build by netlist and options ([`Shared::fit_cache`]), shared by the cell
@@ -481,7 +483,7 @@ pub type FitCache = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<St
 struct Shared {
     /// Toggle recovery's analysis does not depend on max_products: once per search, on the
     /// The mapper's netlists (`passes::map_points`) by the knobs they depend on.
-    map_cache: std::sync::Mutex<std::collections::HashMap<(usize, u8, u8, u8, u8), MapSlot>>,
+    map_cache: std::sync::Mutex<std::collections::HashMap<(usize, u8, u8, u8, u8, bool), MapSlot>>,
     /// Different strategies often hand the fitter the same netlist (their knobs change nothing
     /// on it): the fit of each distinct netlist (the full netlist and the one option that varies,
     /// as the key) is computed once and reused; the fitter is deterministic and all strategies
@@ -530,6 +532,7 @@ fn search_in_order(
         max_in: 0,
         input: 0,
         map: 1,
+        wide_xor: false,
         retime: false,
         flat: 0,
         spread: false,
@@ -566,6 +569,13 @@ fn search_in_order(
         .iter()
         .flat_map(|&(l, sh, f)| points(l, sh, f))
         .collect();
+    // the same with the XOR term on wide cuts (spec F11.4): other netlists only where a
+    // cut of more leaves than a truth table has takes it; better for some designs and worse
+    // for others (2026-12-03: 4 and 6 of the RTL tests), so candidates beside the others.
+    // Queued when a family without foldbacks (every gain measured came from those) has run
+    // its first cover and some cover of the family has cells past a macrocell's terms (the
+    // mode takes nothing else; each family is a mapping more)
+    let wide_xor_too = std::env::var_os("ATF15XX_NO_WIDE_XOR").is_none();
     // with cheaper foldbacks where macrocells are short (queued when the best fit is nearly
     // full or nothing fits)
     let mut short: Vec<Strategy> = [(10, false), (3, true)].iter().flat_map(|&(l, sh)| points(l, sh, FOLD_PRICE_SHORT)).collect();
@@ -619,6 +629,10 @@ fn search_in_order(
         trace: ([f64; 5], bool, u64),
         /// The delay the mapper expects of the netlist (ns; the mapper's strategies).
         expect: Option<f64>,
+        /// Some cover of the strategy's family has cells past a macrocell's terms.
+        expands: bool,
+        /// Cells and cascade helpers (computed for the trace only).
+        n_need: usize,
     }
     let base = d;
     let Shared { map_cache, fit_cache, fit_scope, id: search_id } = shared;
@@ -631,6 +645,7 @@ fn search_in_order(
             spread,
             cluster,
             repin: _,
+            wide_xor,
             seed,
             pack_inputs,
             rescue,
@@ -647,7 +662,7 @@ fn search_in_order(
         let special_foldback = fold_price > 0;
         // the mapper's netlists for these prices and limits, every delay bound at once: computed
         // once per key and shared by the strategies that need them (spec F9.11)
-        let slot = map_cache.lock().expect("map cache").entry((mp, cut_lambda, fold_price, max_in, input)).or_default().clone();
+        let slot = map_cache.lock().expect("map cache").entry((mp, cut_lambda, fold_price, max_in, input, wide_xor)).or_default().clone();
         let points = slot.get_or_init(|| {
             let arch = crate::map::arch::PlaArch::atf15xx(dev.family, &so.grade).expect("the grade was checked");
             crate::passes::map_points(
@@ -660,12 +675,14 @@ fn search_in_order(
                 (fold_price > 0).then_some(fold_price as f64 / 100.0),
                 (max_in > 0).then_some(max_in as usize),
                 input as f64 / 100.0,
+                wide_xor,
                 MAP_POINTS as usize,
                 &opts.keep_nodes,
             )
         });
-        let (pd, plog, delay) = &points[(map as usize - 1).min(points.len() - 1)];
+        let (pd, plog, delay, _) = &points[(map as usize - 1).min(points.len() - 1)];
         let expect = Some(*delay);
+        let expands = points.iter().any(|p| p.3);
         let (mut d, mut log) = (pd.clone(), plog.clone());
         let s_prep = t_pass.elapsed().as_secs_f64();
         let t = if so.emit_tt2 { Some(crate::tt2out::write(&d, &dev.tt2_device)?) } else { None };
@@ -711,6 +728,9 @@ fn search_in_order(
             }
         }
         let (n_cells, n_buried) = (d.cells.len(), d.cells.iter().filter(|c| !c.is_output).count());
+        // (for the trace: the macrocells the netlist asks for, cells and cascade helpers, as
+        // the fitter counts them before it places)
+        let n_need = if tracing() { crate::fit::macrocell_demand(&d, opts) } else { 0 };
         let n_pins_in = d.inputs.len();
         let mut sopts = opts.clone();
         sopts.special_foldback = special_foldback;
@@ -744,7 +764,7 @@ fn search_in_order(
                 ch + cm
             );
         }
-        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect })
+        Ok(Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect, expands, n_need })
     };
     let mut unpacked_best_tried = false;
     // other placements of a fit slower than mapped, at most this often per order
@@ -840,13 +860,17 @@ fn search_in_order(
         if st.repin && pins.is_none() {
             continue;
         }
-        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect } = run(st, si, pins)?;
+        let Outcome { log, t, name, n_cells, n_buried, n_pins_in, fit, trace, expect, expands, n_need } = run(st, si, pins)?;
+        if wide_xor_too && expands && st == mapped(st.cut_lambda, st.share, 0, 1) {
+            queue.extend((1..=MAP_POINTS).map(|k| Strategy { wide_xor: true, ..mapped(st.cut_lambda, st.share, 0, k) }));
+        }
         let trace_line = |result: String| {
             if tracing() {
                 let ([prep, tt2, late, key, fit], hit, net) = trace;
                 eprintln!(
-                    "trace: search {search_id} order {order} si {si} t {:.3} prep {prep:.4} tt2 {tt2:.4} late {late:.4} key {key:.4} fit {fit:.4} hit {hit} net {net:016x} cells {n_cells} {result} | {st:?}",
-                    t0.elapsed().as_secs_f64()
+                    "trace: search {search_id} order {order} si {si} t {:.3} prep {prep:.4} tt2 {tt2:.4} late {late:.4} key {key:.4} fit {fit:.4} hit {hit} net {net:016x} cells {n_cells} need {n_need} expect {:.1} {result} | {st:?}",
+                    t0.elapsed().as_secs_f64(),
+                    expect.unwrap_or(0.0)
                 );
             }
         };
@@ -868,7 +892,7 @@ fn search_in_order(
                     eprintln!("strategy {si}: fits, {used} macrocells, fmax {f:.1} MHz ({st:?})");
                 }
                 let desc = format!(
-                    "strategy {si} ({}, {}{}{}{}{}{}{}{}): {}",
+                    "strategy {si} ({}, {}{}{}{}{}{}{}{}{}): {}",
                     if st.cut_lambda < 10 { "helpers cheap" } else { "helpers at cost" },
                     if st.fold_price > 0 {
                         format!("foldbacks at {:.2}", st.fold_price as f64 / 100.0)
@@ -876,6 +900,7 @@ fn search_in_order(
                         "no foldbacks".to_string()
                     },
                     if st.max_in > 0 { format!(", cuts of {}", st.max_in) } else { String::new() },
+                    if st.wide_xor { ", XOR terms on wide cuts" } else { "" },
                     if spread { ", outputs spread" } else { "" },
                     if st.cluster { ", outputs by their inputs" } else { "" },
                     if st.repin { ", outputs where their feedbacks route" } else { "" },

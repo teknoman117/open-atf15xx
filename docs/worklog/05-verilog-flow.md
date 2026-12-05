@@ -1160,8 +1160,13 @@ Gaps for production use:
    * The search compensates (since 2026-12-03, spec F11.9): other placements of a fit slower
      than mapped, a price for wide cuts and narrower cuts after a routing failure; without a
      fit, other cell orders and the rescue.
-   * Needed: a real placer (fan-in-aware, UIM-checked, e.g. annealing over the
-     `node`/`pin` constraints the fitter already honours).
+   * ~~Needed: a real placer (fan-in-aware, UIM-checked, e.g. annealing over the
+     `node`/`pin` constraints the fitter already honours).~~ Traced 2026-12-04 (log 02,
+     `tools/flow/search_lost.py`): what the search lost to the fitter was three rules of the
+     existing placement (helpers kept off input pins' macrocells, no repair for a block
+     without a foldback host, the second placer's routing failure dropped), now fixed; the
+     rest of the list is capacity or inherent to the netlists. No case found that a new
+     placer would fit.
 2. **Cascade from one neighbour only** (the device's; spec F2): a cover over 30 terms is split
    into buried OR nodes (one extra pass of delay).
 3. ~~**Logic optimisation** is greedy~~: the mapper (2026-12-03, log 10) chooses covers by cost

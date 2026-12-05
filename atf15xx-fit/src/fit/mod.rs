@@ -220,8 +220,8 @@ pub enum Reason {
     NoMacrocellForNode(String),
     /// The cells cannot fit the device's macrocells at all (the fail-fast bound).
     TooManyCells,
-    /// No free macrocell for a foldback expander that cell reads.
-    NoFoldbackHost(String),
+    /// No free macrocell for a foldback expander that cell reads, in that block.
+    NoFoldbackHost(String, usize),
     /// No free output pin for that cell.
     NoOutputPin(String),
     /// That cell needs more product terms than the longest cascade chain holds.
@@ -243,13 +243,13 @@ pub enum Reason {
 impl Reason {
     /// A "no free macrocell" failure of any kind (a node, a foldback host, the whole device).
     pub fn no_macrocell(&self) -> bool {
-        matches!(self, Reason::NoMacrocellForNode(_) | Reason::TooManyCells | Reason::NoFoldbackHost(_))
+        matches!(self, Reason::NoMacrocellForNode(_) | Reason::TooManyCells | Reason::NoFoldbackHost(..))
     }
     /// The cell a failure is about, if it is about one.
     pub fn cell(&self) -> Option<&str> {
         match self {
             Reason::NoMacrocellForNode(c)
-            | Reason::NoFoldbackHost(c)
+            | Reason::NoFoldbackHost(c, _)
             | Reason::NoOutputPin(c)
             | Reason::ChainTooLong(c)
             | Reason::TooManySignals(c)
@@ -489,11 +489,11 @@ pub fn fit(family: Family, pla: &Tt2, opts: &Options) -> Result<FitResult, FitEr
             // foldback factoring saved product terms but left no macrocell for an expander: the
             // sums then go to cascade chains instead, as the vendor fits such designs (WinCUPL
             // sample `lookup`: 9 cascades, no foldbacks); only a failing fit is retried
-            Err(e) if opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(_)) => opts.foldback = false,
+            Err(e) if opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(..)) => opts.foldback = false,
             // still no macrocell for a foldback: the FOLD nodes as macrocell nodes (the same chain
             // of delays, in macrocells instead of foldback PTs; WinCUPL sample `pwm8x4` on the
             // ATF1504AS-TQFP100)
-            Err(e) if !fold_as_nodes && !opts.fold_nodes.is_empty() && matches!(e.reason, Reason::NoFoldbackHost(_)) => {
+            Err(e) if !fold_as_nodes && !opts.fold_nodes.is_empty() && matches!(e.reason, Reason::NoFoldbackHost(..)) => {
                 fold_as_nodes = true;
                 design = prepare(true)?;
             }
@@ -563,7 +563,7 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
     // expander one: when foldbacks find no macrocell, the sums go to cascades instead (as the
     // `.tt2` path's retry does, `fit`)
     match fit_design_rescue(dev, design.clone(), opts) {
-        Err(e) if opts.share_helpers && opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(_)) => {
+        Err(e) if opts.share_helpers && opts.foldback && matches!(e.reason, Reason::NoFoldbackHost(..)) => {
             fit_design_rescue(dev, design, &Options { foldback: false, ..opts.clone() }).map_err(|e2| {
                 if std::env::var_os("ATF_FIT_DEBUG").is_some() {
                     eprintln!("share helpers: without foldbacks: {e2}");
@@ -590,6 +590,27 @@ pub fn fit_design(dev: &'static Device, design: Design, opts: &Options) -> Resul
         }
         r => r,
     }
+}
+
+/// The macrocells a netlist asks for before placement: its cells and their cascade helpers,
+/// by the product-term demand the fitter places with (for the search's trace; pairs sharing a
+/// macrocell by logic doubling, lender cells and shared helpers can bring a fit below it).
+pub fn macrocell_demand(design: &Design, opts: &Options) -> usize {
+    let mut d = design.clone();
+    d.find_xor_splits(opts.xor_synthesis || opts.xor_split, opts.xor_split);
+    d.cells
+        .iter()
+        .map(|c| {
+            let xor = d.xor.get(&c.name);
+            let (flat, given) = (d.flat_sums.contains(&c.name), d.given_complement(c));
+            let pts = if flat || given.is_some() || c.active_low {
+                crate::capacity::pt_demand_mapped(c, xor, flat, given)
+            } else {
+                pt_demand(c, xor)
+            };
+            1 + helpers_for(pts)
+        })
+        .sum()
 }
 
 /// The product terms of a fit that are foldback expanders.
@@ -644,6 +665,9 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
     let mut last = None;
     let mut avoid: BTreeSet<(String, u16)> = BTreeSet::new();
     let mut repairs = 0;
+    // cells moved out of a block that had no host for their foldbacks, at most this often
+    const FOLD_REPAIRS: usize = 48;
+    let mut fold_repairs = 0;
     // repair progress (ATF_FIT_REPAIR_LOG=FILE records it per fit): the fewest distinct inputs a
     // failing block needed so far, and the longest run of repairs without improving on it
     let (mut best_need, mut stale, mut max_stale) = (usize::MAX, 0usize, 0usize);
@@ -748,7 +772,21 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                             attempt = Ok(r);
                         }
                     }
-                    Err(_) => {}
+                    Err(e2) => {
+                        if std::env::var_os("ATF_FIT_DEBUG").is_some() {
+                            eprintln!(
+                                "fit attempt (limit {limit}, extra {extra}), second placer: {}",
+                                e2.msg.chars().take(100).collect::<String>()
+                            );
+                        }
+                        // the second placer got further than the first (it placed every cell
+                        // and failed in routing, where the first found no macrocell): its
+                        // failure is the one the UIM repair below can work on
+                        if matches!(e2.reason, Reason::Uim { .. }) && matches!(&attempt, Err(e) if !matches!(e.reason, Reason::Uim { .. }))
+                        {
+                            attempt = Err(e2);
+                        }
+                    }
                 }
             }
             if std::env::var_os("ATF_FIT_DEBUG").is_some() {
@@ -828,6 +866,25 @@ fn fit_design_with(dev: &'static Device, design: Design, opts: &Options, second:
                         retry = true;
                         break;
                     }
+                    last = Some(e);
+                }
+                // a block without a macrocell for a foldback its cell reads: that cell out of
+                // the block, and again (spec F4.6a; as the UIM repair does for a block's
+                // inputs). Hosting is decided after placement, whose own bound on a block's
+                // hosts (`BlockFolds`) counts by the cells' demand estimates.
+                Err(e) if matches!(e.reason, Reason::NoFoldbackHost(..)) && fold_repairs < FOLD_REPAIRS => {
+                    let Reason::NoFoldbackHost(n, b) = &e.reason else { unreachable!("matched above") };
+                    let (n, b) = (n.clone(), *b as u16);
+                    let nblk = dev.family.macrocells() / 16;
+                    let avoided = avoid.iter().filter(|(m, _)| *m == n).count();
+                    if !avoid.contains(&(n.clone(), b)) && avoided + 2 <= nblk {
+                        avoid.insert((n, b));
+                        fold_repairs += 1;
+                        last = Some(e);
+                        retry = true;
+                        break;
+                    }
+                    more_pairs_than = Some(pairs(extra));
                     last = Some(e);
                 }
                 Err(e) if e.kind() == FitErrorKind::Cascade => {

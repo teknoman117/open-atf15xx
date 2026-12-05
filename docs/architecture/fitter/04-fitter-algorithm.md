@@ -286,6 +286,14 @@ seen); the fit is then timed and ranked as any other (F8.7). Test `longest_paths
    the benchmark (`tests/rtl/rnd*.v`) that failed on the ATF1504AS-TQFP100 fit, as small as
    the vendor's where it fits them (32 and 24 macrocells) and 2 that the vendor fails, PROVEN.
 6. Cascade helpers (MC−1…) are reserved before floating placement.
+   **Helpers under input pins (ours, 2026-12-04).** An input's pad and a helper's product
+   terms share a macrocell (as in the vendor's fits). The greedy placement, which keeps the
+   vendor's order, gives a buried cell's helpers only macrocells with nothing placed on them,
+   pins included; the placer that follows it when it fails (F4.6a, the partitioner) also takes
+   macrocells that hold nothing but an input pin. Without that a design of many inputs had no
+   run of macrocells left for a chain once its inputs were on pins: a registered 22-bit compare
+   on the ATF1504AS-TQFP100 (44 of 64 macrocells under input pins) failed its 25-macrocell
+   netlist with 39 macrocells free of logic, and fitted one of 30.
 7. **Shared helpers (ours, 2026-11-29, `Options::share_helpers`; the cut mapper's strategies,
    F4.2a, and a retry without foldback factoring when foldbacks find no macrocell):** a PT-free
    input register (D from its pad over the fast path, a global clock, no CE or preset, reset at
@@ -393,6 +401,18 @@ non-identical 1508 output (**open**).
   own fits do both where ours did not: it hosts `counter16`'s foldback on a register's macrocell
   (16 macrocells, ours 17), and fits `spi` on the ATF1504AS with 8 doubled macrocells (32, ours
   36; now 30). The `.tt2` path (`fit`) keeps the vendor's order (off).
+* **A block without a host** (ours, 2026-12-04). Hosts are found after placement
+  (`fold::host_foldbacks`); the placement's own bound on a block's hosts (rule 9a) counts by
+  the cells' demand estimates. When a cell's foldback finds no macrocell in its block, that
+  cell is kept out of the block (the avoid list of the UIM repairs, unless it would leave the
+  cell fewer than two blocks) and the fit is placed again, at most 48 times a fit; before,
+  the attempt ended there. (`acc16` on the ATF1504AS 37 → 35 macrocells, `acc24` there 17.2 →
+  25.6 MHz.)
+* **The second placer's failure.** When the greedy placement finds no macrocell and the
+  placer after it places every cell but fails in routing, the routing failure is the one the
+  attempt reports: the UIM repair (F4.6) can move a cell out of the block, where a "no
+  macrocell" ends the attempt (2026-12-04; a registered 24-bit compare on the ATF1504AS 32 →
+  27 macrocells).
 * **Foldback hosting repair** (`Options::density`, ours, 2026-12-01, `fold::repair_fold_hosting`).
   A foldback expander lives in PT1 of a macrocell in the block of the cells that read it; when
   no cell there leaves a PT free, it takes a macrocell of its own. Which cells share a block is

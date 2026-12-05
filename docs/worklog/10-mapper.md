@@ -2,6 +2,13 @@
 
 ## Status
 
+**2026-12-04 (the XOR term on wide cuts, as candidates)** — The mode that was 4 better and 6
+worse as the mapper's default is queued beside the others for the families whose covers
+expand (spec F11.9). With the day's placement fixes (log 02), dev image, 165 runs per goal,
+every fit proven, against the baselines: area 11 runs better, density 8, speed 9, none worse
+(`acc24` and `nco12` on the ATF1508AS at 55.6 MHz; `acc16_pinned` under speed 49 macrocells at
+38.5 MHz → 48 at 43.5: no run is behind the scan any more). Journal 2026-12-04.
+
 **2026-12-03 (outputs where their feedbacks route)** — A slow fit's floating outputs moved
 within their blocks to macrocells whose feedbacks the multiplexers take (spec F11.9). Dev
 image, 165 runs under each goal, every fit proven, against the baselines: `counter64` on the
@@ -207,6 +214,16 @@ Each with what else was on the table.
 
 ## Journal
 
+* **2026-12-04** (branch `fitter-next`; the user: the next tasks, unsupervised) — **The XOR
+  term on wide cuts as candidates.** `Strategy::wide_xor`, part of the mapping cache's key;
+  first as a copy of all 20 base strategies (host, area goal: 4 runs better, 0 worse, the
+  suite 62 → 102 s), then only the two families without foldbacks (every winner came from
+  them: 80 s), then queued only when a family's covers have cascade helpers or factored sums
+  (`map_points` reports it; the mode takes nothing else): the same results, 75 s. Dev image
+  with these alone: area 6 better, density 1, speed 5, 0 worse, all proven (`acc24`-1508
+  73 macrocells at 32.3 MHz → 95 at 55.6, `nco12` 38.5/29.4 → 55.6 MHz, `alu8`-1508 70 → 61
+  macrocells).
+
 * **2026-12-03** (branch `fitter-next`; the user: keep going on the open issues) —
   **Outputs where their feedbacks route.** `counter64` on the ATF1508AS-TQFP100 was the one
   area run worse than the scan (69 macrocells at 100 MHz for 67). The trace: its 65-cell
@@ -386,16 +403,17 @@ Each with what else was on the table.
   feedbacks route, F11.9; journal).
 * **Forms as choices** (F11.3a) lose to separate candidates: a merged netlist would need the
   foldback adders' structure priced as a whole.
-* **`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev image).
-  Traced 2026-12-03: every fit at 26 ns is the mapper's 48-cell netlist with 4 cascade
+* ~~**`acc16_pinned` under the speed goal**: one macrocell more than the scan (dev
+  image)~~: 48 macrocells at 43.5 MHz since 2026-12-04 (the XOR term on wide cuts as a
+  candidate). Traced 2026-12-03: every fit at 26 ns is the mapper's 48-cell netlist with 4 cascade
   helpers (49 macrocells, or 50 and 52 with other placements); no strategy reaches 26 ns
   with fewer. The 35-cell foldback-adder netlist fails for want of foldback hosts in 60 of
   675 strategy runs with the pinout, but where it fits it runs at 39 ns: hosting it would
   not make the speed goal's fit smaller.
 * **The Yosys mappings as choices**: the mappings' cells have other names, so they are not
   merged (F11.10); the lowerings of one mapping are, behind `ATF15XX_CHOICES` (they lost).
-* **Wide cuts**: the XOR-term mode is built and off (spec F11.10: 4 runs better, 6 worse on
-  the RTL tests); a minimiser that does not cost the fast points.
+* **Wide cuts**: ~~the XOR-term mode is built and off~~ a candidate of the search since
+  2026-12-04 (F11.9); open: a minimiser that does not cost the fast points.
 * **Blocks in the mapper**: the 40 inputs of a block are found out by a failed fit now. Traced
   2026-12-03 (area goal, every RTL build): 2425 of 46,360 strategy runs fail routing, 172 of
   734 s of fitting time, spread over the adders, compares and `pwm3`. The mapper's delays

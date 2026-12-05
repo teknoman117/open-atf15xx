@@ -25,9 +25,10 @@ pub fn map_points(
     fold_price: Option<f64>,
     max_inputs: Option<usize>,
     input_price: f64,
+    wide_xor: bool,
     points: usize,
     keep: &[String],
-) -> Vec<(Design, Vec<String>, f64)> {
+) -> Vec<(Design, Vec<String>, f64, bool)> {
     let dbg = std::env::var_os("ATF15XX_FLOW_DEBUG").is_some() || std::env::var_os("ATF15XX_FLOW_TIMING").is_some();
     let t0 = std::time::Instant::now();
     let mut d = base.clone();
@@ -47,7 +48,7 @@ pub fn map_points(
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
     o.cuts = env("ATF15XX_MAP_CUTS").unwrap_or(o.cuts);
     o.max_inputs = max_inputs.or(env("ATF15XX_MAP_INPUTS")).unwrap_or(o.max_inputs);
-    o.wide_xor = std::env::var_os("ATF15XX_MAP_WIDE_XOR").is_some();
+    o.wide_xor = wide_xor || std::env::var_os("ATF15XX_MAP_WIDE_XOR").is_some();
     // the structural choices (spec F11.3a): wide ANDs as ANDs of block-sized groups
     if std::env::var("ATF15XX_MAP_OFF").map_or(true, |v| !v.contains("groups")) {
         let n = crate::map::choices::add_groups(&mut d, arch.block_cells, arch.block_cells);
@@ -81,6 +82,9 @@ pub fn map_points(
             let bound = if k + 1 == points && points > 1 { f64::INFINITY } else { fastest + k as f64 * m.level() };
             let r = m.map(bound, &prices);
             let delay = r.delay;
+            // (covers with cells past a macrocell's terms: where the XOR term on wide cuts
+            // can make a difference, `search`)
+            let expands = r.helpers > 0 || r.factored > 0;
             // (a test hook: the mapped netlist against the mapper's input by simulation, as it
             // comes and with its hinted nodes made foldbacks)
             if std::env::var_os("ATF15XX_MAP_CHECK").is_some() {
@@ -124,7 +128,7 @@ pub fn map_points(
             if dbg {
                 eprintln!("mapper: point {k}: {} ({:.2} s)", log.last().expect("a line"), t0.elapsed().as_secs_f64());
             }
-            (d, log, delay)
+            (d, log, delay, expands)
         })
         .collect()
 }

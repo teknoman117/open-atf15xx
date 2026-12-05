@@ -2,6 +2,16 @@
 
 ## Status
 
+**2026-12-04 (placement, traced)** — Asked for a real placer, the search's trace was asked
+first what the fitter loses (`tools/flow/search_lost.py`: mapped netlists that failed although
+they would have beaten the result). Three rules, not a missing algorithm: cascade helpers were
+kept off macrocells under input pins; a block without a foldback host ended the attempt; the
+second placer's routing failure was thrown away for the first's "no macrocell". Fixed (spec
+F4.5 rule 6, F4.6a): `cmp22` and `cmp24` on the ATF1504AS 30 → 25 and 35 → 27 macrocells at
+100 MHz, `acc16` there 37 → 35, `acc24` there 17.2 → 25.6 MHz; the `.tt2` path fits 3 of the
+RTL netlists it failed. What the trace still lists is capacity or inherent. Journal
+2026-12-04.
+
 **2026-12-02 (open issues)** — Failed fits no longer repeat attempts that cannot differ
 (failed fits −28 % on the largest designs, no result changed); kept carries stay flat for a
 third adder form over foldbacks (log 05); `acc16_pinned` was its pinout. Journal 2026-12-02.
@@ -158,6 +168,43 @@ Per item; the same markings are used in `docs/architecture/fitter/02-fuse-map.md
   alternative.
 
 ## Journal
+
+* **2026-12-04** (branch `fitter-next`; the user: "a real placer", unsupervised) —
+  **Placement, traced before anything was built** (the standing rule: question the placement).
+  The trace got two fields, `need` (cells and cascade helpers before placement,
+  `fit::macrocell_demand`) and `expect` (the mapped delay), and `tools/flow/search_lost.py`
+  lists per run the failed netlists whose `need × expect^e` is under the result's cost. Host,
+  area goal, 165 runs: 13 `Routing_Uim`, 15 `NoMacrocellForNode`, 18 `NoFoldbackHost` by cells
+  alone; by `need`, 9, 1 and 11. Three defects came out of it:
+  1. **Helpers under input pins.** `cmp22` on the ATF1504AS-TQFP100: a 25-macrocell netlist
+     (14 cells, registers behind the compare, 44 input pins) failed with "no free macrocell
+     for node" on a 64-macrocell device. The debug map showed every macrocell free of logic
+     and `helpers_free` false: a cascade helper took only macrocells with nothing placed, input
+     pins included, though the spec says the two share a macrocell. Lifted for the placer
+     after the greedy one (the greedy one keeps the vendor's order): 30 → 25 macrocells at
+     100 MHz, PROVEN; `cmp24` 33 → 32, `cmp12` on the ATF1502AS 15 → 14.
+  2. **A block without a foldback host** ended the attempt (`Capacity`), where a routing
+     failure moves a cell out of the block. Now the reading cell avoids the block and the
+     placement runs again (48 times at most): `acc16`-1504 37 → 35 macrocells, `acc24`-1504
+     17.2 → 25.6 MHz.
+  3. **The second placer's failure was dropped.** `cmp24`-1504 still failed its 27-macrocell
+     netlist: the greedy placement found no macrocell, the partitioner placed everything and
+     failed routing block A with a list of movable cells, and the loop kept the first error,
+     which no repair works on. The routing failure is reported now: 32 → 27 macrocells at
+     100 MHz.
+  The `.tt2` path, the released tree's `fit15xx` against the new one on the 165 RTL runs'
+  `.tt2` files: 155 the same fuses, 3 newly fitted (`acc8`-1504, `cmp12`-1502, `par24`-1502),
+  7 different and none worse (one trades 4 macrocells for 38.5 → 66.7 MHz); the greedy
+  placement's fits, which are the vendor-identical ones, are untouched (the conformance tests
+  pass). What `search_lost.py` still lists: foldback netlists whose hosts would be macrocells
+  of their own (not in `need`), routing of the random-logic stress designs (each output reads
+  up to 24 of 40–60 inputs), `cnt24`-1504's feedbacks through pads, and combinational designs
+  mapped for 9 ns and fitted at 13 (the mapper's output buffer is the fast-slew one: next).
+  So no annealing placer was built: nothing in the trace asks for one.
+  ```
+  ATF15XX_SEARCH_TRACE=1 make -C tests/rtl build OUT=$PWD/.scratch/trace
+  python3 tools/flow/search_lost.py .scratch/trace
+  ```
 
 * **2026-12-02** (branch `fitter-next`; the user: go after the recorded open issues) —
   **Failed fits that repeated themselves; kept carries left flat** (spec F4.5, F9.15).

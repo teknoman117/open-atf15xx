@@ -27,7 +27,7 @@ import collections, glob, math, os, re, sys
 GOALS = (('density', 0.1), ('area', 0.5), ('speed', 2.0))
 LINE = re.compile(
     r'trace: search (\d+) order (\d) si (\d+) t ([\d.]+) prep ([\d.]+) tt2 ([\d.]+) late ([\d.]+) key ([\d.]+) fit ([\d.]+) '
-    r'hit (\w+) net (\w+) cells (\d+) (ok mcs (\d+) delay ([\d.]+) met (\w+) measure ([\d.]+) fuses (\w+)|fail (\w+)) \| Strategy \{ (.*) \}')
+    r'hit (\w+) net (\w+) cells (\d+)(?: need \d+)?(?: expect [\d.]+)? (ok mcs (\d+) delay ([\d.]+) met (\w+) measure ([\d.]+) fuses (\w+)|fail (\w+)) \| Strategy \{ (.*) \}')
 
 
 def parse(log):

@@ -17,6 +17,9 @@ pub(super) fn place_cells(
     placer: Placer,
 ) -> Result<Placed, FitError> {
     let mut st = PlaceState::new(dev, design, opts, fanin_limit, avoid);
+    // (the greedy placement keeps the vendor's fits byte for byte; what follows it when it
+    // fails need not)
+    st.helpers_under_inputs = placer != Placer::Greedy && std::env::var_os("ATF_FIT_NO_HELPERS_UNDER_INPUTS").is_none();
     let (want_clk, want_clr, want_oe) = st.global_net_candidates(design);
     st.place_pinned_inputs(design)?;
     st.place_pinned_outputs(design)?;
@@ -113,6 +116,9 @@ struct PlaceState<'a> {
     /// input registers, and those inputs.
     helper_pins: BTreeSet<u16>,
     helper_inputs: BTreeSet<String>,
+    /// A buried cell's cascade helpers may take macrocells that hold nothing but an input pin
+    /// (spec F4.5 rule 6: an input's pad and a helper's PTs share a macrocell).
+    helpers_under_inputs: bool,
 }
 
 impl<'a> PlaceState<'a> {
@@ -153,6 +159,7 @@ impl<'a> PlaceState<'a> {
             fast_in: BTreeSet::new(),
             helper_pins: BTreeSet::new(),
             helper_inputs: BTreeSet::new(),
+            helpers_under_inputs: false,
         }
     }
 
@@ -667,7 +674,7 @@ impl<'a> PlaceState<'a> {
             }
             let cell_mcs = self.cell_mcs(design);
             let d = self.demand[design.cell_index(&c.name).unwrap()];
-            let occ = occupied_mcs(&self.place_of);
+            let occ = if self.helpers_under_inputs { cell_mcs.clone() } else { occupied_mcs(&self.place_of) };
             let fan = BlockFanin::new(design, c);
             let folds = BlockFolds::new(design, &self.demand, c);
             let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
@@ -1185,7 +1192,7 @@ impl<'a> PlaceState<'a> {
             }
             let cell_mcs = self.cell_mcs(design);
             let d = self.demand[design.cell_index(&c.name).unwrap()];
-            let occ = occupied_mcs(&self.place_of);
+            let occ = if self.helpers_under_inputs { cell_mcs.clone() } else { occupied_mcs(&self.place_of) };
             let fan = BlockFanin::new(design, c);
             let folds = BlockFolds::new(design, &self.demand, c);
             let avoided: Vec<bool> = (0..8u16).map(|b| self.avoid.contains(&(c.name.clone(), b))).collect();
