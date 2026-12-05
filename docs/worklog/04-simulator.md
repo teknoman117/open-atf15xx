@@ -2,6 +2,10 @@
 
 ## Status
 
+**2026-12-05 (don't-cares)**: the reference model knows where the source is undefined
+(`tools/sim/xrail.py`, sim/03 §E1c): a fit that uses an `x` of the source is no longer a
+FAIL. Journal 2026-12-05, "don't-cares".
+
 **2026-12-05**: a check that does not go through Yosys: the Verilog source in Icarus Verilog
 against the fuse map's model (`tools/sim/srcsim.py`, sim/03 §E1b; the `source:` line of
 `equiv.py`). It found an error in the reference model that the flow shared. The model's
@@ -204,6 +208,50 @@ equivalent to their `.tt2`.
   power-up value (0 [I]), idle MCs hold their register (jedsim).
 
 ## Journal
+
+* **2026-12-05, don't-cares** (the user: "fix the don't-care false FAIL. datasheet says all
+  registers reset to 0 at power-on via POR") — **A reference model that knows where it is
+  undefined** (sim/03 §E1c).
+  * *The problem* (this morning's open issue): gold took every `x` as 0, the flow takes it
+    as whatever is cheapest, and the proof compared the two.
+  * *What the user's remark settled.* If registers could start undefined, "undefined" would
+    be a property of the state from the first step and of everything after it. They are
+    initialised by the power-on reset, so the only source of an undefined value is an `x`
+    in the logic, and a rail for "depends on an x" can start at 0. (sim/01 §M7 has the
+    statement; the datasheet sentence quoted there says "initialized" without the value,
+    and the rail needs only the reset.)
+  * *How.* The model as fine gates (`techmap; dfflegalize`, no `opt`), and `xrail.py`: a net
+    `u(n)` per net by three-valued logic, a second storage element per register and latch,
+    an output `pN_x` per pin. The miter masks the pin's mismatch with it; iverilog writes X;
+    the Verilator top shows the fuse map's value as the source's there. `setundef -zero`
+    moved behind the tri-state rewrite for every design (the `x` have to survive it).
+  * *Mistake:* in the Verilator top the masked pins lost the fuse map's side of the
+    comparison (a `continue` too early): the first run said "source 0 jed Z" at step 0 for
+    a pin that is always driven.
+  * *Surprise:* 23 runs of the tests have `x` bits after elaboration with no `x` in their
+    source (counters, the UART, the timer): the multiplexer branch a register never loads
+    once Yosys has made the condition its enable. They were harmless as 0 and are harmless
+    masked; no sample of theirs is ever skipped.
+  * *Checks.* `tests/rtl/dontcare.v`: PROVEN under each goal (FAIL before, like `b_dc`).
+    The iverilog simulation of gold skips 2852 of 24,000 samples, and the source simulation,
+    which gets "undefined" from Icarus's four values on the untouched source, leaves out
+    the same 2852. The same fit against a source changed in a defined case: formal FAIL in
+    one step, simulation FAIL at step 69. Single-fuse mutants (`mutate.py`, 24 whose equations change): 4 FAIL in formal and
+    simulation, 20 PROVEN equal, each looked at: 9 program an unused product term, 5 an
+    unused resource (another macrocell's cascade or output enable, a global enable or clock
+    multiplexer, PT4's function on a combinational cell), 6 change a product term that is
+    active only in an open case (`s` = 3, state 3: the fit's own choice for the `x`).
+    Targeted (`make_broken.py`, a literal dropped from a product term of each of the six
+    used macrocells, three seeds): 15 of 18 FAIL; the 3 PROVEN are again terms of state 3.
+    (`mutate.py` counted no mutant as "proven benign" under the Verilator engine, whose
+    status is SIMULATED, not PASS: fixed.) Dev image, three
+    goals: 190 runs, 188 fits, all PROVEN and source PASS; baselines unchanged; the suite's
+    time unchanged (93, 166 and 173 s).
+  * *Dead end* (recorded this morning): Yosys's `xprop`, which aborts on a latch in 0.69.
+  ```
+  python3 tools/sim/equiv.py out/dontcare.jed --device P1504C44 --verilog tests/rtl/dontcare.v --top dontcare --fit out/dontcare.fit
+  python3 tools/sim/mutate.py out/dontcare.jed --device P1504C44 --verilog tests/rtl/dontcare.v --top dontcare --fit out/dontcare.fit -n 24 --seed 3
+  ```
 
 * **2026-12-05** — **The source itself, simulated** (sim/03 §E1b; log 05 has the flow's side).
   * *Why.* `gold.v` is Yosys's reading of the source, and the flow starts from Yosys: on
@@ -494,14 +542,6 @@ equivalent to their `.tt2`.
 
 ## Open issues
 
-* **A reference model that knows where the source is undefined** (2026-12-05). Gold takes an
-  `x` as 0. A fit may take it as anything (Yosys in the flow does), and then the proof and
-  the simulation say FAIL for a correct fit (`equiv.py` prints the number of `x` bits as a
-  note; the source simulation leaves undefined samples out and passes). Reproduce: a `case`
-  with `default: y = 1'bx;` over two select inputs with three cases. Yosys's `xprop
-  -split-outputs` would give each output a mask of where it is X; it aborts on latches in
-  Yosys 0.69 (to try: 0.71, or latches kept out of it). Until then such a design has only
-  the source simulation's word.
 * **The source simulation's gaps** (2026-12-05): memories (arrays are not in a VCD and stay
   X until written: `mem4x2` has 86 % of its samples defined), latches before they first
   open, `--init free`. On this project's host there is no Icarus Verilog: the line is N/A

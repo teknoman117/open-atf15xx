@@ -118,6 +118,12 @@ equivalence flow.
   polarity of its buffer" (value not given). prjbureau: the `Invert` fuse is shared with a
   `reset` option, "the power-on reset value of the storage element" (fuse 1 = VCC). Both hint that
   the power-up value may follow the fuse. [P]
+* 2026-12-05, the user: the datasheet says all registers are reset to 0 at power-on, by the
+  power-on reset. The sentence quoted above says "initialized" without the value; the passage
+  that names it is to be quoted here with its page (*external*, as the user reports it; not
+  read by this log's author). It agrees with rule 14 and with every design checked so far.
+  What rests on it since 2026-12-05: the reference model's registers start *defined* (03
+  §E1c), which needs the reset, not the value.
 * Vendor JEDs: the designs proven or bounded equal to their `.tt2` under power-up 0 include
   registers with `Invert` = 1 (`rpi-pico-8088`: 8, `motioncontroller`: 8 registered pin outputs).
   Whether they also pass under `fuse` is recorded in worklog 04. CUPL's `.tt2` semantics

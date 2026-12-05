@@ -29,7 +29,9 @@ directory; the `Makefile` says how each is built (its parts and constraints) and
 * Where Verilog and the device part ways (`BOUNDARY` in the Makefile): clocks and resets made
   by logic, a generate loop with parameters and a function, a small memory, multiply and
   divide, signed arithmetic, open drain, latches with logic on their controls, inouts used
-  as inputs or always driven, constant and undriven outputs, a set-dominant flip-flop.
+  as inputs or always driven, constant and undriven outputs, a set-dominant flip-flop,
+  don't-cares (`dontcare`: pins are compared where the source's value does not depend on an
+  `x`).
   * On the ATF1504AS-PLCC44.
   * `latchsr` and `setdom` have a flip-flop with asynchronous set and reset, which Verilog
     simulates otherwise than any synthesis when one is released while the other is held:

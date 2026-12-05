@@ -1532,3 +1532,17 @@ checker: a design that says `x` gets a FAIL when the fit uses the freedom it was
 
 The one I had predicted, hidden Yosys warnings, did not exist. They were on the screen the
 whole time, twice.
+
+**The checker's turn.** The open item was the checker's own: a design that says `x` got a
+FAIL when the fit used the freedom, because the reference model read every `x` as 0. The
+user's one line, that the datasheet has every register reset at power-on, removed the hard
+part: nothing starts undefined, so "undefined" can only come from an `x` in the logic and
+can be followed from there. The reference model now carries a second rail, three-valued
+logic at the gates, a shadow register beside each register, and a mask per pin; where the
+mask is up the pin is not compared. The test for it has an `x` in a `case`, behind a
+register, cancelled by another input, and in a state the machine never reaches. Two things
+were pleasing. The simulation of the masked model skips 2852 samples, and the simulation of
+the untouched source in the other simulator, which never heard of the second rail, leaves
+out 2852. And twenty-three older designs turned out to have had `x` in them all along
+without one in their source: the branch of a multiplexer that a register stops loading once
+the tool has turned its condition into a clock enable.

@@ -109,16 +109,71 @@ it, this project's host does not).
   `--init free` (N/A), and an output that nothing drives (high impedance in Verilog, driven
   low by the flow with a warning, F7.4.2 rule 5b: the pin is left out, with a note; gold
   takes it as driven low too).
-* **Don't-cares** (`x` in a `default` branch): the source's value is X there, the samples are
-  undefined and left out, which is right. Gold is not: it takes every `x` as 0, so a fit that
-  uses the freedom differs from gold, and the formal and simulation lines say FAIL for a
-  correct fit. `vsplit.py` counts the `x` bits a cell reads and `equiv.py` prints a note with
-  the number (open issue of log 04: a reference model that knows where it is undefined).
+* **Don't-cares** (`x` in a `default` branch): the source's value is X there and the samples
+  are left out. Gold leaves the same places out by its own derivation (§E1c); on
+  `tests/rtl/dontcare.v` the two skip the same number of samples (2852 of 24,000).
 
 A difference is `source: FAIL` and the run's `RESULT: FAIL`, whatever the proof says: the
 proof is about gold. The guarantee line is unchanged (it names what was proven against
 gold); the `source:` line stands next to it. *Oracle-verified* on the RTL tests (dev image,
 Icarus Verilog 12.0): see log 04.
+
+### E1c Where the source is undefined: don't-cares (`tools/sim/xrail.py`, 2026-12-05)
+
+A source may leave a value open: `default: y = 1'bx;`, or a branch that assigns nothing where
+Yosys extracts a register's enable. Synthesis may put anything there, and the flow does. Gold
+is two-valued, and until 2026-12-05 took every `x` as 0: a fit that used the freedom was a
+FAIL of the proof and of the simulation, for a correct design (`b_dc`, log 05). Gold now also
+says *where* its value means nothing, and those places are not compared.
+
+* **When.** `vsplit.py` keeps the `x` constants through elaboration (`opt -keepdc` does not
+  settle them) and counts the ones a cell reads. With none, gold is written as before
+  (`setundef -zero -init`: registers without an initial value start at 0). With some, the
+  netlist goes to fine gates first: `techmap; dfflegalize` to flip-flops and latches with at
+  most a set and a reset (`$_DFF_?_`, `$_DFF_?P?_`, `$_DFFSR_?PP_`, `$_DLATCH_P_`,
+  `$_DLATCH_PP?_`, `$_DLATCHSR_PPP_`: enables and synchronous resets become multiplexers), no
+  `opt` in between.
+* **The second rail.** `xrail.py` builds for every net `n` a net `u(n)`, 1 when the value of
+  `n` depends on what an `x` stands for, by three-valued logic gate by gate:
+
+  | gate | `u` of its output |
+  |---|---|
+  | constant `x`/`z`; a net nothing drives; a combinational loop | 1 |
+  | input pin, constant 0/1 | 0 |
+  | NOT, BUF | `u(A)` |
+  | AND | `(u(A) \| u(B)) & (u(A) \| A) & (u(B) \| B)` (a defined 0 settles it) |
+  | OR | `(u(A) \| u(B)) & (u(A) \| !A) & (u(B) \| !B)` (a defined 1 settles it); NAND, NOR, ANDNOT, ORNOT alike |
+  | XOR, XNOR | `u(A) \| u(B)` |
+  | MUX `S ? B : A` | `S` defined: `u` of the selected input; `S` undefined: `u(A) \| u(B) \| (A ^ B)` |
+  | any other gate | the OR of its inputs' `u` |
+
+  A storage element gets a second one for `u(Q)`: it loads `u(D)` where the first loads `D`;
+  it is cleared where the first is set or reset (a defined value); it is set, until the next
+  load or reset, while the clock, enable, set or reset of the first is undefined. It starts
+  at 0: the device's registers are initialised by its power-on reset (01-model.md §M7), so
+  no register starts undefined, whatever value it starts with.
+* **Sound, and not Verilog's X.** The value rail is the model with every `x` as 0. Where `u`
+  is 0 the value is the same for every meaning of the `x` (three-valued simulation never
+  calls a net defined that is not), so every correct fit must show it. The rule is at the
+  gates: an adder with an `x` in one operand keeps the sum bits the `x` cannot reach, where
+  Verilog's `+` makes the whole sum X. So gold may compare a little more than the source
+  simulation of §E1b does, never something that is open.
+* **Use.** Gold gets an output `pN_x` for every pin whose enable or value can be undefined.
+  The miter's mismatch term of that pin is `~pN_x & (...)`; the iverilog simulation writes X
+  for it (skipped and counted, as before); the Verilator top takes the fuse map's value as
+  the source's there. `no_conflict` (§E1a) is 0 too when a conflict depends on an `x`.
+  `equiv.py` names the pins in a note. A cell the pass has no rule for (none seen): the old
+  behaviour, with a note that says so.
+* **What the note means for most designs.** 23 of the RTL runs have `x` bits after
+  elaboration without an `x` in their source: the branch of a register's multiplexer that is
+  never loaded once Yosys has made the condition its enable. Their `pN_x` exist and are
+  never 1 (no sample skipped in simulation; the source simulation fully defined).
+* *Verified* (2026-12-05): `tests/rtl/dontcare.v` (an `x` in a `case` default, behind a
+  register, settled by another input, an open state of a state machine) PROVEN under each
+  goal, where it failed before; the same fit against a source changed in a *defined* case:
+  formal FAIL in one step and simulation FAIL; single-fuse mutants: log 04. The 189 other
+  runs as before. *Dead end:* Yosys's `xprop` does the same job and aborts on a latch in
+  Yosys 0.69.
 
 ## E3 Formal check
 

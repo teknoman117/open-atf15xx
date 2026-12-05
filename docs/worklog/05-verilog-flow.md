@@ -9,7 +9,8 @@ every proof had passed or that no check had been asked about: a pin assigned fro
 pin was released with it; an inout driven by an inverter was built as its own pin fed back;
 an inout assigned an input was left an input; the model's flip-flop with set and reset
 simulated wrongly. All fixed; 189 RTL runs, every fit PROVEN and its source simulated
-under each goal. Journal 2026-12-05.
+under each goal. Journal 2026-12-05. (Later the same day: a design with `x` don't-cares is
+no longer a FAIL of the proof, log 04; 190 runs with `dontcare`.)
 
 **2026-12-03 (queue pruned)** — Three parts of the strategy queue that a trace of full scans
 showed to matter to no run are out of the scan (six plain strategies, the unpacked variants,
@@ -1265,10 +1266,6 @@ is green.
 ## Open issues
 
 
-* **A reference model that knows where the source is undefined** (2026-12-05; log 04 has
-  it): a design with `x` don't-cares that the fit uses gets a FAIL from the proof (with a
-  note), though the fit is right and the source simulation passes. No test design has one
-  for that reason; `default: y = 1'bx;` is common in real state machines.
 * **Front end, still to look at** (2026-12-05): `--init invert` and `--init ignore` on
   silicon and in the source simulation; a design in SystemVerilog proper (`always_ff`,
   `logic`, packages: Icarus 12 and Yosys differ in what they take); Yosys versions between

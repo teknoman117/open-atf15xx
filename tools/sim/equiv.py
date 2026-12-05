@@ -62,6 +62,12 @@ def has_no_conflict(vtext):
     return re.search(r'\boutput\s+(?:wire\s+)?no_conflict\b', module_body(vtext, 'gold')) is not None
 
 
+def undefined_pins(vtext):
+    """The pins of gold with an output `pN_x` (vsplit / tools/sim/xrail.py: 1 where the source's
+    value on the pin depends on a don't-care, an x; the pin is not compared then)."""
+    return sorted({int(p) for p in re.findall(r'\boutput\s+(?:wire\s+)?p(\d+)_x\b', module_body(vtext, 'gold'))})
+
+
 def module_body(vtext, module):
     a = re.search(r'^module %s\b' % module, vtext, re.M).start()
     return vtext[a:vtext.index('endmodule', a)]
@@ -157,8 +163,12 @@ def miter(gold_v, gate_v, assume_v, reset, ignore, skip, single_change=False):
     nc = has_no_conflict(gold_v)
     if nc:
         m.append('  wire g_no_conflict;')
+    gx = undefined_pins(gold_v)
+    for p in gx:
+        m.append('  wire g_p%d_x;' % p)
     m.append('  gold g (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in gi] +
                                           ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go] +
+                                          ['.p%d_x(g_p%d_x)' % (p, p) for p in gx] +
                                           (['.no_conflict(g_no_conflict)'] if nc else [])))
     m.append('  gate t (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(t_p%d_oe), .p%d_out(t_p%d_out)' % (p, p, p, p) for p in to]))
@@ -168,7 +178,8 @@ def miter(gold_v, gate_v, assume_v, reset, ignore, skip, single_change=False):
         gout = 'g_p%d_out' % p if p in go else "1'b0"
         toe = 't_p%d_oe' % p if p in to else "1'b0"
         tout = 't_p%d_out' % p if p in to else "1'b0"
-        terms.append('(%s ^ %s) | (%s ^ %s)' % (goe, toe, gout, tout))
+        # (not where the source's value depends on a don't-care)
+        terms.append('%s((%s ^ %s) | (%s ^ %s))' % ('~g_p%d_x & ' % p if p in gx else '', goe, toe, gout, tout))
     m.append('  wire mism = %s;' % (' | '.join(terms) if terms else "1'b0"))
     conds = [assume_v] if assume_v else []
     if nc:
@@ -501,10 +512,13 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
             f.write(''.join(str(r[p]) for p in spins) + '\n')
     t = ['`timescale 1ns/1ps', 'module tb;']
     t += ['  reg p%d_in = 1\'b0;' % p for p in pins_in]
+    gx = undefined_pins(gold_v)
     t += ['  wire g_p%d_oe, g_p%d_out;' % (p, p) for p in go]
+    t += ['  wire g_p%d_x;' % p for p in gx]
     t += ['  wire t_p%d_oe, t_p%d_out;' % (p, p) for p in to]
     t.append('  gold g (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in gi] +
                                           ['.p%d_oe(g_p%d_oe), .p%d_out(g_p%d_out)' % (p, p, p, p) for p in go] +
+                                          ['.p%d_x(g_p%d_x)' % (p, p) for p in gx] +
                                           (['.no_conflict()'] if has_no_conflict(gold_v) else [])))
     t.append('  gate u (%s);' % ', '.join(['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(t_p%d_oe), .p%d_out(t_p%d_out)' % (p, p, p, p) for p in to]))
@@ -541,7 +555,9 @@ def simulate(work, gold_v, gate_v, devname, steps, seed, assume_py, reset, ignor
     for p in cmp:
         for side, outs in (('g', go), ('t', to)):
             if p in outs:
-                t.append('      if (%s_p%d_oe === 1\'b1) $fwrite(f, ",%%b", %s_p%d_out); else if (%s_p%d_oe === 1\'b0) $fwrite(f, ",Z"); else $fwrite(f, ",X");' % (side, p, side, p, side, p))
+                # (gold where its value depends on a don't-care: X, which is not compared)
+                undef = 'if (g_p%d_x !== 1\'b0) $fwrite(f, ",X"); else ' % p if side == 'g' and p in gx else ''
+                t.append('      %sif (%s_p%d_oe === 1\'b1) $fwrite(f, ",%%b", %s_p%d_out); else if (%s_p%d_oe === 1\'b0) $fwrite(f, ",Z"); else $fwrite(f, ",X");' % (undef, side, p, side, p, side, p))
             else:
                 t.append('      $fwrite(f, ",Z");')
     t.append('      $fwrite(f, "\\n");')
@@ -689,9 +705,13 @@ def main():
         import json
         dont_care = json.load(open(os.path.join(work, 'vsplit_ports.json'))).get('dont_care', 0)
     if dont_care:
-        print("  note: the source has %d don't-care (x) bits, which the reference model takes as 0: a fit that makes another choice "
-              "there differs from it without being wrong (a FAIL of formal or sim may be that; the source simulation leaves "
-              "undefined samples out)" % dont_care)
+        gx = undefined_pins(gold)
+        if gx:
+            print("  note: the elaborated source has %d undefined (x) bits (an x in the source, or a branch that assigns nothing): "
+                  "pin(s) %s are compared only where their value does not depend on one" % (dont_care, ', '.join(map(str, gx))))
+        elif json.load(open(os.path.join(work, 'vsplit_ports.json'))).get('undefined_pins') is None:
+            print("  note: the elaborated source has %d undefined (x) bits, which the reference model takes as 0 here: a fit that "
+                  "makes another choice differs from it without being wrong" % dont_care)
     if has_no_conflict(gold):
         print('  note: the source has tri-state nets with several drivers. Two of them on at once with different data are a '
               'conflict (X in the source): the formal result holds for runs without one; the simulation takes the OR of the '

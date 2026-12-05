@@ -61,8 +61,8 @@ iobus2_PARTS := ATF1502AS-PLCC44 ATF1504AS-PLCC44
 # clocks and resets made by logic, elaboration (generate, parameters, functions), a memory,
 # multiply and divide, signed arithmetic, open drain, latches with logic on their controls,
 # inouts used as inputs or always driven, constant and undriven outputs, a set-dominant
-# flip-flop. Each is proven, and simulated from its source (tools/sim/srcsim.py)
-BOUNDARY := clkforms genfn mem4x2 mul3 signed4 opendrain latchlogic inoutin inoutcopy constout setdom
+# flip-flop, don't-cares (x). Each is proven, and simulated from its source (tools/sim/srcsim.py)
+BOUNDARY := clkforms genfn mem4x2 mul3 signed4 opendrain latchlogic inoutin inoutcopy constout setdom dontcare
 $(foreach d,$(BOUNDARY),$(eval $(d)_PARTS := ATF1504AS-PLCC44))
 setdom_EQUIV := --source-assume 'not (s and r)'
 

@@ -112,6 +112,7 @@ the root `Dockerfile`, target `dev`). Every tool takes `--help`.
 | `sim/check_design.py` | vendor JED and our `fit150x` re-fit of a CUPL design, both through `equiv.py` | `check_design.py DIR/NAME [--verilog X.v --top T] [equiv options]` |
 | `sim/run_designs.sh` | the user's real designs (copies them from `~/Projects/pld/cpld` / `.scratch/user2` into `.scratch/sim/real/`) | `tools/sim/run_designs.sh [LABEL...]` |
 | `sim/tt2v.py` | `.tt2` → gold Verilog with the split pin interface | `tt2v.py X.tt2 --fit X.fit -o gold.v` |
+| `sim/xrail.py` | where the reference model is undefined: a second rail for the source's `x` don't-cares (three-valued logic on the gate-level model), used by `vsplit.py` (spec sim/03 §E1c) | (library) |
 | `sim/vsplit.py` | Verilog source → gold Verilog with the split pin interface (tri-states split) | `vsplit.py --top T --fit X.fit -o gold.v X.v` |
 | `sim/cosim.py` | self-check: emitted Verilog (iverilog) vs `atf15xx-sim run` | `cosim.py --corpus` · `cosim.py --device D X.jed` |
 | `sim/mutate.py` | self-check: single-fuse mutants of a passing JED must be caught | `mutate.py X.jed --device D --tt2 X.tt2 --fit X.fit -n 30` |

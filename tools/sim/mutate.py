@@ -73,10 +73,10 @@ def main():
         rows.append((i, f.group(1) if f else '?', s.group(1) if s else '?'))
         print('fuse %6d  formal %-8s sim %s' % rows[-1], flush=True)
     bad = [r for r in rows if r[1] == 'PROVEN' and r[2] == 'FAIL']
-    missed = [r for r in rows if r[1] == 'FAIL' and r[2] == 'PASS']
+    missed = [r for r in rows if r[1] == 'FAIL' and r[2] in ('PASS', 'SIMULATED')]
     caught = [r for r in rows if 'FAIL' in (r[1], r[2])]
     print('%d mutants (from %d flips): %d caught, %d proven benign, %d missed by simulation only, %d inconsistent' % (
-        len(rows), tries, len(caught), sum(r[1] == 'PROVEN' and r[2] == 'PASS' for r in rows), len(missed), len(bad)))
+        len(rows), tries, len(caught), sum(r[1] == 'PROVEN' and r[2] in ('PASS', 'SIMULATED') for r in rows), len(missed), len(bad)))
     sys.exit(1 if bad else 0)
 
 

@@ -34,6 +34,9 @@ If a conflict is possible, gold gets an output `no_conflict` (0 while some tri-s
 one): tools/sim/equiv.py proves under the assumption that it stays 1 and says so.
 Registers without an initial value get 0 (`setundef -zero -init`, the device's power-up
 value) unless --init free, where they stay undefined (X in simulation, free in formal).
+Don't-cares: where the elaborated design has `x` constants, gold gets an output `pN_x` for
+every pin whose value can depend on one (1 there: the pin is not compared; tools/sim/xrail.py,
+spec sim/03 §E1c); the value itself is taken with every x as 0.
 
 Pin names: a bit `name[i]` of a vector port is called `namei` (as tools/sim/yosys2tt2.py
 and the vendor .fit report name it). Pins come from, in increasing priority: the sources'
@@ -133,13 +136,7 @@ def main():
           'techmap -autoproc -map "%s" t:$pmux' % PMUX_Z,
           insbuf,
           'flatten', 'tribuf', 'opt -keepdc', 'memory', 'opt_clean']
-    # (the netlist once more before the x constants go, to count them)
-    with_x = os.path.join(a.work, 'vsplit_x.json')
-    ys.append('write_json %s' % with_x)
-    if a.init == 'zero':
-        ys.append('setundef -zero -init')
-    else:
-        ys.append('setundef -zero')      # x constants are don't-cares; initial values stay undefined
+    # (the x constants stay in: where the model's value depends on one is worked out below)
     ys.append('write_json %s' % pre)
     r = subprocess.run([ELAB_YOSYS, '-q', '-l', os.path.join(a.work, 'vsplit.log'), '-p', '; '.join(ys)],
                        capture_output=True, text=True)
@@ -147,12 +144,9 @@ def main():
         sys.exit('vsplit: yosys failed:\n' + r.stdout[-2000:] + r.stderr[-2000:])
     j = json.load(open(pre))
     mod = j['modules'][a.top]
-    # don't-cares of the source: x constants that a cell reads or a port carries. Gold takes
-    # them as 0; a fit may take them as anything
-    mx = json.load(open(with_x))['modules'][a.top]
-    dont_care = sum(b == 'x' for c in mx['cells'].values() for p, bs in c['connections'].items()
+    # don't-cares of the source: x constants that a cell reads
+    dont_care = sum(b == 'x' for c in mod['cells'].values() for p, bs in c['connections'].items()
                     if c.get('port_directions', {}).get(p) == 'input' for b in bs)
-    os.remove(with_x)
     # pins: attributes < --acf < .fit (which must agree with both) < --pin
     place = {}
     for pn, p in mod['ports'].items():
@@ -346,15 +340,13 @@ def main():
                 new_ports['p%d_out' % pin] = {'direction': 'output', 'bits': [b]}
     if missing:
         sys.exit('vsplit: no pin for output(s) %s (give --fit or --pin)' % ', '.join(missing))
-    if dont_care:
-        print('vsplit: note: the source has %d don\'t-care (x) bits: gold takes them as 0' % dont_care)
     if undriven:
         print('vsplit: note: nothing drives the output(s) %s: taken as driven low, as the flow builds them' % ', '.join(undriven))
     if unread:
         # (an input the fit report does not place is one the fitted design does not read)
         sys.exit('vsplit: the design reads input(s) %s, which have no pin: the fit does not use them (or give --pin)' % ', '.join(unread))
-    json.dump({'top': a.top, 'sources': [os.path.abspath(s) for s in a.sources], 'ports': port_pins, 'dont_care': dont_care},
-              open(os.path.join(a.work, 'vsplit_ports.json'), 'w'), indent=1)
+    info = {'top': a.top, 'sources': [os.path.abspath(s) for s in a.sources], 'ports': port_pins, 'dont_care': dont_care}
+    json.dump(info, open(os.path.join(a.work, 'vsplit_ports.json'), 'w'), indent=1)
     if conflicts:
         # 0 while two drivers of some tri-state net are on with different data
         bad = '0'
@@ -369,12 +361,38 @@ def main():
     out = {'creator': 'vsplit', 'modules': {a.module: mod}}
     post = os.path.join(a.work, 'vsplit_post.json')
     json.dump(out, open(post, 'w'))
-    r = subprocess.run([ELAB_YOSYS, '-q', '-p', 'read_json %s; opt_clean; write_verilog -noattr %s' % (post, a.output)],
-                       capture_output=True, text=True)
-    if r.returncode:
-        sys.exit('vsplit: yosys write failed:\n' + r.stdout[-2000:] + r.stderr[-2000:])
+    # registers without an initial value start at 0 (the device's power-on reset); --init free
+    # leaves them open. The x constants that are left become 0
+    undef = 'setundef -zero -init' if a.init == 'zero' else 'setundef -zero'
+
+    def yosys(script, what):
+        r = subprocess.run([ELAB_YOSYS, '-q', '-p', script], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit('vsplit: yosys %s failed:\n' % what + r.stdout[-2000:] + r.stderr[-2000:])
+
+    masked = None
+    if dont_care:
+        # where the source's value depends on an x, a fit may drive anything: the model as fine
+        # gates (no `opt`, which would settle the x), and a second rail for "undefined" on
+        # them (tools/sim/xrail.py, spec sim/03 §E1c)
+        import xrail
+        fine = os.path.join(a.work, 'vsplit_fine.json')
+        yosys('read_json %s; opt_clean; techmap; dfflegalize -cell $_DFF_?_ 01 -cell $_DFF_?P?_ 01 -cell $_DFFSR_?PP_ 01 '
+              '-cell $_DLATCH_P_ 01 -cell $_DLATCH_PP?_ 01 -cell $_DLATCHSR_PPP_ 01; opt_clean; write_json %s' % (post, fine), 'techmap')
+        fj = json.load(open(fine))
+        try:
+            masked = xrail.add(fj['modules'][a.module])
+            json.dump(fj, open(post, 'w'))
+        except xrail.Unsupported as e:
+            print('vsplit: note: no second rail for the don\'t-cares (%s): they are taken as 0' % e)
+    yosys('read_json %s; %s; opt_clean; write_verilog -noattr %s' % (post, undef, a.output), 'write')
     text = latches_nonblocking(open(a.output).read())
     open(a.output, 'w').write(text)
+    if dont_care:
+        info['undefined_pins'] = masked
+        json.dump(info, open(os.path.join(a.work, 'vsplit_ports.json'), 'w'), indent=1)
+        print('vsplit: note: the source has %d don\'t-care (x) bits: %s' % (dont_care, 'taken as 0' if masked is None else
+              'no pin depends on them' if not masked else 'pin(s) %s are undefined where their value depends on one' % ', '.join(map(str, masked))))
     print('vsplit: %s -> %s (%d pins)' % (a.top, a.output, len(used)))
 
 

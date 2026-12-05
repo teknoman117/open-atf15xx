@@ -6,7 +6,9 @@
 also compared with a simulation of the source itself in a second front end (Icarus Verilog;
 log 04, sim/03 §E1b). It and eleven boundary designs found four errors, one of them in a
 design that had been PROVEN since it was written (`assign y = io;` from a tri-state pin, log
-05); fixed, and confirmed on the chip (log 06). 189 RTL runs, every fit PROVEN and source-simulated under each goal.
+05); fixed, and confirmed on the chip (log 06). The reference model now knows where the
+source is undefined (`x` don't-cares, log 04). 190 RTL runs, every fit PROVEN and
+source-simulated under each goal.
 
 **2026-12-05 (release 0.0.3).** Tags: `v0.0.1` (the first public commit), `v0.0.2`,
 `v0.0.3`; the workspace version follows the last tag. Journal 2026-12-05.

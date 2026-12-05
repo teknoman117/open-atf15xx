@@ -185,7 +185,7 @@ def add_latch_hold(vtext, module):
     return new, True
 
 
-def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False, no_conflict=False):
+def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False, no_conflict=False, gx=()):
     v = ['module vtop (']
     ports = ['input wire latch_hold'] + ['input wire p%d_in' % p for p in pins_in]
     for p in cmp:
@@ -198,12 +198,21 @@ def write_top(work, gi, go, ti, to, pins_in, cmp, hold_g=False, hold_t=False, no
         v.append('  wire tw_p%d_oe, tw_p%d_out;' % (p, p))
     v.append('  gold g (%s);' % ', '.join((['.latch_hold(latch_hold)'] if hold_g else []) + ['.p%d_in(p%d_in)' % (p, p) for p in gi] +
                                           ['.p%d_oe(gw_p%d_oe), .p%d_out(gw_p%d_out)' % (p, p, p, p) for p in go] +
+                                          ['.p%d_x(gw_p%d_x)' % (p, p) for p in gx] +
                                           (['.no_conflict()'] if no_conflict else [])))
     v.append('  gate t (%s);' % ', '.join((['.latch_hold(latch_hold)'] if hold_t else []) + ['.p%d_in(p%d_in)' % (p, p) for p in ti] +
                                           ['.p%d_oe(tw_p%d_oe), .p%d_out(tw_p%d_out)' % (p, p, p, p) for p in to]))
+    for p in gx:
+        v.append('  wire gw_p%d_x;' % p)
     for p in cmp:
-        v.append("  assign g_p%d_oe = %s; assign g_p%d_out = %s;" % (
-            p, 'gw_p%d_oe' % p if p in go else "1'b0", p, 'gw_p%d_out' % p if p in go else "1'b0"))
+        if p in gx:
+            # where the source's value depends on a don't-care (tools/sim/xrail.py) the pin is
+            # not compared: the source side shows what the fuse map drives
+            v.append("  assign g_p%d_oe = gw_p%d_x ? %s : gw_p%d_oe; assign g_p%d_out = gw_p%d_x ? %s : gw_p%d_out;" % (
+                p, p, 'tw_p%d_oe' % p if p in to else "1'b0", p, p, p, 'tw_p%d_out' % p if p in to else "1'b0", p))
+        else:
+            v.append("  assign g_p%d_oe = %s; assign g_p%d_out = %s;" % (
+                p, 'gw_p%d_oe' % p if p in go else "1'b0", p, 'gw_p%d_out' % p if p in go else "1'b0"))
         v.append("  assign t_p%d_oe = %s; assign t_p%d_out = %s;" % (
             p, 'tw_p%d_oe' % p if p in to else "1'b0", p, 'tw_p%d_out' % p if p in to else "1'b0"))
     v.append('endmodule')
@@ -577,7 +586,8 @@ def vcompare(a, work, budget):
     open(os.path.join(work, 'gold.v'), 'w').write(gold_h)
     # (vsplit's conflict flag of tri-state nets with several drivers: left open here, the
     # simulation compares with the OR of the enabled drivers)
-    write_top(work, gi, go, ti, to, pins_in, cmp, hold_g, hold_t, re.search(r'\boutput\s+(?:wire\s+)?no_conflict\b', gold_v) is not None)
+    write_top(work, gi, go, ti, to, pins_in, cmp, hold_g, hold_t, re.search(r'\boutput\s+(?:wire\s+)?no_conflict\b', gold_v) is not None,
+              equiv.undefined_pins(gold_v))
     d = {'pins_compared': len(cmp), 'clock_pins': clocks}
     # compile once with an empty class list for calibration, then again with the classes?  No:
     # classes are data in the C++; compile once with all candidates written as a runtime file
